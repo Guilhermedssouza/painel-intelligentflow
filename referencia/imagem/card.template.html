@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 1080px; height: 1350px; overflow: hidden; }
+
+  body {
+    font-family: 'Inter', -apple-system, 'Segoe UI', Roboto, sans-serif;
+    position: relative;
+    background: #05070C;
+  }
+
+  /* ═══════ PALETA POR NICHO ═══════ */
+
+  body[data-cat="tech"]        { --base:#040A1C; --neon:#2BB3FF; --neon2:#8B3DFF; --preco:#FFD028; }
+  body[data-cat="esporte"]     { --base:#02130D; --neon:#12E895; --neon2:#00A2FF; --preco:#FFE14D; }
+  body[data-cat="cozinha"]     { --base:#1C0A04; --neon:#FF9A3D; --neon2:#FF3D5A; --preco:#FFD84D; }
+  body[data-cat="casa"]        { --base:#15110A; --neon:#F0B44F; --neon2:#7FC08A; --preco:#FFE08A; }
+  body[data-cat="beleza"]      { --base:#1B0619; --neon:#FF6BB5; --neon2:#B15CFF; --preco:#FFE3F3; }
+  body[data-cat="ferramentas"] { --base:#140F04; --neon:#FFBF1A; --neon2:#FF5B2E; --preco:#FFE45C; }
+  body[data-cat="infantil"]    { --base:#05160B; --neon:#54E877; --neon2:#FFC93D; --preco:#FFE873; }
+  body[data-cat="moda"]        { --base:#100A1A; --neon:#B79BFF; --neon2:#FF7BC2; --preco:#FFE6A8; }
+  body[data-cat="padrao"]      { --base:#0C0C12; --neon:#FF6A55; --neon2:#FFA36B; --preco:#FFD65C; }
+
+  /* ═══════ FUNDO ═══════ */
+
+  .fundo {
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(ellipse 80% 46% at 50% 30%,
+        color-mix(in srgb, var(--neon) 40%, transparent) 0%, transparent 64%),
+      radial-gradient(ellipse 62% 44% at 8% 82%,
+        color-mix(in srgb, var(--neon2) 34%, transparent) 0%, transparent 62%),
+      radial-gradient(ellipse 55% 40% at 96% 14%,
+        color-mix(in srgb, var(--neon2) 26%, transparent) 0%, transparent 60%),
+      linear-gradient(168deg,
+        color-mix(in srgb, var(--base) 70%, #fff 6%) 0%,
+        var(--base) 44%, #01030A 100%);
+  }
+
+  /* Feixes de luz: opacidade alta o suficiente pra existir de verdade */
+  .feixes {
+    position: absolute; inset: -25%;
+    background: repeating-linear-gradient(56deg,
+      transparent 0px, transparent 96px,
+      color-mix(in srgb, var(--neon) 26%, transparent) 96px,
+      color-mix(in srgb, var(--neon) 26%, transparent) 100px);
+    opacity: 0.55;
+    mask-image: radial-gradient(ellipse 78% 62% at 50% 40%, #000 12%, transparent 78%);
+  }
+
+  /* Malha de pontos: textura fina, tira o ar de gradiente chapado */
+  .malha {
+    position: absolute; inset: 0;
+    background-image: radial-gradient(circle,
+      color-mix(in srgb, var(--neon) 46%, transparent) 1.6px, transparent 1.7px);
+    background-size: 34px 34px;
+    opacity: 0.30;
+    mask-image: radial-gradient(ellipse 70% 55% at 50% 38%, #000 0%, transparent 76%);
+  }
+
+  /* Arco de brilho atras do produto */
+  .arco {
+    position: absolute;
+    left: 50%; top: 39%;
+    width: 880px; height: 880px;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    border: 3px solid color-mix(in srgb, var(--neon) 40%, transparent);
+    box-shadow:
+      0 0 90px color-mix(in srgb, var(--neon) 34%, transparent),
+      inset 0 0 120px color-mix(in srgb, var(--neon) 20%, transparent);
+  }
+
+  .halo {
+    position: absolute;
+    left: 50%; top: 39%;
+    width: 820px; height: 560px;
+    transform: translate(-50%, -50%);
+    background: radial-gradient(ellipse,
+      color-mix(in srgb, var(--neon) 52%, transparent) 0%,
+      color-mix(in srgb, var(--neon2) 22%, transparent) 46%, transparent 74%);
+    filter: blur(30px);
+  }
+
+  .vinheta {
+    position: absolute; inset: 0;
+    background: radial-gradient(ellipse at 50% 40%,
+      transparent 34%, rgba(0,0,0,0.44) 78%, rgba(0,0,0,0.76) 100%);
+  }
+
+  /* ═══════ FAIXA 1 (0–250px): CABECALHO ═══════ */
+
+  .marca { position: absolute; top: 46px; left: 54px; max-width: 540px; }
+  .marca .fabricante {
+    font-size: 32px; font-weight: 800; letter-spacing: 8px;
+    color: rgba(255,255,255,0.92); text-transform: uppercase;
+  }
+  .marca .modelo {
+    font-size: 68px; font-weight: 900; line-height: 1;
+    color: #FFFFFF; margin-top: 4px;
+    text-shadow: 0 0 40px color-mix(in srgb, var(--neon) 90%, transparent);
+  }
+  .marca .tipo {
+    font-size: 25px; font-weight: 800; letter-spacing: 5px;
+    color: var(--neon); text-transform: uppercase; margin-top: 8px;
+  }
+  .marca .tagline {
+    font-size: 23px; font-weight: 700; line-height: 1.35;
+    color: rgba(255,255,255,0.80); margin-top: 16px; max-width: 470px;
+  }
+
+  .selo {
+    position: absolute; top: 38px; right: 40px;
+    width: 292px; height: 292px;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    transform: rotate(-8deg);
+    background: radial-gradient(circle at 38% 32%, #FF8A4D 0%, #FF3D1F 54%, #C01A00 100%);
+    clip-path: polygon(
+      50% 0%, 59% 12%, 72% 6%, 75% 20%, 89% 19%, 86% 33%, 99% 38%,
+      90% 50%, 99% 62%, 86% 67%, 89% 81%, 75% 80%, 72% 94%, 59% 88%,
+      50% 100%, 41% 88%, 28% 94%, 25% 80%, 11% 81%, 14% 67%, 1% 62%,
+      10% 50%, 1% 38%, 14% 33%, 11% 19%, 25% 20%, 28% 6%, 41% 12%);
+    filter: drop-shadow(0 14px 40px rgba(255, 61, 31, 0.62));
+  }
+  .selo .num {
+    font-size: 100px; font-weight: 900; line-height: 0.85;
+    color: var(--preco); letter-spacing: -5px;
+    text-shadow: 0 4px 0 rgba(0,0,0,0.26);
+  }
+  .selo .off {
+    font-size: 38px; font-weight: 900; letter-spacing: 5px;
+    color: #FFFFFF; margin-top: 4px; text-shadow: 0 3px 0 rgba(0,0,0,0.26);
+  }
+
+  /* ═══════ FAIXA 2 (300–780px): PRODUTO ═══════
+     Altura fixa e travada. O produto NUNCA pode invadir o preco:
+     por isso a caixa termina em 780px e nao depende do tamanho da foto. */
+
+  .produto {
+    position: absolute;
+    left: 44%; top: 300px;
+    transform: translateX(-50%);
+    width: 660px; height: 480px;
+    object-fit: contain;
+    object-position: center;
+    filter: drop-shadow(0 24px 44px rgba(0,0,0,0.7));
+  }
+
+  .specs {
+    position: absolute;
+    right: 38px; top: 540px;
+    transform: translateY(-50%);
+    display: flex; flex-direction: column; gap: 22px; align-items: center;
+  }
+  .spec { text-align: center; width: 168px; }
+  .spec .caixa {
+    border: 3px solid var(--neon);
+    border-radius: 16px;
+    padding: 13px 6px 15px;
+    background: rgba(0,0,0,0.42);
+    box-shadow: 0 0 26px color-mix(in srgb, var(--neon) 46%, transparent),
+                inset 0 0 20px color-mix(in srgb, var(--neon) 22%, transparent);
+  }
+  .spec .valor { font-size: 40px; font-weight: 900; color: #FFFFFF; line-height: 1; }
+  .spec .rotulo {
+    font-size: 20px; font-weight: 800; line-height: 1.15;
+    color: rgba(255,255,255,0.82);
+    margin-top: 10px; text-transform: uppercase; letter-spacing: 0.5px;
+  }
+
+  /* ═══════ FAIXA 3 (820–1000px): PRECO ═══════ */
+
+  .preco-bloco {
+    position: absolute;
+    left: 50%; top: 824px;
+    transform: translateX(-50%);
+    width: 900px; height: 176px;
+    background: linear-gradient(180deg, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.74) 100%);
+    border: 4px solid var(--neon);
+    border-radius: 26px;
+    display: flex; align-items: center; justify-content: center; gap: 30px;
+    box-shadow: 0 0 60px color-mix(in srgb, var(--neon) 42%, transparent);
+  }
+  .preco-bloco .por-rotulo {
+    font-size: 44px; font-weight: 900; color: #FFFFFF; line-height: 1;
+  }
+  .preco-bloco .valores { display: flex; flex-direction: column; align-items: center; }
+  .preco-bloco .de {
+    font-size: 34px; font-weight: 800;
+    color: rgba(255,255,255,0.60);
+    text-decoration: line-through;
+    text-decoration-color: #FF4B3A;
+    text-decoration-thickness: 4px;
+  }
+  .preco-bloco .por {
+    font-size: 108px; font-weight: 900; line-height: 0.94;
+    color: var(--preco); letter-spacing: -4px;
+    text-shadow: 0 4px 26px color-mix(in srgb, var(--preco) 52%, transparent);
+  }
+  .preco-bloco .por .cifrao { font-size: 56px; vertical-align: 28px; margin-right: 5px; }
+
+  /* ═══════ FAIXA 4 (1020–1180px): FAIXA + CUPOM ═══════ */
+
+  .faixa {
+    position: absolute;
+    left: 50%; top: 1026px;
+    transform: translateX(-50%);
+    font-size: 50px; font-weight: 900; letter-spacing: 2px;
+    color: #FFFFFF; text-transform: uppercase; white-space: nowrap;
+    text-shadow: 0 0 34px color-mix(in srgb, var(--neon) 95%, transparent),
+                 0 3px 0 rgba(0,0,0,0.4);
+  }
+
+  .cupom {
+    position: absolute;
+    left: 50%; top: 1104px;
+    transform: translateX(-50%);
+    border: 3px dashed var(--neon);
+    border-radius: 18px;
+    padding: 16px 36px;
+    background: rgba(0,0,0,0.46);
+    font-size: 29px; font-weight: 800;
+    color: #FFFFFF; white-space: nowrap;
+  }
+  .cupom b { color: var(--preco); }
+
+  /* ═══════ FAIXA 5 (1200–1350px): RODAPE ═══════ */
+
+  .confianca {
+    position: absolute;
+    left: 54px; right: 54px; top: 1204px;
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 16px 30px;
+    background: rgba(255,255,255,0.07);
+    border: 2px solid rgba(255,255,255,0.14);
+    border-radius: 16px;
+    font-size: 25px; font-weight: 800; letter-spacing: 0.5px;
+    color: rgba(255,255,255,0.86); text-transform: uppercase;
+  }
+  .confianca span::before {
+    content: '';
+    display: inline-block;
+    width: 12px; height: 12px; border-radius: 50%;
+    background: var(--neon);
+    margin-right: 13px; vertical-align: 1px;
+    box-shadow: 0 0 12px var(--neon);
+  }
+
+  .rodape {
+    position: absolute;
+    left: 0; right: 0; top: 1288px;
+    display: flex; align-items: center; justify-content: center; gap: 22px;
+  }
+  .watermark {
+    font-size: 31px; font-weight: 900; letter-spacing: 1px;
+    color: rgba(255,255,255,0.78);
+  }
+  .nota-pill {
+    background: rgba(255,255,255,0.14);
+    border-radius: 999px;
+    padding: 9px 24px;
+    font-size: 25px; font-weight: 800;
+    color: #FFFFFF;
+  }
+  body[data-nota="nao"] .nota-pill { display: none; }
+</style>
+</head>
+<body data-cat="{{CATEGORIA}}" data-nota="{{MOSTRAR_NOTA}}">
+  <div class="fundo"></div>
+  <div class="feixes"></div>
+  <div class="malha"></div>
+  <div class="arco"></div>
+  <div class="halo"></div>
+
+  <div class="marca">
+    <div class="fabricante">{{MARCA}}</div>
+    <div class="modelo">{{MODELO}}</div>
+    <div class="tipo">{{TIPO}}</div>
+    <div class="tagline">{{TAGLINE}}</div>
+  </div>
+
+  <div class="selo">
+    <div class="num">{{DESCONTO}}%</div>
+    <div class="off">OFF</div>
+  </div>
+
+  <img class="produto" src="{{IMAGEM_PRODUTO}}" alt="">
+
+  <div class="specs">{{SPECS_HTML}}</div>
+
+  <div class="vinheta"></div>
+
+  <div class="preco-bloco">
+    <div class="por-rotulo">POR</div>
+    <div class="valores">
+      <div class="de">DE R$ {{PRECO_DE}}</div>
+      <div class="por"><span class="cifrao">R$</span>{{PRECO_POR}}</div>
+    </div>
+  </div>
+
+  <div class="faixa">{{FAIXA}}</div>
+
+  <div class="cupom">{{CUPOM_CARD}}</div>
+
+  <div class="confianca">
+    <span>Envio rápido</span>
+    <span>Compra segura</span>
+    <span>Enquanto durar</span>
+  </div>
+
+  <div class="rodape">
+    <div class="watermark">@ofertasepromocoesbr</div>
+    <div class="nota-pill">{{NOTA}} · {{AVALIACOES}} avaliações</div>
+  </div>
+</body>
+</html>
