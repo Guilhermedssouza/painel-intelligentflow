@@ -83,12 +83,13 @@ Regra: o adaptador nunca derruba o ciclo. Erro → registra, gera aviso, segue p
 
 - Entrada: texto do template, `Offer`, texto extra da loja, canal (`whatsapp`|`telegram`).
 - Separa variantes por linha contendo só `---`; sorteia uma (aleatório com semente por item, para o preview e o envio baterem).
-- Variáveis: `{titulo} {preco} {preco_antigo} {desconto} {preco_completo} {link} {marketplace} {preco_por_unidade} {cupom} {texto_extra} {nota} {avaliacoes} {cta}`.
+- Variáveis: `{titulo} {preco} {preco_antigo} {desconto} {preco_completo} {link} {marketplace} {preco_por_unidade} {cupom} {texto_extra} {nota} {avaliacoes} {cta}` + `{headline}` e `{bloco_cupom}` (acrescentadas na Fase 1 para o Padrão IntelligentFlow). `{desconto}` sai como `46%`; `{cupom}` em caixa alta.
+- Linha formada só por variáveis que ficaram vazias some inteira (vale para `{texto_extra}`, `{cupom}` etc.), não só as `_line`.
 - Variáveis de linha (`{cupom_line}`, `{parcelamento_line}`, `{preco_por_unidade_line}`): viram `\n🏷️ Cupom: X`, `\n💳 Em 5x de R$ 29,98 sem juros`, `\n📏 R$ 7,99 / L` quando há dado, ou string vazia (e a linha some, sem deixar linha em branco dupla).
 - `{preco_completo}`: com preço antigo confiável → `De ~R$ 279,90~ por *R$ 149,90* (46% OFF)`; sem → `Por *R$ 149,90*`.
 - Formatação de preço: `Intl.NumberFormat('pt-BR', {style:'currency', currency:'BRL'})`. **A variável já inclui "R$"** (o concorrente duplica "R$ R$" no preview — teste obrigatório contra isso).
-- Saída WhatsApp: `*negrito*`, `_itálico_`, `~riscado~`. Saída Telegram: converte para HTML (`<b>`, `<i>`, `<s>`, `<code>` no cupom), escapando `< > &` do título.
-- Telegram com foto: limite 1024 caracteres na legenda → se passar, envia foto e depois o texto.
+- Saída WhatsApp: `*negrito*`, `_itálico_`, `~riscado~`, `` `código` `` (cupom). Saída Telegram: converte para HTML (`<b>`, `<i>`, `<s>`, `<code>` no cupom), escapando `< > &` do título. Marcação que vier dentro do dado da loja nunca é interpretada (ver registro da Fase 1 em `03-FASES.md`).
+- Telegram com foto: limite 1024 caracteres na legenda, contados como texto visível em UTF-16 → se passar (`excedeLegenda`), envia foto e depois o texto.
 
 ## Card de imagem
 

@@ -19,7 +19,9 @@ Aceite:
 - [ ] Cadastro cria conta + instância `if-xxxxxxxx` (trigger). — depende do Supabase real; testar após o deploy.
 - [ ] Usuário A não vê nada da conta do usuário B (testar com 2 contas).
 - [ ] Todas as rotas do menu abrem sem erro, em celular e desktop. — verificado em 06/10/2026 com Playwright (390×844 e 1366×800, planos Teste e Dono, Supabase simulado): 22 rotas autenticadas + 4 públicas, sem erro de JS e sem rolagem horizontal. Falta repetir no Netlify com o Supabase real.
-- [ ] Worker responde `GET /health` via HTTPS na VPS. — `GET /health` testado local (Vitest + container Docker); falta a VPS.
+- [ ] Worker responde `GET /health` via HTTPS na VPS. — `GET /health` testado local (Vitest + container Docker); falta a VPS. **Adiado para a Fase 2** por decisão do Guilherme em 06/10/2026 (a VPS sobe junto com a Evolution API).
+
+Status informado pelo Guilherme em 06/10/2026: Fase 0 mergeada na `main` e painel no ar no Netlify; Fase 1 liberada. Os três primeiros critérios acima não foram marcados aqui porque o resultado dos testes com o Supabase real não foi registrado.
 
 ### Registro da Fase 0 (decisões e pendências)
 - **Versões**: React 19, Vite 8, Tailwind 4 (tokens em CSS variables em `apps/web/src/index.css`), React Router 7, supabase-js 2, TypeScript 5.9, pnpm 10, Node 22 (mínimo 20).
@@ -37,14 +39,29 @@ Aceite:
   - Conferido no código em 06/10/2026: o painel só escreve em `profiles` (Configurações → Perfil), que continua liberado. Nada a corrigir.
 
 ## Fase 1 — Núcleo puro (`packages/core`) com testes
-- Tipos (`Offer`, filtros, grupo).
-- Filtros: desconto mín./máx., preço, vendas, nota, avaliações, keywords (palavra inteira, sem acento, sem caixa), dedupe.
-- Motor de template: variantes `---`, todas as variáveis, linhas `_line`, `{preco_completo}`, saída WhatsApp e Telegram (HTML com escape), limite de 1024.
-- Os 7 templates prontos (6 do concorrente adaptados + "Padrão IntelligentFlow" do `PADRAO-MARCA.md`).
+- [x] Tipos (`Offer`, filtros, grupo): `types.ts`, `FiltrosGrupo` em `filtros.ts`. (06/10/2026)
+- [x] Filtros: desconto mín./máx., preço, vendas, nota, avaliações, keywords (palavra inteira, sem acento, sem caixa), dedupe — `filtros.ts`, porta de `referencia/n8n/filtrar-produtos.code.js`. (06/10/2026)
+- [x] Motor de template: variantes `---`, todas as variáveis, linhas `_line`, `{preco_completo}`, saída WhatsApp e Telegram (HTML com escape), limite de 1024 — `template/motor.ts`, porta de `referencia/n8n/montar-mensagem.code.js`. (06/10/2026)
+- [x] Os 7 templates prontos (6 nossos no lugar dos do concorrente + "Padrão IntelligentFlow" do `PADRAO-MARCA.md`) — `template/prontos.ts`. (06/10/2026)
 
 Aceite:
-- [ ] Vitest cobrindo: "gel" não bloqueia "geladeira"; desconto 85% descartado; preço sem "R$ R$"; título com `<` não quebra HTML do Telegram; `_line` vazia não deixa linha em branco dupla.
-- [ ] Mesma semente → mesma variante no preview e no envio.
+- [x] Vitest cobrindo: "gel" não bloqueia "geladeira"; desconto 85% descartado; preço sem "R$ R$"; título com `<` não quebra HTML do Telegram; `_line` vazia não deixa linha em branco dupla. — `packages/core/test/aceite-fase1.test.ts`, 06/10/2026. Conferido também por mutação: introduzir cada bug de propósito (R$ duplicado, substring no lugar de palavra, sem teto de desconto, sem escape, linha vazia mantida, sorteio sem semente) derruba pelo menos um teste.
+- [x] Mesma semente → mesma variante no preview e no envio. — mesmo arquivo, 06/10/2026.
+
+### Registro da Fase 1 (decisões)
+- **Desconto é sempre recalculado** pelos preços (`discountPct` da loja é ignorado). Sem preço antigo maior que o atual = sem desconto.
+- **Desconto mínimo > 0 exige preço antigo**: oferta sem âncora não prova desconto e é descartada (mesma regra do n8n: "sem âncora confiável, não anuncia"). Consequência: na Shopee, que quase nunca informa preço original, grupos com desconto mínimo descartam a maioria das ofertas. Quem quiser Shopee sem âncora precisa pôr desconto mínimo 0.
+- **Anti-desconto-falso (> máximo, padrão 80%) vale mesmo com "Sem filtros"**. "Sem filtros" desliga o resto (desconto mínimo, preço, vendas, nota, avaliações, keywords).
+- **Nota, avaliações e vendas só filtram quando a loja informa** (porta da exceção Amazon do n8n, generalizada). O n8n usava `sales` como substituto de avaliações; isso não foi portado (são dados diferentes).
+- **Keywords obrigatórias** = pelo menos uma (OU). Não valem para Amazon, Mercado Livre e lojas com categoria selecionada no grupo (`marketplacesComCategoria`).
+- **Variáveis novas [nosso]**: `{headline}` (validada pelas regras do PADRAO-MARCA.md §4; inválida vira "ACHADO DO DIA") e `{bloco_cupom}` (sempre presente: cupom ou "Aplique os cupons da loja antes de fechar o pedido"). Sem elas o "Padrão IntelligentFlow" não tem como ser montado.
+- **Padrão IntelligentFlow mostra "DE R$ 279,90 | POR R$ 149,90"**. O n8n em produção mostrava sem "R$" ("DE 279,90 | POR 149,90"); aqui as variáveis de preço trazem "R$" por regra da arquitetura. Mudança visível no post.
+- **PADRAO-MARCA.md §2.2 é inconsistente com o §2**: fala em "omitir a linha 💰" e "💥 Por R$ X", que não existem no template travado. Seguimos o código do n8n: o Padrão exige preço antigo (`exigePrecoAntigo: true` no template; o grupo deve ligar `exigirPrecoAntigo`).
+- **Não portado do n8n** (é da conta do Guilherme, não multiusuário, ou é do worker): links fixos de cupom da Shopee/Amazon com a tag dele, cupom manual da planilha, encurtador de link (Bitly/is.gd), dados do card de imagem (Fase 5) e o corte de 10 por execução (vira o `limite` opcional de `aplicarFiltros`).
+- **Linha extra do AliExpress** do padrão ("🪙 Use suas moedas…") entra por `{texto_extra}`; `TEXTO_EXTRA_PADRAO` traz a frase para a Fase 3 pré-preencher o campo do grupo.
+- **Marcação**: o template é escrito na marcação do WhatsApp; no Telegram vira HTML. Dado da loja nunca vira marcação: no Telegram é escapado e protegido; no WhatsApp (que não tem escape) `*` e `~` do título viram `∗` e `∼`. Links nunca são alterados.
+- **Limite de 1024 do Telegram** é contado como o Telegram conta: texto visível, sem as tags, em UTF-16 (emoji conta 2). O n8n contava o HTML cru, o que cortava título sem necessidade.
+- **Semente do sorteio**: FNV-1a + mulberry32 sobre uma string (o id do item da fila). Preview e envio usam o mesmo id.
 
 ## Fase 2 — Canais
 - WhatsApp: Evolution API no Docker da VPS; telas QR Code e Código por número; Atualizar grupos; adicionar por link de convite; Recriar instância; webhook de conexão.
