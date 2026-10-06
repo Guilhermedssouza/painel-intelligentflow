@@ -23,7 +23,7 @@ Por que worker próprio e não n8n: cada grupo tem regras diferentes configurada
 
 1. **Agendador** (a cada minuto) verifica quais automações têm ciclo vencido dentro da janela de horário.
 2. **Busca**: para a loja sorteada (Mix) ou para cada loja com busca automática, chama o adaptador com os filtros do(s) grupo(s) → lista normalizada de `Offer`.
-3. **Filtro** (`packages/core/filters`): desconto mín./máx., preço, vendas, nota, avaliações, keywords (palavra inteira, sem acento), deduplicação (mesmo produto não volta ao grupo em X dias, padrão 7).
+3. **Filtro** (`packages/core/filters`): desconto mín./máx., preço, vendas, nota, avaliações, keywords (palavra inteira, sem acento), deduplicação (mesmo produto não volta ao grupo em X dias, padrão 7). Oferta sem preço antigo só passa se o grupo tiver "Aceitar ofertas sem preço antigo" ligado (`accept_without_original_price`).
 4. **Link de afiliado**: o adaptador gera o link curto (meli.la, amzn.to, s.shopee, s.click.aliexpress).
 5. **Fila**: `queue_items` com status `pendente`, vinculada ao grupo de disparo.
 6. **Envio**: no ciclo de disparo, pega o próximo pendente de cada grupo que ainda não bateu o máx./dia → renderiza template (variante sorteada) → imagem (foto ou card) → envia a cada destino com intervalo aleatório de 8–20 s entre destinos (anti-ban) → grava `dispatches` (um por destino) → marca item `enviado` ou `falhou`.
@@ -83,12 +83,13 @@ Regra: o adaptador nunca derruba o ciclo. Erro → registra, gera aviso, segue p
 
 - Entrada: texto do template, `Offer`, texto extra da loja, canal (`whatsapp`|`telegram`).
 - Separa variantes por linha contendo só `---`; sorteia uma (aleatório com semente por item, para o preview e o envio baterem).
-- Variáveis: `{titulo} {preco} {preco_antigo} {desconto} {preco_completo} {link} {marketplace} {preco_por_unidade} {cupom} {texto_extra} {nota} {avaliacoes} {cta}`.
+- Variáveis: `{titulo} {preco} {preco_antigo} {desconto} {preco_completo} {link} {marketplace} {preco_por_unidade} {cupom} {texto_extra} {nota} {avaliacoes} {cta}` + `{headline}`, `{bloco_cupom}` e `{preco_de_por}` (acrescentadas na Fase 1 para o Padrão IntelligentFlow). `{desconto}` sai como `46%`; `{cupom}` em caixa alta.
+- Linha formada só por variáveis que ficaram vazias some inteira (vale para `{texto_extra}`, `{cupom}` etc.), não só as `_line`.
 - Variáveis de linha (`{cupom_line}`, `{parcelamento_line}`, `{preco_por_unidade_line}`): viram `\n🏷️ Cupom: X`, `\n💳 Em 5x de R$ 29,98 sem juros`, `\n📏 R$ 7,99 / L` quando há dado, ou string vazia (e a linha some, sem deixar linha em branco dupla).
 - `{preco_completo}`: com preço antigo confiável → `De ~R$ 279,90~ por *R$ 149,90* (46% OFF)`; sem → `Por *R$ 149,90*`.
 - Formatação de preço: `Intl.NumberFormat('pt-BR', {style:'currency', currency:'BRL'})`. **A variável já inclui "R$"** (o concorrente duplica "R$ R$" no preview — teste obrigatório contra isso).
-- Saída WhatsApp: `*negrito*`, `_itálico_`, `~riscado~`. Saída Telegram: converte para HTML (`<b>`, `<i>`, `<s>`, `<code>` no cupom), escapando `< > &` do título.
-- Telegram com foto: limite 1024 caracteres na legenda → se passar, envia foto e depois o texto.
+- Saída WhatsApp: `*negrito*`, `_itálico_`, `~riscado~`, `` `código` `` (cupom). Saída Telegram: converte para HTML (`<b>`, `<i>`, `<s>`, `<code>` no cupom), escapando `< > &` do título. Marcação que vier dentro do dado da loja nunca é interpretada (ver registro da Fase 1 em `03-FASES.md`).
+- Telegram com foto: limite 1024 caracteres na legenda, contados como texto visível em UTF-16 → se passar (`excedeLegenda`), envia foto e depois o texto.
 
 ## Card de imagem
 

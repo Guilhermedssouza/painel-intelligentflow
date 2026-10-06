@@ -1,0 +1,98 @@
+// Formatação e normalização de texto/preço. Funções puras, usadas por filtros e templates.
+
+/** 14990 → "R$ 149,90". O "R$" já vem incluído: o template nunca deve repetir. */
+export function formatarPreco(centavos: number): string {
+  // Intl usa espaço não separável entre "R$" e o número; trocamos por espaço comum
+  // para o texto ser previsível em WhatsApp, Telegram e nos testes.
+  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
+    .format(centavos / 100)
+    .replace(/ /g, ' ');
+}
+
+/** 4.85 → "4,9" */
+export function formatarNota(nota: number): string {
+  // toFixed sozinho erra em binário (4.85 → "4,8"); arredonda antes.
+  return (Math.round((nota + Number.EPSILON) * 10) / 10).toFixed(1).replace('.', ',');
+}
+
+/** 320 → "320" · 45400 → "45,4 mil" (porta de montar-mensagem.code.js) */
+export function formatarAvaliacoes(qtd: number): string {
+  const n = Math.max(0, Math.floor(qtd));
+  if (n < 1000) return String(n);
+  return (n / 1000).toFixed(1).replace('.', ',') + ' mil';
+}
+
+/**
+ * Desconto calculado pelos preços, nunca confiado da loja.
+ * Sem preço antigo maior que o atual → undefined (não há âncora para anunciar desconto).
+ */
+export function calcularDesconto(precoCentavos: number, precoAntigoCentavos?: number | null): number | undefined {
+  if (!precoAntigoCentavos || precoAntigoCentavos <= precoCentavos || precoCentavos <= 0) return undefined;
+  const pct = Math.round(((precoAntigoCentavos - precoCentavos) / precoAntigoCentavos) * 100);
+  return pct > 0 ? pct : undefined;
+}
+
+/**
+ * Converte preço vindo das lojas para centavos.
+ * Número = reais (149.9 → 14990). Texto aceita "R$ 1.234,56", "1234,56", "1234.56", "1.234".
+ * Retorna undefined se não der para ler um valor positivo.
+ */
+export function precoParaCentavos(valor: unknown): number | undefined {
+  let reais: number;
+  if (typeof valor === 'number') {
+    reais = valor;
+  } else if (typeof valor === 'string') {
+    let s = valor.replace(/[^\d.,]/g, '');
+    if (!s) return undefined;
+    const ultimaVirgula = s.lastIndexOf(',');
+    const ultimoPonto = s.lastIndexOf('.');
+    if (ultimaVirgula > ultimoPonto) {
+      // padrão brasileiro: ponto é milhar, vírgula é decimal
+      s = s.replace(/\./g, '').replace(',', '.');
+    } else if (ultimoPonto > -1 && ultimaVirgula > -1) {
+      // padrão americano: vírgula é milhar
+      s = s.replace(/,/g, '');
+    } else if (ultimoPonto > -1 && /^\d{1,3}(\.\d{3})+$/.test(s)) {
+      // só pontos agrupando de 3 em 3 ("1.234") → milhar
+      s = s.replace(/\./g, '');
+    }
+    reais = Number(s);
+  } else {
+    return undefined;
+  }
+  if (!Number.isFinite(reais) || reais <= 0) return undefined;
+  return Math.round(reais * 100);
+}
+
+/** Minúsculas, sem acento, só letras/números separados por um espaço. Base da regra de palavra inteira. */
+export function normalizarTexto(txt: string): string {
+  return txt
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+/** Corta na última palavra inteira (porta de montar-mensagem.code.js). */
+export function truncar(txt: string, max: number): string {
+  const t = txt.trim().replace(/\s+/g, ' ');
+  if (t.length <= max) return t;
+  const cortado = t.slice(0, max);
+  const ultimoEspaco = cortado.lastIndexOf(' ');
+  return (ultimoEspaco > max * 0.6 ? cortado.slice(0, ultimoEspaco) : cortado).trim() + '...';
+}
+
+/** Escapa só o que quebra o parse_mode HTML do Telegram. */
+export function escaparHtml(txt: string): string {
+  return txt.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+const CUPOM_VAZIO = /^(null|undefined|sem cupom|n\/a|-)$/i;
+
+/** Cupom utilizável, ou undefined. Lojas mandam "null", "-", "sem cupom"... */
+export function limparCupom(cupom: string | null | undefined): string | undefined {
+  const c = (cupom ?? '').trim();
+  if (!c || CUPOM_VAZIO.test(c)) return undefined;
+  return c.toUpperCase();
+}
