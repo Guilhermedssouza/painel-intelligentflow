@@ -10,4 +10,21 @@ Painel + worker para buscar ofertas de afiliado (Amazon, Mercado Livre, Shopee, 
 - `supabase/migrations/0001_schema.sql` — banco completo (testado: cria conta no cadastro, isola contas por RLS, bloqueia leitura de segredo pelo navegador)
 - `referencia/` — código do fluxo n8n antigo, para portar (não executar)
 
-Status: especificação pronta + referência copiada. Código ainda não iniciado (Fase 0).
+Status: Fase 0 (fundação) com código pronto em 06/10/2026; faltam o deploy no Netlify e na VPS (ver `docs/03-FASES.md`).
+
+## Rodar local
+
+```bash
+corepack enable            # usa o pnpm da versão fixada no package.json
+pnpm install
+cp apps/web/.env.example apps/web/.env.local   # preencher URL e anon key do Supabase
+pnpm dev                   # painel em http://localhost:5173
+pnpm dev:worker            # worker em http://localhost:3000/health
+pnpm test                  # Vitest (core e worker)
+pnpm typecheck && pnpm build
+```
+
+- `apps/web` — painel (React + Vite + Tailwind + shadcn/ui), deploy pelo `netlify.toml`
+- `apps/worker` — worker Node (Fase 0: só `GET /health`)
+- `packages/core` — tipos e catálogo compartilhados (motor de template e filtros na Fase 1)
+- `deploy/vps` — `docker-compose.yml` + `Caddyfile` (HTTPS) para a VPS
