@@ -395,6 +395,7 @@ create policy via_destino on group_daily_stats for select
 -- Segredos: o navegador (anon/authenticated) não toca nessas tabelas.
 -- Escrita só pelas Edge Functions / worker com service_role. Leitura pelo painel via views/colunas liberadas.
 revoke all on marketplace_credentials from anon, authenticated;
+revoke all on marketplace_status from anon;
 grant select on marketplace_status to authenticated;
 
 revoke all on channel_telegram from anon, authenticated;
