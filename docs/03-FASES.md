@@ -11,17 +11,17 @@ A ordem foi pensada para ter algo **postando de verdade** o quanto antes (fase 3
 - [x] Rodar `supabase/migrations/0001_schema.sql` num projeto Supabase novo. (feito pelo Guilherme antes de 06/10/2026: 26 tabelas, RLS, 5 planos, trigger `on_auth_user_created`; `revoke all on marketplace_status from anon` aplicado no banco e copiado para o arquivo em 06/10/2026)
 - [x] Painel: login, cadastro, recuperar senha (+ tela "Criar nova senha" do link do email, + link mágico opcional); layout com barra lateral completa (19 itens na ordem da especificação, cadeado nos itens de plano superior conforme `plans.features`), topo com tema escuro/claro e menu do usuário, identidade IntelligentFlow. (06/10/2026)
 - [x] Todas as telas existem como página com título, subtítulo e estado vazio (19 do menu + Extensão + Planos + 404). (06/10/2026)
-- [ ] Conta do Guilherme com `plan_id = 'owner'` — **ação do Guilherme** no SQL Editor (ver "Registro da Fase 0").
-- [ ] Deploy do painel no Netlify — **ação do Guilherme** (`netlify.toml` pronto).
-- [ ] Worker "hello" no Docker da VPS com HTTPS — **ação do Guilherme** (`deploy/vps/` pronto: worker + Caddy com Let's Encrypt).
+- [x] Conta do Guilherme com `plan_id = 'owner'` — aplicado no banco pelo Guilherme (informado em 06/10/2026).
+- [x] Deploy do painel no Netlify — no ar (informado pelo Guilherme em 06/10/2026).
+- [ ] Worker "hello" no Docker da VPS com HTTPS — **adiado para a Fase 2** (`deploy/vps/` pronto: worker + Caddy com Let's Encrypt).
 
 Aceite:
-- [ ] Cadastro cria conta + instância `if-xxxxxxxx` (trigger). — depende do Supabase real; testar após o deploy.
-- [ ] Usuário A não vê nada da conta do usuário B (testar com 2 contas).
-- [ ] Todas as rotas do menu abrem sem erro, em celular e desktop. — verificado em 06/10/2026 com Playwright (390×844 e 1366×800, planos Teste e Dono, Supabase simulado): 22 rotas autenticadas + 4 públicas, sem erro de JS e sem rolagem horizontal. Falta repetir no Netlify com o Supabase real.
+- [x] Cadastro cria conta + instância `if-xxxxxxxx` (trigger). — confirmado pelo Guilherme no Supabase real em 06/10/2026.
+- [ ] Usuário A não vê nada da conta do usuário B (testar com 2 contas). — **ainda não testado** (06/10/2026).
+- [ ] Todas as rotas do menu abrem sem erro, em celular e desktop. — verificado em 06/10/2026 com Playwright (390×844 e 1366×800, planos Teste e Dono, Supabase simulado): 22 rotas autenticadas + 4 públicas, sem erro de JS e sem rolagem horizontal. Falta repetir no celular, no Netlify com o Supabase real — **ainda não testado** (06/10/2026).
 - [ ] Worker responde `GET /health` via HTTPS na VPS. — `GET /health` testado local (Vitest + container Docker); falta a VPS. **Adiado para a Fase 2** por decisão do Guilherme em 06/10/2026 (a VPS sobe junto com a Evolution API).
 
-Status informado pelo Guilherme em 06/10/2026: Fase 0 mergeada na `main` e painel no ar no Netlify; Fase 1 liberada. Os três primeiros critérios acima não foram marcados aqui porque o resultado dos testes com o Supabase real não foi registrado.
+Status informado pelo Guilherme em 06/10/2026: Fase 0 mergeada na `main` e painel no ar no Netlify; Fase 1 liberada. Atualizado em 06/10/2026: cadastro e plano owner confirmados no banco; teste com 2 contas e rotas no celular pendentes; worker na VPS adiado para a Fase 2.
 
 ### Registro da Fase 0 (decisões e pendências)
 - **Versões**: React 19, Vite 8, Tailwind 4 (tokens em CSS variables em `apps/web/src/index.css`), React Router 7, supabase-js 2, TypeScript 5.9, pnpm 10, Node 22 (mínimo 20).
@@ -50,13 +50,13 @@ Aceite:
 
 ### Registro da Fase 1 (decisões)
 - **Desconto é sempre recalculado** pelos preços (`discountPct` da loja é ignorado). Sem preço antigo maior que o atual = sem desconto.
-- **Desconto mínimo > 0 exige preço antigo**: oferta sem âncora não prova desconto e é descartada (mesma regra do n8n: "sem âncora confiável, não anuncia"). Consequência: na Shopee, que quase nunca informa preço original, grupos com desconto mínimo descartam a maioria das ofertas. Quem quiser Shopee sem âncora precisa pôr desconto mínimo 0.
+- **Oferta sem preço antigo** (decisão do Guilherme, 06/10/2026): opção do grupo "Aceitar ofertas sem preço antigo" (`dispatch_groups.accept_without_original_price`, migration `0003`, padrão `false`; no core, `FiltrosGrupo.aceitarSemPrecoAntigo`). Desligada: descarta a oferta sem âncora, com ou sem desconto mínimo e mesmo em "Sem filtros". Ligada: a oferta passa pelo filtro de desconto (os outros filtros continuam) e o post sai com "Por R$ X", sem DE e sem % — no Padrão, a linha vira `🔥 POR R$ X` (`{preco_de_por}`). Pensado para a Shopee, que quase nunca informa preço original.
 - **Anti-desconto-falso (> máximo, padrão 80%) vale mesmo com "Sem filtros"**. "Sem filtros" desliga o resto (desconto mínimo, preço, vendas, nota, avaliações, keywords).
 - **Nota, avaliações e vendas só filtram quando a loja informa** (porta da exceção Amazon do n8n, generalizada). O n8n usava `sales` como substituto de avaliações; isso não foi portado (são dados diferentes).
 - **Keywords obrigatórias** = pelo menos uma (OU). Não valem para Amazon, Mercado Livre e lojas com categoria selecionada no grupo (`marketplacesComCategoria`).
-- **Variáveis novas [nosso]**: `{headline}` (validada pelas regras do PADRAO-MARCA.md §4; inválida vira "ACHADO DO DIA") e `{bloco_cupom}` (sempre presente: cupom ou "Aplique os cupons da loja antes de fechar o pedido"). Sem elas o "Padrão IntelligentFlow" não tem como ser montado.
-- **Padrão IntelligentFlow mostra "DE R$ 279,90 | POR R$ 149,90"**. O n8n em produção mostrava sem "R$" ("DE 279,90 | POR 149,90"); aqui as variáveis de preço trazem "R$" por regra da arquitetura. Mudança visível no post.
-- **PADRAO-MARCA.md §2.2 é inconsistente com o §2**: fala em "omitir a linha 💰" e "💥 Por R$ X", que não existem no template travado. Seguimos o código do n8n: o Padrão exige preço antigo (`exigePrecoAntigo: true` no template; o grupo deve ligar `exigirPrecoAntigo`).
+- **Variáveis novas [nosso]**: `{preco_de_por}` (linha de preço do Padrão: `DE R$ X | POR R$ Y` ou `POR R$ Y`), `{headline}` (validada pelas regras do PADRAO-MARCA.md §4; inválida vira "ACHADO DO DIA") e `{bloco_cupom}` (sempre presente: cupom ou "Aplique os cupons da loja antes de fechar o pedido"). Sem elas o "Padrão IntelligentFlow" não tem como ser montado.
+- **Padrão IntelligentFlow mostra "DE R$ 279,90 | POR R$ 149,90"** — aceito pelo Guilherme em 06/10/2026. O n8n mostrava sem "R$".
+- **PADRAO-MARCA.md corrigido em 06/10/2026**: o §2.2 falava em "omitir a linha 💰" e "💥 Por R$ X", que não existiam no template do §2. Agora o §2 e o §2.2 descrevem a linha de preço com as duas variantes acima.
 - **Não portado do n8n** (é da conta do Guilherme, não multiusuário, ou é do worker): links fixos de cupom da Shopee/Amazon com a tag dele, cupom manual da planilha, encurtador de link (Bitly/is.gd), dados do card de imagem (Fase 5) e o corte de 10 por execução (vira o `limite` opcional de `aplicarFiltros`).
 - **Linha extra do AliExpress** do padrão ("🪙 Use suas moedas…") entra por `{texto_extra}`; `TEXTO_EXTRA_PADRAO` traz a frase para a Fase 3 pré-preencher o campo do grupo.
 - **Marcação**: o template é escrito na marcação do WhatsApp; no Telegram vira HTML. Dado da loja nunca vira marcação: no Telegram é escapado e protegido; no WhatsApp (que não tem escape) `*` e `~` do título viram `∗` e `∼`. Links nunca são alterados.

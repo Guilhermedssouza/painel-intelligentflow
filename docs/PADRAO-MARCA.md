@@ -1,6 +1,6 @@
 # Padrão de marca — Posts de promoção (Telegram)
 
-**Status: TRAVADO em 2026-09-05** (revisado no mesmo dia: removida a linha "Preço e cupom podem mudar sem aviso" — o `📢 Anúncio` sozinho cobre a identificação publicitária do CONAR, e o aviso extra poluía sem os concorrentes usarem). Nada aqui muda por post. Se mudar, muda aqui primeiro, com data, e vale para todos os posts seguintes.
+**Status: TRAVADO em 2026-09-05** (revisado no mesmo dia: removida a linha "Preço e cupom podem mudar sem aviso" — o `📢 Anúncio` sozinho cobre a identificação publicitária do CONAR, e o aviso extra poluía sem os concorrentes usarem). Revisado em 2026-10-06 (painel IntelligentFlow): preços passam a sair com "R$" na linha DE/POR, e oferta sem preço antigo vira a variante "POR R$ X" quando o grupo aceita esse tipo de oferta (§2.2). Nada aqui muda por post. Se mudar, muda aqui primeiro, com data, e vale para todos os posts seguintes.
 
 Motivo de existir: marca registrada é repetição. O leitor tem que reconhecer o post antes de ler o texto. Isso só funciona se o esqueleto for idêntico sempre e a variação for só o produto.
 
@@ -31,7 +31,7 @@ Motivo de existir: marca registrada é repetição. O leitor tem que reconhecer 
 
 ✅ {titulo_produto}
 
-🔥 <b>DE {preco_de} | POR {preco_por}</b>
+🔥 {LINHA_PRECO}
 
 🎟️ {BLOCO_CUPOM}
 {LINHA_EXTRA_PLATAFORMA}
@@ -40,6 +40,13 @@ Motivo de existir: marca registrada é repetição. O leitor tem que reconhecer 
 
 📢 Anúncio
 ```
+
+`{LINHA_PRECO}` tem duas variantes fixas (ver §2.2):
+
+- **Com preço antigo:** `<b>DE R$ 279,90 | POR R$ 149,90</b>` — os dois valores sempre com "R$" (decisão de 2026-10-06; o fluxo antigo do n8n mostrava sem "R$").
+- **Sem preço antigo** (só quando o grupo aceita esse tipo de oferta): `<b>POR R$ 149,90</b>` — sem "DE" e sem percentual.
+
+No painel, o Padrão IntelligentFlow é montado com as variáveis `{headline}`, `{titulo}`, `{preco_de_por}`, `{bloco_cupom}`, `{texto_extra}` e `{link}` (ver `packages/core/src/template/prontos.ts`).
 
 A nota saiu do texto e foi para dentro da imagem (ver §5). O link vai cru,
 no estilo dos canais de referência — isso **exige encurtador próprio**: link
@@ -57,18 +64,27 @@ Você pediu "tendo cupom, precisa ter cupom sempre". Literalmente sempre é impo
 
 Nunca uma terceira variante. Nunca omitir a linha.
 
-### 2.2 Linha "De R$ X" — regra anti-desconto-falso
+### 2.2 Linha de preço — regra anti-desconto-falso
 
-Mercado Livre e Amazon inflam o preço "de". Se você repassa isso, o grupo perde confiança e não volta.
+Mercado Livre e Amazon inflam o preço "de". Se você repassa isso, o grupo perde confiança e não volta. O desconto é sempre **recalculado** pelos dois preços; o percentual informado pela loja é ignorado.
 
-- Desconto entre **10% e 80%** → mostra as duas linhas normalmente.
-- Desconto **acima de 80%** → suspeito ou erro de API: **descarta o produto**, não posta.
-- Desconto **abaixo de 10%** → não é promoção: descarta.
-- Sem preço "de" confiável → mostra só `💥 Por <b>R$ X</b>` e **omite a linha 💰**. Única omissão autorizada no template inteiro.
+Com preço antigo confiável (maior que o atual):
+
+- Desconto **acima do máximo** (padrão **80%**) → suspeito ou erro de API: **descarta o produto**, não posta. Vale mesmo com o grupo em "Sem filtros".
+- Desconto **abaixo do mínimo** → não é promoção: descarta. No canal Ofertas e Promoções BR o mínimo é **10%**; no painel o mínimo é configurado por grupo (padrão 20%).
+- Dentro da faixa → linha `DE R$ X | POR R$ Y`.
+
+Sem preço antigo confiável (a loja não informou, ou o "de" é menor ou igual ao "por"), depende da opção do grupo **"Aceitar ofertas sem preço antigo"** (`accept_without_original_price`, desligada por padrão):
+
+- **Desligada** → descarta o produto: sem âncora não há como provar desconto.
+- **Ligada** → o produto passa pelo filtro de desconto (não há desconto para comparar; os outros filtros continuam valendo) e a linha vira `POR R$ Y`, sem "DE" e sem percentual.
+
+A linha de preço nunca some: só troca de variante.
 
 ### 2.3 Filtro de reputação (também é filtro anti-golpe)
 
 Só posta se: **nota ≥ 4.0** e **avaliações ≥ 50**. Abaixo disso, descarta — não existe versão "sem a linha de nota".
+Quando a loja **não informa** nota ou avaliações (ex.: Amazon por scraping), o filtro não se aplica a esse dado — a mesma exceção que o fluxo do n8n já fazia para a Amazon.
 
 ---
 
