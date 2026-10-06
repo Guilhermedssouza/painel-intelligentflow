@@ -1,0 +1,43 @@
+# Sobe o worker atrás do Caddy (HTTPS automático com Let's Encrypt).
+# Uso na VPS, a partir da raiz do repo:
+#   cp deploy/vps/.env.example deploy/vps/.env   # preencher
+#   docker compose -f deploy/vps/docker-compose.yml --env-file deploy/vps/.env up -d --build
+# A Evolution API entra aqui na Fase 2.
+
+services:
+  worker:
+    build:
+      context: ../..
+      dockerfile: apps/worker/Dockerfile
+    image: intelligentflow-worker:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "3000"
+    expose:
+      - "3000"                 # só na rede interna; quem fala com a internet é o Caddy
+    networks: [interna]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [worker]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      WORKER_DOMAIN: ${WORKER_DOMAIN:?defina WORKER_DOMAIN no .env}
+      ACME_EMAIL: ${ACME_EMAIL:?defina ACME_EMAIL no .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [interna]
+
+networks:
+  interna:
+
+volumes:
+  caddy_data:
+  caddy_config:
