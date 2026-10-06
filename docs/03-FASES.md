@@ -29,7 +29,12 @@ Aceite:
 - **HTTPS na VPS**: Caddy no mesmo `docker-compose` (`deploy/vps/`). Se a VPS já tiver algo nas portas 80/443 (ex.: Traefik do n8n), não subir o Caddy e plugar o worker no proxy existente.
 - **Tela de telas sem função ainda**: cada uma mostra uma faixa "Esta tela ganha função na Fase N". Botões de ação ficam desabilitados até a fase deles.
 - **Textos que a especificação não dava** (escritos por nós, revisar se quiser): subtítulos de Dashboard, Canais, Produtos, Configurações, Extensão e Planos; estados vazios de Produção, Disparar, Transmissão, Visão Business, Links, Páginas Ponte, Meta Ads, Campanhas, Monitoramento e Avisos.
-- **Achado de segurança no schema (não corrigido, banco já aplicado)**: a policy `dono_update_accounts` deixa qualquer membro dar `update` em qualquer coluna de `accounts`, inclusive `plan_id` e `trial_ends_at` — qualquer usuário cadastrado consegue se promover a `owner` pelo navegador. As policies genéricas `for all` também deixam o navegador escrever em `ai_usage`, `alerts`, `dispatches` e `channel_whatsapp`. Precisa de uma migration `0002` antes de abrir cadastro para terceiros (no máximo até a Fase 10).
+- **Achado de segurança no schema — corrigido em 06/10/2026 pela migration `0002_fecha_escrita_navegador.sql`** (aplicada no banco pelo Guilherme; o arquivo no repo é cópia fiel). Antes, a policy `dono_update_accounts` deixava qualquer membro alterar qualquer coluna de `accounts` (inclusive `plan_id` e `trial_ends_at`, ou seja, se promover a `owner`), e as policies genéricas `for all` deixavam o navegador escrever em `ai_usage`, `alerts`, `dispatches`, `channel_whatsapp`, `group_member_events` e `meta_ad_spend`. Agora:
+  - `accounts`: o navegador só altera `name` e `timezone`; sem insert/delete.
+  - `ai_usage`, `dispatches`, `channel_whatsapp`, `group_member_events`, `meta_ad_spend`, `alerts`: só leitura para o navegador (policy `leitura_<tabela>`). Exceção: `alerts.resolved_at` pode ser atualizado (policy `resolver_alerts`).
+  - `plans`, `account_members`, `link_clicks`, `group_daily_stats`: sem insert/update/delete pelo navegador.
+  - **Regra daqui em diante**: escrita nessas tabelas só pelo worker ou por Edge Function com `service_role`. Nenhuma tela pode escrever nelas direto pelo supabase-js.
+  - Conferido no código em 06/10/2026: o painel só escreve em `profiles` (Configurações → Perfil), que continua liberado. Nada a corrigir.
 
 ## Fase 1 — Núcleo puro (`packages/core`) com testes
 - Tipos (`Offer`, filtros, grupo).
