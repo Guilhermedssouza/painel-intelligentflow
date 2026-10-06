@@ -7,18 +7,34 @@ A ordem foi pensada para ter algo **postando de verdade** o quanto antes (fase 3
 ---
 
 ## Fase 0 — Fundação (repo, banco, login, layout)
-- Monorepo (pnpm workspaces): `apps/web`, `apps/worker`, `packages/core`, `supabase/`.
-- Rodar `supabase/migrations/0001_schema.sql` num projeto Supabase novo.
-- Painel: login, cadastro, recuperar senha; layout com barra lateral completa (todos os 19 itens, os de plano superior com cadeado), topo, tema escuro/claro, identidade IntelligentFlow.
-- Todas as telas existem como página com título, subtítulo e estado vazio (conteúdo de `01-ESPECIFICACAO-TELAS.md`).
-- Conta do Guilherme com `plan_id = 'owner'`.
-- Deploy do painel no Netlify; worker "hello" no Docker da VPS com HTTPS.
+- [x] Monorepo (pnpm workspaces): `apps/web`, `apps/worker`, `packages/core`, `supabase/`. (06/10/2026)
+- [x] Rodar `supabase/migrations/0001_schema.sql` num projeto Supabase novo. (feito pelo Guilherme antes de 06/10/2026: 26 tabelas, RLS, 5 planos, trigger `on_auth_user_created`; `revoke all on marketplace_status from anon` aplicado no banco e copiado para o arquivo em 06/10/2026)
+- [x] Painel: login, cadastro, recuperar senha (+ tela "Criar nova senha" do link do email, + link mágico opcional); layout com barra lateral completa (19 itens na ordem da especificação, cadeado nos itens de plano superior conforme `plans.features`), topo com tema escuro/claro e menu do usuário, identidade IntelligentFlow. (06/10/2026)
+- [x] Todas as telas existem como página com título, subtítulo e estado vazio (19 do menu + Extensão + Planos + 404). (06/10/2026)
+- [ ] Conta do Guilherme com `plan_id = 'owner'` — **ação do Guilherme** no SQL Editor (ver "Registro da Fase 0").
+- [ ] Deploy do painel no Netlify — **ação do Guilherme** (`netlify.toml` pronto).
+- [ ] Worker "hello" no Docker da VPS com HTTPS — **ação do Guilherme** (`deploy/vps/` pronto: worker + Caddy com Let's Encrypt).
 
 Aceite:
-- [ ] Cadastro cria conta + instância `if-xxxxxxxx` (trigger).
+- [ ] Cadastro cria conta + instância `if-xxxxxxxx` (trigger). — depende do Supabase real; testar após o deploy.
 - [ ] Usuário A não vê nada da conta do usuário B (testar com 2 contas).
-- [ ] Todas as rotas do menu abrem sem erro, em celular e desktop.
-- [ ] Worker responde `GET /health` via HTTPS na VPS.
+- [ ] Todas as rotas do menu abrem sem erro, em celular e desktop. — verificado em 06/10/2026 com Playwright (390×844 e 1366×800, planos Teste e Dono, Supabase simulado): 22 rotas autenticadas + 4 públicas, sem erro de JS e sem rolagem horizontal. Falta repetir no Netlify com o Supabase real.
+- [ ] Worker responde `GET /health` via HTTPS na VPS. — `GET /health` testado local (Vitest + container Docker); falta a VPS.
+
+### Registro da Fase 0 (decisões e pendências)
+- **Versões**: React 19, Vite 8, Tailwind 4 (tokens em CSS variables em `apps/web/src/index.css`), React Router 7, supabase-js 2, TypeScript 5.9, pnpm 10, Node 22 (mínimo 20).
+- **shadcn/ui**: componentes copiados no padrão shadcn (`apps/web/src/components/ui`, `components.json` pronto para `pnpm dlx shadcn add …`).
+- **Fontes** Inter e JetBrains Mono empacotadas via `@fontsource-variable` (sem Google Fonts, sem depender de CDN).
+- **Worker**: `node:http` puro na Fase 0 (só `/health`). A escolha de framework HTTP fica para a Fase 2, quando entram os webhooks. Build com `tsup`, que já empacota `packages/core` junto.
+- **HTTPS na VPS**: Caddy no mesmo `docker-compose` (`deploy/vps/`). Se a VPS já tiver algo nas portas 80/443 (ex.: Traefik do n8n), não subir o Caddy e plugar o worker no proxy existente.
+- **Tela de telas sem função ainda**: cada uma mostra uma faixa "Esta tela ganha função na Fase N". Botões de ação ficam desabilitados até a fase deles.
+- **Textos que a especificação não dava** (escritos por nós, revisar se quiser): subtítulos de Dashboard, Canais, Produtos, Configurações, Extensão e Planos; estados vazios de Produção, Disparar, Transmissão, Visão Business, Links, Páginas Ponte, Meta Ads, Campanhas, Monitoramento e Avisos.
+- **Achado de segurança no schema — corrigido em 06/10/2026 pela migration `0002_fecha_escrita_navegador.sql`** (aplicada no banco pelo Guilherme; o arquivo no repo é cópia fiel). Antes, a policy `dono_update_accounts` deixava qualquer membro alterar qualquer coluna de `accounts` (inclusive `plan_id` e `trial_ends_at`, ou seja, se promover a `owner`), e as policies genéricas `for all` deixavam o navegador escrever em `ai_usage`, `alerts`, `dispatches`, `channel_whatsapp`, `group_member_events` e `meta_ad_spend`. Agora:
+  - `accounts`: o navegador só altera `name` e `timezone`; sem insert/delete.
+  - `ai_usage`, `dispatches`, `channel_whatsapp`, `group_member_events`, `meta_ad_spend`, `alerts`: só leitura para o navegador (policy `leitura_<tabela>`). Exceção: `alerts.resolved_at` pode ser atualizado (policy `resolver_alerts`).
+  - `plans`, `account_members`, `link_clicks`, `group_daily_stats`: sem insert/update/delete pelo navegador.
+  - **Regra daqui em diante**: escrita nessas tabelas só pelo worker ou por Edge Function com `service_role`. Nenhuma tela pode escrever nelas direto pelo supabase-js.
+  - Conferido no código em 06/10/2026: o painel só escreve em `profiles` (Configurações → Perfil), que continua liberado. Nada a corrigir.
 
 ## Fase 1 — Núcleo puro (`packages/core`) com testes
 - Tipos (`Offer`, filtros, grupo).

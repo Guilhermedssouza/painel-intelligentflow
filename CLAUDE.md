@@ -43,6 +43,7 @@ docs/           → especificação, arquitetura, fases
 5. **Português do Brasil** em toda a interface, mensagens de erro e commits.
 6. Commits pequenos, mensagem em português dizendo o que mudou e por quê.
 7. Atualize `docs/` quando uma decisão mudar. Decisão sem registro some na próxima sessão.
+8. Toda migration que criar tabela deve, na mesma migration, ativar RLS e, se a tabela for preenchida só pelo worker ou por Edge Function, rodar `revoke insert, update, delete, truncate on <tabela> from anon, authenticated`. Isso vale também para tabelas criadas por bibliotecas (ex.: pg-boss): coloque-as em um schema próprio fora do `public`.
 
 ## Identidade visual do painel
 
