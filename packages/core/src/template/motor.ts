@@ -21,7 +21,7 @@ export const VARIAVEIS = [
   'preco_por_unidade', 'preco_por_unidade_line', 'parcelamento_line', 'cupom_line', 'cupom',
   'texto_extra', 'nota', 'avaliacoes', 'cta',
   // [nosso] exigidas pelo "Padrão IntelligentFlow" (PADRAO-MARCA.md §2.1 e §4)
-  'headline', 'bloco_cupom',
+  'headline', 'bloco_cupom', 'preco_de_por',
 ] as const;
 export type Variavel = (typeof VARIAVEIS)[number];
 
@@ -80,6 +80,11 @@ function valorDe(nome: Variavel, e: EntradaTemplate): Trecho[] {
       return temAncora
         ? [marca('De ~'), dado(formatarPreco(o.originalPrice!)), marca('~ por *'), dado(formatarPreco(o.price)), marca('* ('), dado(`${desconto}% OFF`), marca(')')]
         : [marca('Por *'), dado(formatarPreco(o.price)), marca('*')];
+    case 'preco_de_por':
+      // Linha de preço do Padrão IntelligentFlow (PADRAO-MARCA.md §2.2).
+      return temAncora
+        ? [marca('*DE '), dado(formatarPreco(o.originalPrice!)), marca(' | POR '), dado(formatarPreco(o.price)), marca('*')]
+        : [marca('*POR '), dado(formatarPreco(o.price)), marca('*')];
     case 'link':
       return [url(o.affiliateUrl || o.url)];
     case 'marketplace':

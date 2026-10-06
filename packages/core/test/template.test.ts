@@ -204,6 +204,25 @@ describe('templates prontos', () => {
     );
   });
 
+  it('Padrão IntelligentFlow sem preço antigo (grupo aceita): "POR R$ X", sem DE e sem %', () => {
+    for (const originalPrice of [undefined, 14990, 10000]) {
+      const o = oferta({ marketplace: 'shopee', originalPrice, coupon: undefined });
+      const tgTexto = renderizar({ template: templatePronto('padrao_if').template, oferta: o, canal: 'telegram', semente: 'x' }).texto;
+      const waTexto = renderizar({ template: templatePronto('padrao_if').template, oferta: o, canal: 'whatsapp', semente: 'x' }).texto;
+      expect(tgTexto).toContain('\n🔥 <b>POR R$ 149,90</b>\n');
+      expect(waTexto).toContain('\n🔥 *POR R$ 149,90*\n');
+      for (const t of [tgTexto, waTexto]) {
+        expect(t).not.toMatch(/\bDE\b/);
+        expect(t).not.toContain('%');
+        expect(t).not.toMatch(/\n[ \t]*\n[ \t]*\n/);
+      }
+    }
+  });
+
+  it('{preco_de_por} com preço antigo', () => {
+    expect(wa('{preco_de_por}')).toBe('*DE R$ 279,90 | POR R$ 149,90*');
+  });
+
   it('Padrão IntelligentFlow sem cupom e sem linha extra: bloco de cupom fixo, nenhuma linha some além da extra', () => {
     const { texto } = renderizar({
       template: templatePronto('padrao_if').template,

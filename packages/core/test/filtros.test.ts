@@ -31,11 +31,25 @@ describe('filtrarOferta', () => {
     expect(filtrarOferta(oferta({ price: 1900, originalPrice: 10000 }), f())).toMatchObject({ motivo: 'desconto_acima_do_maximo' }); // 81%
   });
 
-  it('sem preço antigo: reprova se há desconto mínimo, aprova se não há', () => {
+  it('sem preço antigo, opção desligada (padrão): descarta, mesmo sem desconto mínimo e com "Sem filtros"', () => {
     const semAncora = oferta({ marketplace: 'shopee', originalPrice: undefined });
-    expect(filtrarOferta(semAncora, f())).toMatchObject({ motivo: 'sem_preco_antigo' });
-    expect(filtrarOferta(semAncora, f({ descontoMin: 0 }))).toEqual({ aprovada: true, desconto: undefined });
-    expect(filtrarOferta(semAncora, f({ descontoMin: 0, exigirPrecoAntigo: true }))).toMatchObject({ motivo: 'sem_preco_antigo' });
+    expect(FILTROS_PADRAO.aceitarSemPrecoAntigo).toBe(false);
+    expect(filtrarOferta(semAncora, f())).toMatchObject({ aprovada: false, motivo: 'sem_preco_antigo' });
+    expect(filtrarOferta(semAncora, f({ descontoMin: 0 }))).toMatchObject({ motivo: 'sem_preco_antigo' });
+    expect(filtrarOferta(semAncora, f({ filtrosAtivos: false }))).toMatchObject({ motivo: 'sem_preco_antigo' });
+    // "de" menor ou igual ao "por" também não é âncora
+    expect(filtrarOferta(oferta({ originalPrice: 14990 }), f())).toMatchObject({ motivo: 'sem_preco_antigo' });
+  });
+
+  it('sem preço antigo, opção ligada: passa pelo filtro de desconto, os outros filtros continuam valendo', () => {
+    const aceita = f({ aceitarSemPrecoAntigo: true }); // desconto mínimo 20% continua configurado
+    const semAncora = oferta({ marketplace: 'shopee', originalPrice: undefined });
+    expect(filtrarOferta(semAncora, aceita)).toEqual({ aprovada: true, desconto: undefined });
+    expect(filtrarOferta({ ...semAncora, rating: 3 }, aceita)).toMatchObject({ motivo: 'nota_abaixo_do_minimo' });
+    expect(filtrarOferta(semAncora, { ...aceita, precoMaxCentavos: 10000 })).toMatchObject({ motivo: 'preco_acima_do_maximo' });
+    // com preço antigo, o desconto continua sendo checado normalmente
+    expect(filtrarOferta(oferta({ price: 9000, originalPrice: 10000 }), aceita)).toMatchObject({ motivo: 'desconto_abaixo_do_minimo' });
+    expect(filtrarOferta(oferta({ price: 1000, originalPrice: 10000 }), aceita)).toMatchObject({ motivo: 'desconto_acima_do_maximo' });
   });
 
   it('faixa de preço', () => {

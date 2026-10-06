@@ -12,8 +12,6 @@ export interface TemplatePronto {
   emoji: string;
   nome: string;
   template: string;
-  /** Exige preço antigo (o filtro do grupo deve descartar oferta sem âncora). */
-  exigePrecoAntigo: boolean;
 }
 
 const OFERTA_DIRETA = `🔥 *{titulo}*
@@ -78,7 +76,7 @@ const PADRAO_IF = `*{headline}*
 
 ✅ {titulo}
 
-🔥 *DE {preco_antigo} | POR {preco}*
+🔥 {preco_de_por}
 
 🎟️ {bloco_cupom}
 {texto_extra}
@@ -88,13 +86,13 @@ const PADRAO_IF = `*{headline}*
 📢 Anúncio`;
 
 export const TEMPLATES_PRONTOS: readonly TemplatePronto[] = [
-  { id: 'oferta_direta', emoji: '🔥', nome: 'Oferta direta', template: OFERTA_DIRETA, exigePrecoAntigo: false },
-  { id: 'urgencia', emoji: '😱', nome: 'Urgência', template: URGENCIA, exigePrecoAntigo: false },
-  { id: 'casual', emoji: '💡', nome: 'Casual', template: CASUAL, exigePrecoAntigo: false },
-  { id: 'simples', emoji: '📦', nome: 'Simples', template: SIMPLES, exigePrecoAntigo: false },
-  { id: 'mercado', emoji: '🛒', nome: 'Mercado', template: MERCADO, exigePrecoAntigo: false },
-  { id: 'variantes', emoji: '🎲', nome: '3 variantes aleatórias', template: VARIANTES, exigePrecoAntigo: false },
-  { id: 'padrao_if', emoji: '🏷️', nome: 'Padrão IntelligentFlow', template: PADRAO_IF, exigePrecoAntigo: true },
+  { id: 'oferta_direta', emoji: '🔥', nome: 'Oferta direta', template: OFERTA_DIRETA },
+  { id: 'urgencia', emoji: '😱', nome: 'Urgência', template: URGENCIA },
+  { id: 'casual', emoji: '💡', nome: 'Casual', template: CASUAL },
+  { id: 'simples', emoji: '📦', nome: 'Simples', template: SIMPLES },
+  { id: 'mercado', emoji: '🛒', nome: 'Mercado', template: MERCADO },
+  { id: 'variantes', emoji: '🎲', nome: '3 variantes aleatórias', template: VARIANTES },
+  { id: 'padrao_if', emoji: '🏷️', nome: 'Padrão IntelligentFlow', template: PADRAO_IF },
 ];
 
 /** Template de um grupo novo (especificação: "3 variantes aleatórias (padrão)"). */

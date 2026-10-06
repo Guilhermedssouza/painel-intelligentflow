@@ -71,3 +71,24 @@ describe('Aceite Fase 1', () => {
     }
   });
 });
+
+// Decisão de 06/10/2026: opção do grupo "aceitar ofertas sem preço antigo" (migration 0003).
+describe('Oferta sem preço antigo (os dois casos)', () => {
+  const semAncora = oferta({ marketplace: 'shopee', originalPrice: undefined });
+
+  it('desligada: descarta', () => {
+    expect(filtrarOferta(semAncora, FILTROS_PADRAO)).toMatchObject({ aprovada: false, motivo: 'sem_preco_antigo' });
+  });
+
+  it('ligada: passa pelo filtro de desconto e todos os templates mostram só o preço atual, sem DE e sem %', () => {
+    expect(filtrarOferta(semAncora, { ...FILTROS_PADRAO, aceitarSemPrecoAntigo: true }).aprovada).toBe(true);
+    for (const t of TEMPLATES_PRONTOS) {
+      for (const s of renderizarTodas({ template: t.template, oferta: semAncora, canal: 'telegram' })) {
+        expect(s.texto, t.id).toContain('R$ 149,90');
+        expect(s.texto, t.id).not.toMatch(/\bDE\b|De <s>|%|279,90/);
+      }
+    }
+    const padrao = renderizar({ template: TEMPLATES_PRONTOS.find((t) => t.id === 'padrao_if')!.template, oferta: semAncora, canal: 'telegram', semente: 'x' });
+    expect(padrao.texto).toContain('🔥 <b>POR R$ 149,90</b>');
+  });
+});

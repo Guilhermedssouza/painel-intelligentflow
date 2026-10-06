@@ -7,7 +7,7 @@ import type { Marketplace, Offer } from './types';
 export interface FiltrosGrupo {
   /** "Com filtros / Sem filtros" do grupo. Desligado, só valem o anti-desconto-falso e o dedupe. */
   filtrosAtivos: boolean;
-  /** % mínimo. 0/null = sem mínimo. Maior que 0 exige preço antigo (sem âncora não se prova desconto). */
+  /** % mínimo. 0/null = sem mínimo. Só se aplica a ofertas com preço antigo. */
   descontoMin: number | null;
   /** % máximo — anti-desconto-falso. Acima disso o preço "de" é inflado ou erro de API. */
   descontoMax: number | null;
@@ -22,8 +22,12 @@ export interface FiltrosGrupo {
   keywordsObrigatorias: string[];
   /** Nenhuma pode aparecer (palavra inteira). */
   keywordsBloqueadas: string[];
-  /** Descarta oferta sem preço antigo confiável (o template "Padrão IntelligentFlow" precisa do DE/POR). */
-  exigirPrecoAntigo: boolean;
+  /**
+   * "Aceitar ofertas sem preço antigo" (dispatch_groups.accept_without_original_price, migration 0003).
+   * Desligado (padrão): oferta sem preço antigo confiável é descartada — sem âncora não se prova desconto.
+   * Ligado: ela passa pelo filtro de desconto e o post usa a variante "Por R$ X" (sem DE e sem %).
+   */
+  aceitarSemPrecoAntigo: boolean;
 }
 
 /** Padrões do grupo (docs/01-ESPECIFICACAO-TELAS.md §4 e colunas de dispatch_groups). */
@@ -38,7 +42,7 @@ export const FILTROS_PADRAO: FiltrosGrupo = {
   avaliacoesMin: 50,
   keywordsObrigatorias: [],
   keywordsBloqueadas: [],
-  exigirPrecoAntigo: false,
+  aceitarSemPrecoAntigo: false,
 };
 
 export interface ContextoFiltro {
@@ -94,13 +98,14 @@ export function filtrarOferta(oferta: Offer, filtros: FiltrosGrupo, ctx: Context
     return { aprovada: false, motivo: 'desconto_acima_do_maximo', detalhe: `${desconto}%` };
   }
 
-  if (filtros.exigirPrecoAntigo && desconto === undefined) return { aprovada: false, motivo: 'sem_preco_antigo' };
+  // Escolha do grupo, não filtro de oferta: vale também com "Sem filtros".
+  if (desconto === undefined && !filtros.aceitarSemPrecoAntigo) return { aprovada: false, motivo: 'sem_preco_antigo' };
 
   if (!filtros.filtrosAtivos) return { aprovada: true, desconto };
 
-  if (filtros.descontoMin != null && filtros.descontoMin > 0) {
-    if (desconto === undefined) return { aprovada: false, motivo: 'sem_preco_antigo' };
-    if (desconto < filtros.descontoMin) return { aprovada: false, motivo: 'desconto_abaixo_do_minimo', detalhe: `${desconto}%` };
+  // Sem preço antigo (só chega aqui com aceitarSemPrecoAntigo) não há desconto a comparar: passa.
+  if (filtros.descontoMin != null && desconto !== undefined && desconto < filtros.descontoMin) {
+    return { aprovada: false, motivo: 'desconto_abaixo_do_minimo', detalhe: `${desconto}%` };
   }
 
   if (filtros.precoMinCentavos != null && oferta.price < filtros.precoMinCentavos) return { aprovada: false, motivo: 'preco_abaixo_do_minimo' };
