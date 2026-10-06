@@ -3,11 +3,12 @@
 ## Visão geral
 
 ```
-[Painel React (Netlify)] ──Supabase JS──> [Supabase: Auth + Postgres + RLS + Edge Functions]
-                                                   │  ▲
-                                   pg-boss (fila)  │  │ service role
-                                                   ▼  │
-                                  [Worker Node na VPS Hostinger (Docker)]
+[Painel React (Netlify)] ──Supabase JS (leitura, RLS)──> [Supabase: Auth + Postgres + RLS + Storage]
+        │                                                        │  ▲
+        │ HTTPS + access_token do Supabase        pg-boss (fila) │  │ service_role
+        ▼                                                        ▼  │
+[Nginx Proxy Manager na VPS] ──rede npm_default──> [Worker Node "if-worker" (Docker), api.intelligentflow.app.br]
+                                   ├─ rotas do painel (JWT → conta): Telegram, credenciais, envio manual…
                                    ├─ adaptadores de marketplace (busca + link afiliado)
                                    ├─ motor de filtros e template (packages/core)
                                    ├─ render do card (Playwright)
@@ -16,8 +17,21 @@
                                    └─ HTTP: webhooks (Evolution, Telegram), redirecionador de links, páginas ponte
                                   [Evolution API na VPS] ── WhatsApp
 ```
-
 Por que worker próprio e não n8n: cada grupo tem regras diferentes configuradas pelo painel (lojas, categorias, filtros, template, destinos, limites, janelas). No n8n isso vira um fluxo cheio de IFs lendo planilha, difícil de testar. O n8n atual (`01-promocoes-afiliados/n8n`) vira **referência de lógica**: assinatura AliExpress, filtros e card já resolvidos lá devem ser portados para TypeScript, não reescritos do zero.
+
+## Painel → worker (decisão de 06/10/2026, Fase 2)
+
+Substitui o desenho antigo "Painel → Edge Function → worker".
+
+- O painel chama o worker **direto** em `https://api.intelligentflow.app.br` (`VITE_WORKER_URL`), mandando o `access_token` do Supabase em `Authorization: Bearer …` (`apps/web/src/lib/worker.ts`).
+- O worker valida o JWT no próprio Supabase Auth (`auth.getUser`: assinatura, validade e sessão não revogada), acha a conta em `account_members` e só então age. Middleware único: `exigirConta` em `apps/worker/src/conta.ts`.
+- **Motivo**: Edge Function exige deploy manual pelo Supabase CLI a cada mudança e não traz segurança extra aqui (o worker teria que validar a chamada do mesmo jeito).
+- **Regra de ouro**: o worker usa `service_role`, que **ignora o RLS**. Toda rota autenticada pega a conta de `contaDaRequisicao(c)` (vinda do JWT), **nunca do corpo nem da query**, e toda função de `apps/worker/src/db.ts` recebe `contaId` e filtra por `account_id`. Testes em `apps/worker/test/conta.test.ts` e `db.test.ts` (banco em memória **sem** RLS, como o worker de verdade) provam que a conta A não lê nem altera nada da conta B.
+- Única rota pública com conta na URL: o webhook do Telegram `POST /tg/:accountId`, autenticado pelo segredo daquela conta (ver Telegram).
+- Com mais de uma conta por usuário (ainda não existe), vale a de menor `account_id` — no worker e no painel.
+- CORS só para `https://painel-intelligentflow.netlify.app` e `http://localhost:5173` (`CORS_ORIGINS` sobrescreve). A CSP do Netlify libera o worker em `connect-src`.
+- Leituras simples continuam direto no Supabase pelo painel (RLS). O worker é para ações com segredo ou com serviço externo.
+- Worker: Hono + `@hono/node-server`, Node 22 (mínimo 20), tudo empacotado pelo tsup num arquivo só.
 
 ## Fluxo de uma oferta
 
@@ -98,25 +112,36 @@ Portar `01-promocoes-afiliados/n8n/montar-html-do-card.code.js` para um template
 ## WhatsApp (Evolution API)
 
 - Uma instância por conta: nome `if-<8 hex do account_id>`.
-- Painel → Edge Function `whatsapp-*` → worker → Evolution API (a chave da Evolution nunca vai para o navegador).
+- Painel → worker (JWT, ver "Painel → worker") → Evolution API (a chave da Evolution nunca vai para o navegador).
 - Endpoints usados: criar instância, conectar (QR), código de pareamento, estado da conexão, buscar grupos, informações do convite / entrar por convite, enviar texto, enviar mídia (imagem + legenda), código de convite do grupo (para Convite Automático), logout, apagar instância. Conferir nomes exatos na versão da Evolution instalada.
 - Webhooks para o worker: `CONNECTION_UPDATE`, `QRCODE_UPDATED`, `GROUP_PARTICIPANTS_UPDATE` (monitoramento).
 - Anti-ban: só grupos; intervalo aleatório entre envios; teto por hora por instância; pausa automática após 3 falhas seguidas.
 
-## Telegram
+## Telegram (implementado na Fase 2, parte A)
 
-- Token criptografado. Webhook `POST /tg/{account_id}/{secret}` no worker.
-- `my_chat_member` → grava/atualiza o chat em `channels_telegram` quando o bot é adicionado/removido como admin.
-- Envio: `sendPhoto` (legenda HTML) ou `sendMessage`.
+- **Conectar** (`POST /telegram/conectar`): token do @BotFather → `getMe` → `setWebhook` em `https://api.intelligentflow.app.br/tg/{account_id}` com `secret_token` aleatório por conta, `allowed_updates: ["my_chat_member"]` e `drop_pending_updates` → grava o token cifrado (AES-256-GCM) e o `bot_username` em `channel_telegram`. O banco guarda só o **SHA-256** do segredo do webhook (`webhook_secret`). O mesmo bot não pode estar em duas contas (o webhook de uma roubaria as atualizações da outra) → 409. Trocar de bot tira o webhook do antigo.
+- **Webhook** (`POST /tg/{account_id}`): recusa (401) sem o header `X-Telegram-Bot-Api-Secret-Token` ou com segredo errado; mesma resposta para conta inexistente. `my_chat_member` (`apps/worker/src/telegram/chatMember.ts`):
+  - bot virou admin (no canal, com permissão de publicar) → upsert em `destinations` (`channel = 'telegram'`, `external_id` = chat_id, `active`, `is_admin`);
+  - saiu / removido / proibido de enviar → `active = false` (a linha fica, por histórico);
+  - em grupo, deixou de ser admin mas continua → `is_admin = false`;
+  - adicionado só como membro comum → não cria destino (use "Adicionar por @").
+- **Limitação real**: `my_chat_member` só chega quando o status do bot **muda**. Grupo/canal em que o bot já era admin antes de conectar não aparece sozinho. Por isso existe **Adicionar por @canal ou chat_id** (`POST /telegram/destinos`): `getChat` + `getChatMember(bot)`; só grava se o bot pode postar (canal: admin com `can_post_messages`; grupo: admin, ou membro se o grupo deixa membros enviarem). A tela explica: "Se o bot já era admin antes de conectar, remova e adicione de novo, ou adicione pelo @ do canal".
+- **Envio** (`apps/worker/src/telegram/envio.ts`): `sendPhoto` com legenda HTML; se `excedeLegenda`, foto e depois `sendMessage`; sem foto, `sendMessage`. Erro 400 com `migrate_to_chat_id` (grupo virou supergrupo) → troca o `external_id` do destino e reenvia uma vez (se o supergrupo já existia como outro destino, desativa o antigo e cria aviso). Erro 403 → destino inativo + aviso crítico em `alerts` (código `tg_bot_removido:<destino>`, sem duplicar aviso aberto).
+- **Mensagem de teste** (`POST /telegram/destinos/{id}/teste`): oferta fictícia no template "Padrão IntelligentFlow" do `packages/core`, só texto (não depende de imagem de terceiros), no máximo 1 a cada 10 s por conta (memória do processo; o worker é um só).
+- **Desconectar** (`POST /telegram/desconectar`): `deleteWebhook` (mesmo que falhe) + apaga token, segredo e @. Os destinos ficam.
+- O bot @OfertasPromocoesBR_bot é usado hoje pelo n8n só para **enviar** (sem webhook nem `getUpdates`), então o `setWebhook` não quebra o n8n. Se algum fluxo do n8n passar a usar `getUpdates`, ele para de funcionar quando o bot estiver conectado aqui.
 
 ## Segurança
 
 - RLS em todas as tabelas por `account_id` via `account_members`.
-- Credenciais: Edge Function `save-credential` recebe o segredo, chama o worker `POST /credentials/test`, e só grava (cifrado AES-256-GCM, `iv` + `tag` + `ciphertext`) se o teste passar. O painel só lê `configured`, `last_test_at`, `last_test_ok`, `last_error`.
-- Worker exposto só via HTTPS (Caddy/Traefik), rotas internas exigem `WORKER_TOKEN`.
+- Credenciais: o painel manda o segredo ao worker (JWT), que testa e só grava (cifrado AES-256-GCM, `iv` + `tag` + `ciphertext`) se o teste passar. O painel só lê `configured`, `last_test_at`, `last_test_ok`, `last_error`.
+- Cifragem (`apps/worker/src/cripto.ts`): IV de 12 bytes novo a cada gravação; o contexto (ex.: `channel_telegram.token:<account_id>`) entra como AAD, então um segredo copiado para a linha de outra conta não decifra. Trocar ou perder a `CREDENTIALS_KEY` invalida todos os segredos salvos (reconectar).
+- Worker exposto só via HTTPS pelo **Nginx Proxy Manager** da VPS (contêiner `npm`, rede `npm_default`); o contêiner `if-worker` não publica porta no host. Rotas do painel exigem o JWT do Supabase; `WORKER_TOKEN` deixou de existir.
+- Funções `handle_new_user()` e `rls_auto_enable()` sem `execute` para `anon`/`authenticated`; `is_member` sem `execute` para `anon` (migration 0004).
 - Cookies de ML/Amazon são dados sensíveis do usuário: mesma criptografia, nunca em log.
 
 ## Ambiente
 
-Variáveis (worker): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL` (pg-boss), `CREDENTIALS_KEY` (32 bytes base64), `WORKER_TOKEN`, `EVOLUTION_URL`, `EVOLUTION_API_KEY`, `PUBLIC_BASE_URL` (ex.: `https://go.intelligentflow.app.br`), `TZ=America/Sao_Paulo`.
-Painel: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
+Variáveis (worker, `deploy/vps/.env.example`): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `CREDENTIALS_KEY` (32 bytes base64), `PUBLIC_API_URL` (`https://api.intelligentflow.app.br`), `CORS_ORIGINS` (opcional). Entram depois: `DATABASE_URL` (pg-boss, Fase 4), `EVOLUTION_URL`, `EVOLUTION_API_KEY` (Fase 2 parte B), `PUBLIC_BASE_URL` (links, ex.: `https://go.intelligentflow.app.br`). `TZ=America/Sao_Paulo` fica no docker-compose.
+Painel: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_WORKER_URL`.
+Deploy na VPS: `docs/DEPLOY-VPS.md`.
