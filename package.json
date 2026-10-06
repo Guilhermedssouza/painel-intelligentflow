@@ -1,0 +1,15 @@
+{
+  "name": "painel-intelligentflow",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @intelligentflow/web dev",
+    "dev:worker": "pnpm --filter @intelligentflow/worker dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck"
+  }
+}
