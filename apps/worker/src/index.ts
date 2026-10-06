@@ -1,11 +1,40 @@
-import { criarServidor } from './server';
+import { serve } from '@hono/node-server';
+import { createClient } from '@supabase/supabase-js';
+import { criarApp } from './app';
+import { lerConfig, type Config } from './config';
+import { criarClienteTelegram } from './telegram/api';
 
-const porta = Number(process.env.PORT ?? 3000);
-const versao = process.env.APP_VERSION ?? 'dev';
+let config: Config;
+try {
+  config = lerConfig();
+} catch (e) {
+  console.error(`[worker] não iniciou: ${(e as Error).message}`);
+  process.exit(1);
+}
 
-const servidor = criarServidor(versao);
-servidor.listen(porta, '0.0.0.0', () => {
-  console.log(`[worker] ouvindo na porta ${porta} (versão ${versao})`);
+// service_role: ignora RLS. Toda consulta filtra por account_id (ver src/db.ts).
+const supabase = createClient(config.supabaseUrl, config.serviceRoleKey, {
+  auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+});
+
+const app = criarApp({
+  db: supabase,
+  // Valida o JWT no próprio Supabase Auth (assinatura, validade e sessão não revogada).
+  validarToken: async (jwt) => {
+    const { data, error } = await supabase.auth.getUser(jwt);
+    if (!error) return data.user?.id ?? null;
+    if (error.status && error.status < 500) return null; // token inválido/expirado → 401
+    throw new Error(`Supabase Auth indisponível: ${error.message}`); // rede/servidor → 500, não "sessão expirou"
+  },
+  chamarTelegram: criarClienteTelegram(),
+  chave: config.chave,
+  urlPublica: config.urlPublica,
+  versao: config.versao,
+  origens: config.origens,
+});
+
+const servidor = serve({ fetch: app.fetch, port: config.porta, hostname: '0.0.0.0' }, () => {
+  console.log(`[worker] ouvindo na porta ${config.porta} (versão ${config.versao})`);
 });
 
 function encerrar(sinal: string) {
