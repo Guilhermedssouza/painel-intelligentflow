@@ -66,6 +66,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           'role, accounts(id, name, plan_id, whatsapp_instance, created_at, plans(name, features, max_groups, max_marketplaces))',
         )
         .eq('user_id', uid)
+        .order('account_id') // mesma regra do worker (src/db.ts contaDoUsuario)
         .limit(1)
         .maybeSingle(),
       supabase.from('profiles').select('display_name').eq('user_id', uid).maybeSingle(),

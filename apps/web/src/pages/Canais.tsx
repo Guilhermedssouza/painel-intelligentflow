@@ -1,12 +1,10 @@
-import { AlertTriangle, MessageCircle, Send } from 'lucide-react';
+import { AlertTriangle, MessageCircle } from 'lucide-react';
 import { useAuth } from '@/auth/AuthProvider';
-import { EmBreve } from '@/components/EmBreve';
 import { PageHeader } from '@/components/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { CartaoTelegram } from './canais/CartaoTelegram';
 
 const BOAS_PRATICAS = [
   'Use um número dedicado para disparos, não seu WhatsApp pessoal.',
@@ -21,8 +19,6 @@ export function Canais() {
   return (
     <>
       <PageHeader titulo="Canais de Disparo" subtitulo="Conecte o WhatsApp e o Telegram que vão enviar as ofertas." />
-      <EmBreve fase={2} />
-
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
@@ -34,6 +30,9 @@ export function Canais() {
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
+            <p className="rounded-lg border bg-muted px-3 py-2 text-xs text-muted-foreground">
+              O WhatsApp chega na próxima etapa da Fase 2. Por enquanto, só o Telegram funciona.
+            </p>
             <div className="flex gap-1 rounded-lg bg-muted p-1 text-sm">
               <span className="flex-1 rounded-md bg-card px-3 py-1.5 text-center font-medium shadow-sm">QR Code</span>
               <span className="flex-1 px-3 py-1.5 text-center text-muted-foreground">Código por número</span>
@@ -52,29 +51,7 @@ export function Canais() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between gap-2">
-              <CardTitle className="flex items-center gap-2">
-                <Send className="size-5 text-brand-cyan" /> Telegram
-              </CardTitle>
-              <Badge variant="secondary">Não conectado</Badge>
-            </div>
-            <CardDescription>Crie um bot via @BotFather e cole o token abaixo.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <Label htmlFor="token-tg">Token do bot</Label>
-            <Input id="token-tg" placeholder="123456789:AA..." disabled className="font-mono" />
-            <div className="flex gap-2">
-              <Button variant="brand" disabled>
-                Conectar
-              </Button>
-              <Button variant="ghost" disabled>
-                Cancelar
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+        <CartaoTelegram />
       </div>
 
       <Card className="mt-4 border-warning/40">
