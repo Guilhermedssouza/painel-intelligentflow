@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { criarApp } from './app';
 import { lerConfig, type Config } from './config';
 import { criarClienteTelegram } from './telegram/api';
+import { criarApiEvolution } from './whatsapp/evolution';
 
 let config: Config;
 try {
@@ -31,7 +32,10 @@ const app = criarApp({
   urlPublica: config.urlPublica,
   versao: config.versao,
   origens: config.origens,
+  evolution: config.evolution ? criarApiEvolution(config.evolution) : undefined,
+  urlWebhookWa: config.urlWebhookWa,
 });
+if (!config.evolution) console.warn('[worker] EVOLUTION_API_KEY não definida: WhatsApp desligado (Telegram segue normal).');
 
 const servidor = serve({ fetch: app.fetch, port: config.porta, hostname: '0.0.0.0' }, () => {
   console.log(`[worker] ouvindo na porta ${config.porta} (versão ${config.versao})`);

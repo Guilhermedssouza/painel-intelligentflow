@@ -8,6 +8,10 @@ import type { ChamarTelegram } from './telegram/api';
 import { rotasTelegram } from './telegram/rotas';
 import { LimiteTeste } from './telegram/teste';
 import { rotasWebhook } from './telegram/webhook';
+import type { ApiEvolution } from './whatsapp/evolution';
+import { CacheQr } from './whatsapp/qr';
+import { rotasWhatsapp } from './whatsapp/rotas';
+import { rotasWebhookWa } from './whatsapp/webhook';
 
 /** Só o painel (produção e dev local) chama o worker pelo navegador. */
 export const ORIGENS_PADRAO = ['https://painel-intelligentflow.netlify.app', 'http://localhost:5173'];
@@ -21,6 +25,12 @@ export interface Deps {
   versao: string;
   origens?: string[];
   agora?: () => number;
+  /** Cliente da Evolution API. Sem ele, as rotas /wa respondem 503 e o Telegram segue normal. */
+  evolution?: ApiEvolution;
+  /** Base do webhook da Evolution na rede interna (padrão http://if-worker:3000). */
+  urlWebhookWa?: string;
+  /** Espera entre tentativas na Evolution (o teste troca). */
+  esperar?: (ms: number) => Promise<void>;
 }
 
 const iniciadoEm = Date.now();
@@ -28,6 +38,9 @@ const iniciadoEm = Date.now();
 export function criarApp(deps: Deps): Hono {
   const app = new Hono();
   const agora = deps.agora ?? Date.now;
+  // Um limite só para "Enviar mensagem de teste": 1 a cada 10 s por conta, somando Telegram e WhatsApp.
+  const limiteTeste = new LimiteTeste(10_000);
+  const qrs = new CacheQr();
 
   app.use('*', secureHeaders());
   app.use('*', bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.json({ ok: false, erro: 'Requisição grande demais.' }, 413) }));
@@ -45,6 +58,7 @@ export function criarApp(deps: Deps): Hono {
 
   // Webhooks: públicos (autenticação própria), sem CORS.
   app.route('/', rotasWebhook({ db: deps.db }));
+  app.route('/', rotasWebhookWa({ db: deps.db, chave: deps.chave, qrs, agora }));
 
   // Rotas do painel: CORS + JWT do Supabase + conta.
   const painel = new Hono<ComConta>();
@@ -65,8 +79,22 @@ export function criarApp(deps: Deps): Hono {
       chamar: deps.chamarTelegram,
       chave: deps.chave,
       urlPublica: deps.urlPublica,
-      limiteTeste: new LimiteTeste(10_000),
+      limiteTeste,
       agora,
+    }),
+  );
+  painel.route(
+    '/',
+    rotasWhatsapp({
+      db: deps.db,
+      evolution: deps.evolution,
+      chave: deps.chave,
+      urlWebhook: (deps.urlWebhookWa ?? 'http://if-worker:3000').replace(/\/+$/, ''),
+      qrs,
+      limiteTeste,
+      limiteConvite: new LimiteTeste(60_000),
+      agora,
+      esperar: deps.esperar,
     }),
   );
   app.route('/', painel);
