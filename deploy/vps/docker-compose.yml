@@ -120,6 +120,8 @@ services:
       CONFIG_SESSION_PHONE_CLIENT: IntelligentFlow
       CONFIG_SESSION_PHONE_NAME: Chrome
       QRCODE_LIMIT: "30"
+      # QR preto no fundo branco (o padrão da 2.3.7 é verde #198754): mais contraste para a câmera.
+      QRCODE_COLOR: "#000000"
       TZ: America/Sao_Paulo
     volumes:
       - evolution_instances:/evolution/instances

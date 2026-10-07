@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { contar } from '@/lib/consultas';
 import { inicioDoDiaBrasilia, saudacao } from '@/lib/datas';
+import { formatarTelefone } from '@/lib/telefone';
 import { supabase } from '@/lib/supabase';
 import { useConsulta } from '@/lib/useConsulta';
 
@@ -86,6 +87,7 @@ export function Dashboard() {
             <div className="flex items-center gap-2 text-sm font-semibold">
               <Bolinha ligado={waConectado} />
               {waConectado ? 'CONECTADO' : 'DESCONECTADO'}
+              {waConectado && dados?.whatsapp?.phone && <span className="font-mono font-normal">{formatarTelefone(dados.whatsapp.phone)}</span>}
             </div>
             <p className="font-mono text-xs text-muted-foreground">{auth.conta?.whatsapp_instance ?? '—'}</p>
             <Link to="/canais" className="text-sm text-primary hover:underline">
