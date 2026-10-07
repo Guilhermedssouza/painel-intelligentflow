@@ -160,8 +160,8 @@ describe('AliExpress: parser', () => {
     expect(percentualParaNota('abc')).toBeUndefined();
   });
 
-  it('oferta sem imagem é descartada', () => {
-    expect(por('1005006000000004')).toBeUndefined();
+  it('oferta sem imagem vem com imageUrl vazio (o pipeline descarta e conta "sem imagem")', () => {
+    expect(por('1005006000000004')).toMatchObject({ imageUrl: '' });
   });
 
   it('"R$" não duplica ao passar pelo motor de template', () => {
@@ -191,23 +191,60 @@ describe('AliExpress: erros mapeados', () => {
 });
 
 describe('AliExpress: adaptador', () => {
-  it('sem promotion_link: gera com link.generate; se não gerar, descarta', async () => {
-    const f = fetchFalso(json(AE_PRODUTOS), json(AE_LINKS));
+  it('a busca NÃO chama link.generate (links só para quem entra na fila)', async () => {
+    const f = fetchFalso(json(AE_PRODUTOS));
     const ofertas = await criarAdaptadorAliExpress({ fetchFn: f.fn, agora: () => AGORA }).search(CRED_AE, { keyword: 'fone', limite: 10 });
-    expect(ofertas.map((o) => o.externalId)).toEqual(['1005006000000001', '1005006000000002', '1005006000000003']);
-    expect(ofertas[2]!.affiliateUrl).toBe('https://s.click.aliexpress.com/e/_oGerado3');
-    const gen = new URL(f.chamadas[1]!.url).searchParams;
+    expect(f.chamadas).toHaveLength(1);
+    expect(new URL(f.chamadas[0]!.url).searchParams.get('method')).toBe('aliexpress.affiliate.product.query');
+    // a oferta sem promotion_link continua na lista, sem link: o curto sai de linksCurtos
+    expect(ofertas.find((o) => o.externalId === '1005006000000003')!.affiliateUrl).toBeUndefined();
+  });
+
+  it('busca ordena por volume de vendas (sort=LAST_VOLUME_DESC)', async () => {
+    const f = fetchFalso(json(AE_PRODUTOS));
+    await criarAdaptadorAliExpress({ fetchFn: f.fn, agora: () => AGORA }).search(CRED_AE, { keyword: 'fone', limite: 10, pagina: 2 });
+    const p = new URL(f.chamadas[0]!.url).searchParams;
+    expect(p.get('sort')).toBe('LAST_VOLUME_DESC');
+    expect(p.get('page_no')).toBe('2');
+  });
+
+  it('linksCurtos: link.generate em lote, promotion_link_type=0, só pelas URLs que pedimos', async () => {
+    const f = fetchFalso(json(AE_LINKS));
+    const todas = separarProdutosAliExpress(AE_PRODUTOS);
+    const r = await criarAdaptadorAliExpress({ fetchFn: f.fn, agora: () => AGORA }).linksCurtos!(CRED_AE, [todas[2]!]);
+    expect(r.links.get('1005006000000003')).toBe('https://s.click.aliexpress.com/e/_oGerado3');
+    expect(r.erro).toBeUndefined();
+    const gen = new URL(f.chamadas[0]!.url).searchParams;
     expect(gen.get('method')).toBe('aliexpress.affiliate.link.generate');
+    expect(gen.get('promotion_link_type')).toBe('0');
     expect(gen.get('source_values')).toBe('https://pt.aliexpress.com/item/1005006000000003.html');
     expect(gen.get('tracking_id')).toBe('default');
     expect(gen.has('session')).toBe(false);
   });
 
-  it('link.generate falhou → oferta sem link é descartada (nunca link sem tag)', async () => {
-    const f = fetchFalso(json(AE_PRODUTOS), json(AE_ERRO));
-    const ofertas = await criarAdaptadorAliExpress({ fetchFn: f.fn, agora: () => AGORA }).search(CRED_AE, { keyword: 'fone', limite: 10 });
-    expect(ofertas.map((o) => o.externalId)).toEqual(['1005006000000001', '1005006000000002']);
-    expect(ofertas.every((o) => o.affiliateUrl)).toBe(true);
+  it('linksCurtos: 45 ofertas = 3 chamadas de até 20 URLs (não uma por oferta, não a busca inteira)', async () => {
+    const base = separarProdutosAliExpress(AE_PRODUTOS)[0]!;
+    const muitas = Array.from({ length: 45 }, (_, i) => ({ ...base, externalId: `p${i}`, url: `https://pt.aliexpress.com/item/p${i}.html` }));
+    const f = fetchFalso(json(AE_LINKS), json(AE_LINKS), json(AE_LINKS));
+    await criarAdaptadorAliExpress({ fetchFn: f.fn, agora: () => AGORA }).linksCurtos!(CRED_AE, muitas);
+    expect(f.chamadas).toHaveLength(3);
+    const tamanhos = f.chamadas.map((c) => new URL(c.url).searchParams.get('source_values')!.split(',').length);
+    expect(tamanhos).toEqual([20, 20, 5]);
+  });
+
+  it('linksCurtos: link de outra URL na resposta nunca é atribuído à oferta errada', async () => {
+    const f = fetchFalso(json(AE_LINKS)); // a fixture responde só para o item ...0003
+    const todas = separarProdutosAliExpress(AE_PRODUTOS);
+    const r = await criarAdaptadorAliExpress({ fetchFn: f.fn, agora: () => AGORA }).linksCurtos!(CRED_AE, [todas[0]!]);
+    expect(r.links.size).toBe(0);
+  });
+
+  it('linksCurtos: link.generate recusado → sem links e erro em português (nunca link sem tag)', async () => {
+    const f = fetchFalso(json(AE_ERRO));
+    const todas = separarProdutosAliExpress(AE_PRODUTOS);
+    const r = await criarAdaptadorAliExpress({ fetchFn: f.fn, agora: () => AGORA }).linksCurtos!(CRED_AE, [todas[2]!]);
+    expect(r.links.size).toBe(0);
+    expect(r.erro).toMatch(/App Secret/);
   });
 
   it('testCredentials: ok e assinatura inválida', async () => {
@@ -274,7 +311,7 @@ describe('Shopee: assinatura e requisição', () => {
 
   it('vetor fixo calculado com openssl: SHA256(AppId + Timestamp + Payload + Secret)', () => {
     expect(assinarShopee('18300000001', 1759800000, payload, 'SEGREDOFICTICIO0123456789ABCDEF')).toBe(
-      'c4ef6250c981255e02a951d25427ccc0d676d4b4555978ceca3eeea556cd8c72',
+      '403b1729f07441a7b977b3080e3bcc438642e56295c4a183283bcba5e9eb3930',
     );
   });
 
@@ -291,15 +328,21 @@ describe('Shopee: assinatura e requisição', () => {
     expect(auth).not.toContain(CRED_SHOPEE.secret);
   });
 
-  it('query: listType 0, sortType 5, palavra-chave escapada, campos pedidos', () => {
-    const q = (JSON.parse(corpoBuscaShopee({ keyword: 'fone "x"\\ }', limite: 999 })) as { query: string }).query;
-    expect(q).toContain('listType: 0');
-    expect(q).toContain('sortType: 5');
+  it('query da busca: mais vendidos (sortType 2), SEM listType, palavra-chave escapada, campos pedidos', () => {
+    const q = (JSON.parse(corpoBuscaShopee({ keyword: 'fone "x"\\ }', limite: 999, pagina: 3 })) as { query: string }).query;
+    expect(q).toContain('sortType: 2');
+    expect(q).not.toContain('listType');
+    expect(q).toContain('page: 3');
     expect(q).toContain('limit: 500');
     expect(q).toContain('keyword: "fone \\"x\\"\\\\ }"');
     for (const c of ['itemId', 'productName', 'imageUrl', 'priceMin', 'priceDiscountRate', 'ratingStar', 'sales', 'offerLink', 'hasNextPage']) {
       expect(q).toContain(c);
     }
+  });
+
+  it('query legada (reserva e teste de credencial): listType 0 + sortType 5, como na 3A', () => {
+    const q = (JSON.parse(corpoBuscaShopee({ keyword: 'fone', limite: 1 }, true)) as { query: string }).query;
+    expect(q).toContain('listType: 0, sortType: 5');
   });
 
   it('o adaptador manda Timestamp em segundos do relógio', async () => {
@@ -333,10 +376,43 @@ describe('Shopee: parser', () => {
     expect(o.sales).toBe(1520);
   });
 
-  it('oferta sem imagem e oferta sem offerLink são descartadas', () => {
-    expect(por('22000000004')).toBeUndefined();
-    expect(por('22000000005')).toBeUndefined();
-    expect(ofertas).toHaveLength(3);
+  it('oferta sem imagem e oferta sem offerLink vêm assim mesmo (o pipeline descarta e conta o motivo)', () => {
+    expect(por('22000000004')).toMatchObject({ imageUrl: '' });
+    expect(por('22000000004')!.affiliateUrl).toBeDefined();
+    expect(por('22000000005')!.affiliateUrl).toBeUndefined();
+    expect(ofertas).toHaveLength(5);
+  });
+
+  it('desconto informado: valor entre 0 e 1 é fração (0,48 → 48); zero e ausente = sem desconto', () => {
+    const no = (priceDiscountRate: unknown) =>
+      separarProdutosShopee({ data: { productOfferV2: { nodes: [{ itemId: 1, productName: 'X', imageUrl: 'https://x.invalid/a.jpg', priceMin: '10', offerLink: 'https://s.shopee.com.br/a', priceDiscountRate }] } } })[0]!;
+    expect(no(48).discountPct).toBe(48);
+    expect(no(0.48).discountPct).toBe(48);
+    expect(no('35').discountPct).toBe(35);
+    expect(no(0).discountPct).toBeUndefined();
+    expect(no(undefined).discountPct).toBeUndefined();
+    expect(no('').discountPct).toBeUndefined();
+    expect(no(48).originalPrice).toBeUndefined(); // nunca vira preço original
+  });
+
+  it('busca: a 2ª chamada pede a página seguinte; a nova consulta vazia na 1ª página cai na da 3A uma vez', async () => {
+    const vazio = () => json({ data: { productOfferV2: { nodes: [], pageInfo: { hasNextPage: false } } } });
+    const f = fetchFalso(vazio(), json(SHOPEE_PRODUTOS));
+    const ofertas = await criarAdaptadorShopee({ fetchFn: f.fn, agora: () => AGORA }).search(CRED_SHOPEE, { keyword: 'fone', limite: 20 });
+    expect(ofertas.length).toBeGreaterThan(0);
+    expect(f.chamadas).toHaveLength(2);
+    expect(JSON.parse(f.chamadas[0]!.init!.body as string).query).not.toContain('listType');
+    expect(JSON.parse(f.chamadas[1]!.init!.body as string).query).toContain('listType: 0, sortType: 5');
+    // página 2 vazia: sem reserva
+    const g = fetchFalso(vazio());
+    expect(await criarAdaptadorShopee({ fetchFn: g.fn }).search(CRED_SHOPEE, { keyword: 'fone', limite: 20, pagina: 2 })).toEqual([]);
+    expect(g.chamadas).toHaveLength(1);
+  });
+
+  it('testCredentials continua na consulta validada em produção (listType 0 + sortType 5)', async () => {
+    const f = fetchFalso(json(SHOPEE_PRODUTOS));
+    await criarAdaptadorShopee({ fetchFn: f.fn }).testCredentials(CRED_SHOPEE);
+    expect(JSON.parse(f.chamadas[0]!.init!.body as string).query).toContain('listType: 0, sortType: 5');
   });
 
   it('sem preço antigo gera "Por R$ X" (sem "De", sem R$ duplicado)', () => {
