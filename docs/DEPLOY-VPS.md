@@ -457,6 +457,53 @@ O `health` tem que mostrar o commit novo. Ao subir, o worker marca como `falhou`
 docker logs --tail 100 if-worker 2>&1 | grep -E "\[busca\]|\[envio\]"
 ```
 
+## 14. Atualizar para a Fase 4 parte A (Automações por rodadas)
+
+Tem **uma migration nova (0007)** e **uma variável nova (`DATABASE_URL`)**. A ordem importa: **migration → `.env` → worker → painel → desligar o n8n → ligar a automação.** (O worker novo grava colunas que só existem depois da 0007.)
+
+**14.1 Migration (Supabase).** SQL Editor → New query → cole `supabase/migrations/0007_automacoes_rodadas.sql` → Run. Depois cole `supabase/tests/02_testes_rls.sql` → Run → tem que terminar com `RLS OK`. **Não** acrescente o schema `pgboss` em Project Settings → API → Exposed schemas (ele não pode aparecer na API).
+
+**14.2 `DATABASE_URL` (Supabase → VPS).** No Supabase: botão **Connect** (topo) → **Session pooler** (porta **5432**; não use o "Transaction pooler", 6543) → copie a URI. Troque `[YOUR-PASSWORD]` pela senha do banco (se não lembrar: Project Settings → Database → Reset database password; isso não mexe na `service_role`). Na VPS:
+
+```bash
+cd /opt/intelligentflow && git pull && nano deploy/vps/.env
+```
+
+Acrescente uma linha (tudo numa linha só, com `?sslmode=no-verify` no fim):
+
+```
+DATABASE_URL=postgres://postgres.SEUPROJETO:SENHA@aws-0-REGIAO.pooler.supabase.com:5432/postgres?sslmode=no-verify
+```
+
+**14.3 Worker.**
+
+```bash
+APP_VERSION=$(git rev-parse --short HEAD) docker compose -f deploy/vps/docker-compose.yml up -d --build
+```
+
+```bash
+docker logs --tail 50 if-worker 2>&1 | grep -E "agendador|pg-boss"
+```
+
+Tem que aparecer `[agendador] pg-boss no schema "pgboss": tick a cada minuto…`. Se aparecer `agendador EM MEMÓRIA`, a `DATABASE_URL` não foi lida (passo 14.2 + `up -d --force-recreate`); se aparecer `[agendador] não iniciou: …`, o motivo vem na mesma linha (senha errada, porta 6543, etc.). O Telegram e o envio manual seguem funcionando mesmo assim.
+
+**14.4 Painel (Netlify).** O deploy da `main` sai sozinho (nenhuma variável nova). Espere "Published".
+
+**14.5 Desligar o n8n** (decisão da Fase 4: o painel é a única fonte de posts no "Ofertas e Promoções BR"). No n8n: desative (toggle **Active**) o fluxo que posta no canal. Não precisa apagar nada.
+
+**14.6 Primeira rodada em produção (roteiro).**
+1. Grupos → edite o grupo do canal: confira keywords (vazio = selo "Geral"), "Desconto máx. informado pela loja" = 70, horários do grupo vazios (por enquanto) e o destino "Ofertas e Promoções BR".
+2. Automações → **Nova automação** → o grupo → deixe 3h, 08:00–22:00, Telegram **3** por rodada para o primeiro teste, "Enviar no WhatsApp" **desligado**, ativa → Criar.
+3. No card, clique **Rodar agora**. Em 3 a 6 minutos (2 a 3 min entre posts) devem chegar **3 posts** no canal.
+4. **No canal**, confira em cada post: preço igual ao da loja ao clicar no link; Shopee **sem "De R$" e sem %**; sem a linha de imposto; link curto (AliExpress `s.click.aliexpress.com/e/_…`); nenhum produto repetido do que o n8n postou nos últimos 7 dias **só se** os envios do n8n não estão no Histórico (o dedupe só conhece o que o painel enviou — nos primeiros dias pode repetir algo que o n8n mandou).
+5. **No Histórico**: 3 linhas "enviado" no destino do canal, com a hora espaçada de 1 a 3 min. **Em Automações**: "Última rodada" = 3 TG / 0 WA enviados, o motivo dos descartados nas notas, e "Ofertas e Promoções BR: 3 / 60 hoje".
+6. Se tudo bater, edite a automação para Telegram **10** por rodada. A próxima rodada sai sozinha no horário mostrado em "Próxima rodada" (11h, 14h, 17h, 20h).
+7. Logs, se algo parecer errado: `docker logs --tail 200 if-worker 2>&1 | grep -E "\[automacao\]|\[agendador\]|\[envio\]|\[shopee\]"`.
+
+**Parar tudo na hora**: Automações → **Pausar todas as automações** (para inclusive a rodada que está rodando).
+
+**Rodada presa depois de reiniciar o worker**: o worker fecha sozinho ao subir (status "Interrompida" na última rodada) e devolve os itens à fila.
+
 ## Outros comandos úteis
 
 Reiniciar o worker sem reconstruir:
@@ -494,3 +541,7 @@ docker compose -f /opt/intelligentflow/deploy/vps/docker-compose.yml up -d --for
 | Marketplaces: "Não consegui falar com o worker" ao clicar em Desconectar | worker antigo (sem `DELETE` no CORS): faça a seção 12 |
 | Marketplaces: "A AliExpress/Shopee está inalcançável" | VPS sem saída para a loja: passo 12.4 |
 | "Não consegui abrir a credencial salva (a chave do servidor mudou?)" | `CREDENTIALS_KEY` trocada no `.env`: configure a loja de novo no painel |
+| Log: `agendador EM MEMÓRIA` | `DATABASE_URL` vazia ou contêiner não recriado (seção 14.2/14.3) |
+| Log: `[agendador] não iniciou: … password authentication failed` | senha do banco errada na `DATABASE_URL` |
+| Log: `[agendador] não iniciou` com `prepared statement` / `6543` | usou o Transaction pooler: troque para o Session pooler (porta 5432) |
+| Automação ativa mas nada sai | fora da janela, "Pausar todas" ligado, teto do dia do destino batido ("x / teto hoje") ou máx./dia do grupo; a última rodada diz o motivo |

@@ -192,21 +192,84 @@ O que foi verificado de verdade em 07/10/2026 (parte B e correções, **sem cham
 - **3B — Adaptadores devolvem oferta sem imagem/sem link** (não descartam mais): o pipeline descarta e **conta** "sem imagem" e "sem link" (a especificação pede esses números). O "Testar busca" continua escondendo as sem imagem.
 - **3B — `custom_text` é um template** (aceita variáveis e `---`), não texto final: o preview e o envio o renderizam pela mesma função.
 - **3B — Telegram primeiro, WhatsApp depois**; o intervalo de 8–20 s é só entre grupos de WhatsApp.
-- **3B — Dashboard**: "Enviados hoje" e "Esta semana" contam `dispatches` (um por destino), enquanto Produtos conta itens da fila. Com 2 destinos o Dashboard mostra o dobro. Ajustar na Fase 4 (Dashboard com números reais).
+- **3B — Dashboard**: "Enviados hoje" e "Esta semana" contam `dispatches` (um por destino), enquanto Produtos conta itens da fila. Com 2 destinos o Dashboard mostra o dobro. **"Enviados hoje" corrigido na 4A** (conta itens); o resto do Dashboard é 4B.
 - **3B — Plano**: o limite de grupos do plano não é aplicado (Fase 10), como o de marketplaces.
 - **3B — Sem pg-boss**: o processamento do "Enviar agora" é uma promessa no processo do worker (um por conta). Reiniciar o worker no meio deixa o item `enviando` até a recuperação (10 min).
 
 
 ## Fase 4 — Automações e agendador
-- pg-boss; ciclos por automação (Mix com sorteio de loja e por loja); intervalo; janela BRT; horários do grupo; máx./dia; anti-ban (intervalo aleatório entre destinos, teto por hora, pausa após 3 falhas).
-- Tela Automações completa; cards Frescos / Buscados hoje / Último disparo.
-- Dashboard com números reais e gráfico de 7 dias.
-- Avisos (todas as regras de alerta).
 
-Aceite:
-- [ ] Rodou 48 h seguidas sem intervenção, respeitando janela e máx./dia.
-- [ ] Nenhum produto repetido no mesmo grupo dentro de `dedupe_days`.
-- [ ] Desligar o WhatsApp gera aviso crítico em até 5 min.
+Dividida em duas sessões (decisão do Guilherme, 07/10/2026). **Parte A**: correções do backlog + agendador + rodadas + modo geral + anti-ban + tela Automações. **Parte B**: Dashboard com números reais (gráfico de 7 dias, "Esta semana", Falhas) e Avisos completos (todas as regras e a tela).
+
+Decisões do dono (registradas em `02-ARQUITETURA.md`, "Decisões do dono para a Fase 4"): **n8n desligado no deploy desta fase** (o painel é a única fonte de posts no "Ofertas e Promoções BR"); envio em **RODADAS** (intervalo 15 min–5h, mínimo 15; janela BRT; itens por rodada por canal; intervalo aleatório entre posts TG 60–180 s / WA 120–300 s); padrões 3h, 08:00–22:00, TG 10 / WA 3; várias automações ao mesmo tempo → **tetos e dedupe por destino**; tetos TG 15/h e 60/dia, WA 6/h e 25/dia, instância WA 20/h. **WhatsApp ainda sem número**: tudo de WhatsApp foi feito e testado com a Evolution falsa; "Enviar no WhatsApp" vem desligado e a automação funciona só com o Telegram.
+
+### Parte A — código pronto em 07/10/2026 (sem chamada real a loja, Telegram ou WhatsApp)
+
+Correções do backlog (achadas em produção em 07/10/2026), cada uma com teste:
+- [x] **a)** Keyword obrigatória/bloqueada aceita plural simples por palavra ("fone" ⇄ "fones", carregador/carregadores, botão/botões, anel/anéis, item/itens…); continua palavra inteira ("gel" não casa "geladeira"). `core/test/backlog-fase4.test.ts`.
+- [x] **b)** Teto separado para desconto **informado pela loja**: `dispatch_groups.max_informed_discount_pct`, padrão 70 (campo no grupo). Vale mesmo em "Sem filtros".
+- [x] **c)** Desconto informado **nunca** no post: testado nos 7 templates × 2 canais × 30 sementes + `{desconto}`/`{preco_completo}` escritos à mão + linha com preço antigo gravado por engano.
+- [x] **d)** Dedupe por **título parecido** (`core/src/similaridade.ts`): mesmo produto em lojas diferentes = repetido; produtos diferentes da mesma categoria (JBL × Lenovo, i12 × i15, 1m × 2m, Mondial × Philco) = não.
+- [x] **e)** Migration `0007_automacoes_rodadas.sql` remove o índice duplicado `dispatches_conta_data`.
+- [x] **f)** Dashboard "Enviados hoje" conta **itens** distintos (loja + id), não dispatches (vale depois de "Limpar enviados").
+- [x] **g)** Shopee: fallback para a ordem por comissão mantido, agora no log (`[shopee] 1ª página vazia…`) e no resumo como "Fallback de ordenação" (não soma nos descartados).
+- [x] **h)** Item com **mais de 2 h** na fila é rebuscado antes de enviar (manual e automação): sumiu → pulado; filtros valem de novo sobre o produto atual (preço mudou > 5% e não passa → pulado com o antes/depois); passou → atualiza preço/imagem e o post sai com o preço novo; loja fora do ar → não envia preço velho. **Sem confirmar**: `productdetail.get` (AliExpress) e `productOfferV2(itemId)` (Shopee) vêm dos SDKs públicos.
+- [x] **i)** **Dedupe por destino**: id ou título parecido já enviado ao mesmo canal/grupo dentro de `dedupe_days`, venha de qual grupo vier — na busca (motivo "Repetido no destino"), no "Enviar agora" (pula o destino; todos repetidos = item pulado) e na rodada (de novo antes de cada post).
+- [x] **j)** `{imposto_line}` fora dos 7 templates prontos e do template de grupo novo; a variável continua funcionando.
+
+Agendador e rodadas:
+- [x] pg-boss 12.33.5 no schema `pgboss` (0007 cria o schema sem acesso do navegador; o worker liga RLS nas tabelas dele a cada boot); tick a cada minuto por cron persistente; rodada como tarefa sem nova tentativa. **Testado contra Postgres 16 real**: schema, RLS em todas as tabelas, cron gravado uma vez só depois de reiniciar, rodada entregue, e o cron disparando o tick de verdade. Bundle único (sem `node_modules`) sobe com o pg-boss.
+- [x] `next_cycle_at` ancorado no horário programado (atraso não desloca; worker parado roda 1 vez e segue); janela BRT inclusive virando o dia; vencida fora da janela pula.
+- [x] Horários do grupo viram os horários das rodadas (intervalo ignorado); nenhuma hora dentro da janela → intervalo (nunca zero); texto "Marcado: o grupo posta nestas horas. Vazio: posta no intervalo da automação." e prévia "Próximas rodadas: …" na tela do grupo e na de Automações. No Mix os horários do grupo não valem.
+- [x] Rodada: buscar fresco → filtrar → dedupe grupo/destino → enfileirar → reservar → rebusca → variedade → TG e WA em paralelo, cada um com seus itens por rodada e seu intervalo → dispatches com `automation_id`/`run_id`.
+- [x] Uma rodada por automação por vez (índice único parcial); rodada que passa do fim da janela para no ponto (`fim_da_janela`).
+- [x] Boot: rodada presa → `interrompida` com motivo; item que já saiu → `enviado`, o resto volta para a fila.
+- [x] Máx./dia do grupo respeitado na automação (manual continua só avisando).
+
+Anti-ban:
+- [x] Teto por destino por hora e por dia (somando automações e manual), configurável na tela, com "x / teto hoje" por destino; teto por instância do WhatsApp por hora. Conferido no banco **antes de cada post**.
+- [x] Pausa automática após 3 falhas seguidas no mesmo destino + aviso crítico.
+- [x] WhatsApp desconectado: automação continua só no Telegram (sem dispatch de falha) e o tick abre aviso crítico `wa_desconectado` (resolve quando volta).
+- [x] "Pausar todas" no topo da tela: grava no banco e para a rodada em andamento na hora (sinal que acorda a espera + conferência no banco antes de cada post).
+
+Modo geral:
+- [x] Grupo sem keywords obrigatórias = "Geral — a loja escolhe os produtos" (selo no form e nos cards).
+- [x] Shopee sem keyword, mais vendidos, até 3 páginas. AliExpress: **lista fixa** de 10 palavras amplas em rodízio, uma por rodada, sem repetir a anterior (o `category.get` não foi usado: não deu para confirmar). Troca para `hotproduct.query` = a constante de sempre.
+- [x] Variedade: no máximo 2 seguidos da mesma origem, lojas intercaladas (quando não dá para intercalar, não corta posts).
+
+Tela Automações (seção 7, adaptada às rodadas):
+- [x] Cards Frescos p/ enviar · Buscados hoje · Último disparo; aviso fixo "Comece com poucos posts por rodada no WhatsApp. Número novo que dispara muito é banido."; botão "Pausar todas as automações".
+- [x] Lista (uma por grupo, ou Mix): grupo(s), lojas, intervalo, janela, itens por rodada TG/WA, intervalo entre posts, switch ativo, próxima rodada (+ prévia), última rodada (enviados/descartados, motivo e notas), "Rodar agora", editar, excluir; alerta de Mix × automação da mesma loja no mesmo destino.
+- [x] Formulário: grupo ou Mix (grupos + lojas), intervalos 15 min–5h, janela, itens e intervalos por canal, "Enviar no WhatsApp" (desligado por padrão), ativo. Tetos por destino editáveis.
+
+- [ ] **Conferir em produção (Guilherme)**: migration 0007, `DATABASE_URL`, deploy, desligar o n8n, primeira rodada (roteiro em `docs/DEPLOY-VPS.md`, seção 14). **Pendente.**
+
+O que foi verificado de verdade em 07/10/2026 (parte A, **sem chamada real a loja, Telegram ou WhatsApp**; proxy bloqueia AliExpress e Shopee):
+- **208 testes no core** (51 novos) e **466 no worker** (36 novos) + 1 de integração com pg-boss num Postgres 16 real (roda com `PG_TESTE_URL`). Cobrem todos os itens pedidos: next_cycle_at com atraso, janela com virada de dia, itens por rodada por canal (4º item só no TG), teto por destino somando duas automações, teto do dia e da instância, dedupe por destino entre grupos (id e título), similaridade de título, plural, desconto informado nunca no texto, rebusca (sumiu / mudou e ainda passa / mudou e não passa / loja fora), pausa após 3 falhas, "Pausar todas" interrompendo a rodada (pela rota e direto no banco), WA desconectado não trava o TG + aviso crítico, rodízio de categorias sem repetir, variedade, fim da janela, máx./dia do grupo, boot, Rodar agora e **isolamento A × B** em todas as rotas `/automations` (ver, editar, ligar, rodar, excluir, usar grupo da A, Pausar todas e tetos da B não afetam a A).
+- **Por mutação**: tirar o filtro de conta de `automacaoDaConta`, tirar os tetos, tirar o dedupe na hora do post, tirar a pausa por falhas e tirar a checagem de "Pausar todas" no banco derrubam pelo menos um teste cada (as duas últimas sobreviveram na primeira rodada e ganharam teste próprio).
+- Migrations 0001–0007 num Postgres 16 local + `02_testes_rls.sql` (ampliado para a 0007: padrões, intervalo < 15 recusado, trava de rodada, navegador só lê automações/tetos/rodadas, isolamento A × B, schema `pgboss` sem acesso) passando; falha sem a 0007; a 0007 roda duas vezes.
+- **Painel no Chromium** (1366 px e 390 px, Supabase e worker simulados): tela Automações (cards, aviso, "x / teto hoje", selo Geral, prévia, conflito, última rodada, Pausar/Retomar chamando o worker, formulário com intervalos 15 min–5h e padrões, WA desligado, grupo com automação fora da lista, validação e erro do worker) e Grupos (selo Geral, teto informado 70, texto e prévia dos horários com as horas marcadas); sem erro de JS e sem rolagem horizontal.
+
+### Registro da Fase 4A (decisões nossas — revisar se quiser)
+- **Uma automação por grupo** (`kind = 'grupo'`) ou **Mix**; o tipo "por loja" do esquema antigo ficou sem uso (o grupo já diz as lojas).
+- Intervalo entre posts editável, com piso no padrão do dono (TG ≥ 60 s, WA ≥ 120 s).
+- Rodada busca **sempre** fresco (até o necessário para a rodada) e completa com a fila pendente mais antiga; itens da busca manual também saem na automação.
+- Item reservado pela rodada fica `enviando` até o fim dela; o "Enviar agora" de outro item continua livre.
+- "Rodar agora" ignora a janela (é ação explícita), mas respeita tetos e "Pausar todas".
+- Dedupe por destino usa o `dedupe_days` do grupo que está enviando.
+- Rebusca vale também para o "Enviar agora" (a regra é "antes de enviar").
+- Variedade não corta posts quando não há como intercalar.
+- Monitor do WhatsApp só avisa contas com automação ligada **e** "Enviar no WhatsApp" ligado (enquanto o número não existe, sem aviso falso).
+- `DATABASE_URL` com `?sslmode=no-verify`: o certificado do pooler do Supabase não está na lista do Node; a conexão continua cifrada, mas sem verificar o certificado. Alternativa mais rígida: baixar o CA do Supabase e apontar o `pg` para ele (não feito).
+
+### Parte B — pendente
+- Dashboard com números reais (Esta semana e Falhas por item, gráfico de 7 dias, produtos por marketplace).
+- Avisos completos (todas as regras de alerta e a tela).
+
+Aceite da Fase 4:
+- [ ] Rodou 48 h seguidas sem intervenção, respeitando janela, tetos e máx./dia. — **pendente** (produção).
+- [ ] Nenhum produto repetido no mesmo destino dentro de `dedupe_days` (inclusive vindo de grupos diferentes). — código e testes prontos em 07/10/2026; falta produção.
+- [ ] Desligar o WhatsApp gera aviso crítico em até 5 min. — código e teste com Evolution falsa prontos em 07/10/2026; falta o número de WhatsApp.
 
 ## Fase 5 — Produção, Disparar, Convite automático, card de imagem
 - Produção (fila renderizada por grupo, aprovar/pular/editar/reordenar, "exigir aprovação").
