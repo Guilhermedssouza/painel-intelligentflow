@@ -428,6 +428,35 @@ docker exec if-worker node -e "for (const u of ['https://api-sg.aliexpress.com/s
 docker logs --tail 100 if-worker 2>&1 | grep marketplaces
 ```
 
+## 13. Atualizar para a Fase 3 parte B (Grupos, Produtos, Enviar agora, Histórico)
+
+Tem **uma migration nova (0006)** e nenhuma variável nova no `.env`. **A ordem importa: migration → worker → painel.**
+
+**13.1 Migration (Supabase).** No Supabase: SQL Editor → New query → cole o conteúdo de `supabase/migrations/0006_grupos_fila_historico.sql` → Run. Ela renomeia `accept_without_original_price` para `accept_without_discount`, cria colunas novas em `queue_items` e `dispatches`, e fecha a escrita do navegador em `dispatch_groups`, `dispatch_group_destinations` e `queue_items` (agora só o worker escreve). Pode rodar mais de uma vez. Para conferir: New query → cole `supabase/tests/02_testes_rls.sql` → Run → tem que terminar com `RLS OK — todos os testes passaram`.
+
+**13.2 Worker (VPS).**
+
+```bash
+cd /opt/intelligentflow && git pull
+APP_VERSION=$(git rev-parse --short HEAD) docker compose -f deploy/vps/docker-compose.yml up -d --build
+curl https://api.intelligentflow.app.br/health
+```
+
+O `health` tem que mostrar o commit novo. Ao subir, o worker marca como `falhou` ("envio interrompido (reinício do worker)") qualquer item que ficou preso em `enviando` há mais de 10 minutos.
+
+**13.3 Painel (Netlify).** O deploy da `main` sai sozinho (nenhuma variável nova). Espere o deploy ficar "Published".
+
+**13.4 Conferir os links e as lojas:**
+
+- Marketplaces → AliExpress → **Testar busca** → cada oferta mostra o link e uma linha "Link curto: N caracteres (limite 100)". Tem que vir `s.click.aliexpress.com/e/_...` com menos de 100 caracteres. Se vier "Link LONGO", me diga: a troca é uma constante (`TIPO_LINK_ALIEXPRESS`).
+- Marketplaces → Shopee → **Testar busca** com uma palavra comum (ex.: `fone`): os primeiros resultados devem ter muitas vendas (antes vinham com 0 a 2).
+
+**13.5 Logs do envio (nunca mostram segredo):**
+
+```bash
+docker logs --tail 100 if-worker 2>&1 | grep -E "\[busca\]|\[envio\]"
+```
+
 ## Outros comandos úteis
 
 Reiniciar o worker sem reconstruir:
