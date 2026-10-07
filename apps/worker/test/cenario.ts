@@ -8,6 +8,7 @@ import { hashSegredo } from '../src/telegram/segredo';
 import { BancoFalso } from './bancoFalso';
 import { telegramFalso, type Resposta } from './telegramFalso';
 import { criarApiEvolution } from '../src/whatsapp/evolution';
+import type { Adaptadores } from '../src/marketplaces/registro';
 import { CHAVE_EVOLUTION, evolutionFalsa, type OpcoesEvolutionFalsa } from './evolutionFalsa';
 
 export const A = { user: '0a000000-0000-4000-a000-000000000001', conta: 'aaaaaaaa-0000-4000-a000-000000000001', jwt: 'jwt-da-a' };
@@ -27,7 +28,13 @@ export const JID_B = '120363000000000002@g.us';
 
 export function cenario(
   respostas: Record<string, Resposta | Resposta[]> = {},
-  opcoes: { agora?: () => number; evolution?: OpcoesEvolutionFalsa; semEvolution?: boolean; gruposWa?: boolean } = {},
+  opcoes: {
+    agora?: () => number;
+    evolution?: OpcoesEvolutionFalsa;
+    semEvolution?: boolean;
+    gruposWa?: boolean;
+    adaptadores?: Adaptadores;
+  } = {},
 ) {
   const chave = randomBytes(32);
   const banco = new BancoFalso();
@@ -81,6 +88,7 @@ export function cenario(
     agora: opcoes.agora,
     evolution: opcoes.semEvolution ? undefined : criarApiEvolution({ url: 'http://evolution:8080', apiKey: CHAVE_EVOLUTION, fetchFn: evo.fetchFn }),
     esperar: async () => undefined,
+    adaptadores: opcoes.adaptadores ?? {},
   });
 
   /** Requisição autenticada como `quem` (A ou B). */

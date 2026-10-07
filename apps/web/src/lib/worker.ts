@@ -12,14 +12,14 @@ export type RespostaWorker<T = object> = ({ ok: true } & T) | { ok: false; erro:
  * O worker descobre a conta pelo token; o painel nunca manda account_id.
  * Nunca lança: erro de rede vira { ok: false, erro }.
  */
-export async function chamarWorker<T = object>(caminho: string, corpo?: unknown): Promise<RespostaWorker<T>> {
+export async function chamarWorker<T = object>(caminho: string, corpo?: unknown, metodo: 'POST' | 'DELETE' = 'POST'): Promise<RespostaWorker<T>> {
   if (!base) return { ok: false, erro: 'O endereço do worker (VITE_WORKER_URL) não está configurado no painel.' };
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   if (!token) return { ok: false, erro: 'Sua sessão expirou. Entre de novo.' };
   try {
     const r = await fetch(`${base}${caminho}`, {
-      method: 'POST',
+      method: metodo,
       headers: { authorization: `Bearer ${token}`, ...(corpo !== undefined ? { 'content-type': 'application/json' } : {}) },
       body: corpo !== undefined ? JSON.stringify(corpo) : undefined,
     });

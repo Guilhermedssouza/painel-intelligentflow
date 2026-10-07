@@ -17,6 +17,7 @@ export class BancoFalso {
     destinations: [['account_id', 'channel', 'external_id']],
     channel_telegram: [['account_id']],
     channel_whatsapp: [['account_id']],
+    marketplace_credentials: [['account_id', 'marketplace']],
   };
   /** Colunas uuid: valor fora do formato dá erro 22P02, como no Postgres. */
   colunasUuid = new Set(['id', 'account_id', 'user_id']);

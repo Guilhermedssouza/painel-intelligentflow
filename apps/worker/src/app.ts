@@ -3,6 +3,9 @@ import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
 import { exigirConta, type ComConta, type ValidarToken } from './conta';
+import { redigirTexto } from './log';
+import { criarAdaptadores, type Adaptadores } from './marketplaces/registro';
+import { rotasMarketplaces } from './marketplaces/rotas';
 import type { Db } from './db';
 import type { ChamarTelegram } from './telegram/api';
 import { rotasTelegram } from './telegram/rotas';
@@ -31,6 +34,8 @@ export interface Deps {
   urlWebhookWa?: string;
   /** Espera entre tentativas na Evolution (o teste troca). */
   esperar?: (ms: number) => Promise<void>;
+  /** Adaptadores de marketplace (o teste troca por versões com fetch falso). */
+  adaptadores?: Adaptadores;
 }
 
 const iniciadoEm = Date.now();
@@ -66,7 +71,7 @@ export function criarApp(deps: Deps): Hono {
     '*',
     cors({
       origin: deps.origens ?? ORIGENS_PADRAO,
-      allowMethods: ['GET', 'POST', 'OPTIONS'],
+      allowMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
       allowHeaders: ['authorization', 'content-type'],
       maxAge: 600,
     }),
@@ -97,12 +102,13 @@ export function criarApp(deps: Deps): Hono {
       esperar: deps.esperar,
     }),
   );
+  painel.route('/', rotasMarketplaces({ db: deps.db, chave: deps.chave, adaptadores: deps.adaptadores ?? criarAdaptadores(), agora }));
   app.route('/', painel);
 
   app.notFound((c) => c.json({ ok: false, erro: 'rota não encontrada' }, 404));
   app.onError((e, c) => {
     // Nunca logar corpo de requisição nem token: só o nome e a mensagem do erro.
-    console.error(`[worker] erro em ${c.req.method} ${c.req.path}: ${e.name}: ${e.message}`);
+    console.error(redigirTexto(`[worker] erro em ${c.req.method} ${c.req.path}: ${e.name}: ${e.message}`));
     return c.json({ ok: false, erro: 'Erro interno no worker. Tente de novo; se continuar, veja os logs.' }, 500);
   });
   return app;

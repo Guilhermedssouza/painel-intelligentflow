@@ -1,0 +1,4 @@
+{
+  "_sintetica": "Fixture SINTÉTICA: error_response do gateway api-sg (formato TOP).",
+  "error_response": { "type": "ISV", "code": "IncompleteSignature", "msg": "The request signature does not conform to platform standards", "request_id": "2101000000000000000002" }
+}

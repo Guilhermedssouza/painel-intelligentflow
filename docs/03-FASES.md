@@ -28,7 +28,7 @@ Status informado pelo Guilherme em 06/10/2026: Fase 0 mergeada na `main` e paine
 - **shadcn/ui**: componentes copiados no padrão shadcn (`apps/web/src/components/ui`, `components.json` pronto para `pnpm dlx shadcn add …`).
 - **Fontes** Inter e JetBrains Mono empacotadas via `@fontsource-variable` (sem Google Fonts, sem depender de CDN).
 - **Worker**: `node:http` puro na Fase 0 (só `/health`). A escolha de framework HTTP fica para a Fase 2, quando entram os webhooks. Build com `tsup`, que já empacota `packages/core` junto. (Fase 2: Hono.)
-- **HTTPS na VPS**: Caddy no mesmo `docker-compose` (`deploy/vps/`). Se a VPS já tiver algo nas portas 80/443 (ex.: Traefik do n8n), não subir o Caddy e plugar o worker no proxy existente. **Substituído na Fase 2**: a VPS usa Nginx Proxy Manager; o Caddy saiu.
+- **HTTPS na VPS**: Nginx Proxy Manager que já existe na VPS (decisão da Fase 2; o plano inicial de Caddy/Traefik foi descartado e não existe mais no repositório).
 - **Tela de telas sem função ainda**: cada uma mostra uma faixa "Esta tela ganha função na Fase N". Botões de ação ficam desabilitados até a fase deles.
 - **Textos que a especificação não dava** (escritos por nós, revisar se quiser): subtítulos de Dashboard, Canais, Produtos, Configurações, Extensão e Planos; estados vazios de Produção, Disparar, Transmissão, Visão Business, Links, Páginas Ponte, Meta Ads, Campanhas, Monitoramento e Avisos.
 - **Achado de segurança no schema — corrigido em 06/10/2026 pela migration `0002_fecha_escrita_navegador.sql`** (aplicada no banco pelo Guilherme; o arquivo no repo é cópia fiel). Antes, a policy `dono_update_accounts` deixava qualquer membro alterar qualquer coluna de `accounts` (inclusive `plan_id` e `trial_ends_at`, ou seja, se promover a `owner`), e as policies genéricas `for all` deixavam o navegador escrever em `ai_usage`, `alerts`, `dispatches`, `channel_whatsapp`, `group_member_events` e `meta_ad_spend`. Agora:
@@ -129,16 +129,45 @@ O que foi verificado de verdade em 07/10/2026 na parte B (sem número de WhatsAp
 - **Sem `EVOLUTION_API_KEY` o worker sobe igual** (só sem WhatsApp), para o deploy do WhatsApp não derrubar o Telegram.
 
 ## Fase 3 — Primeira loja ponta a ponta: AliExpress + Shopee (APIs oficiais)
-- Tela Marketplaces completa (todos os cards e modais, "Testar e Salvar", criptografia AES-256-GCM no worker — rota autenticada pelo JWT, sem Edge Function).
-- Adaptador AliExpress (portar do n8n) e Shopee.
+
+Dividida em duas sessões (decisão do Guilherme, 07/10/2026). Credenciais vão **painel → worker direto** (JWT + middleware de conta, igual à 2A), **sem Edge Function** (`save-credential` e `WORKER_TOKEN` saíram do plano na Fase 2). Detalhes em `02-ARQUITETURA.md`, "Credenciais de marketplace".
+
+### Parte A — Marketplaces, credenciais e adaptadores (código pronto em 07/10/2026; nada é enviado para grupo)
+- [x] Rotas do worker: `POST /credentials/:marketplace` (testa e só grava cifrado se passar; falha não troca nem apaga o anterior), `POST /credentials/:marketplace/retest`, `DELETE /credentials/:marketplace`, `POST /marketplaces/:marketplace/preview` (Testar busca, sem filtro e sem gravar). Limite de 1 teste a cada 10 s por conta e loja. CORS libera `DELETE`. (07/10/2026)
+- [x] Logger que redige secret, app_secret, cookie, token, sign e afins (`apps/worker/src/log.ts`). (07/10/2026)
+- [x] Adaptador AliExpress portado do n8n (product.query, link.generate quando falta `promotion_link`, erros mapeados em português, método numa constante para trocar por hotproduct.query). (07/10/2026)
+- [x] Adaptador Shopee (GraphQL productOfferV2, assinatura do payload enviado, sem preço antigo/cupom, só palavra-chave). (07/10/2026)
+- [x] Timeout de 15 s e 1 nova tentativa só em rede/5xx. (07/10/2026)
+- [x] Tela Marketplaces: 9 cards com status e contador, modal de cada loja (selo AES-256-GCM, Abrir plataforma, campos da especificação, "Onde encontrar…" em texto, Testar e Salvar só em AliExpress/Shopee; as outras com "Disponível na Fase N"), segredo em password nunca pré-preenchido ("•••• salvo em {data}"), Testar de novo, Desconectar, Testar busca. (07/10/2026)
+- [x] Dashboard: mini-card "Marketplaces config." x / limite do plano (owner = ∞) — já existia desde a Fase 0, conta os conectados da view. (07/10/2026)
+- [ ] Conferir com as credenciais reais (Guilherme): Testar e Salvar nas duas lojas e Testar busca com a tag no link. **Pendente.**
+
+### Parte B — Grupos, Produtos, fila e envio (próxima sessão)
 - Tela Grupos completa (painel lateral inteiro, Guia de Regras, preview WA/TG).
 - Tela Produtos (busca manual + fila) e Histórico.
 - Envio manual da fila ("Enviar agora").
 
 Aceite:
-- [ ] Credencial salva aparece como "Conectado"; credencial errada mostra o erro exato e não salva.
-- [ ] Busca manual traz produtos reais filtrados pelo grupo.
-- [ ] Um produto real sai no grupo do Telegram e do WhatsApp com link de afiliado que funciona (clicar e conferir a tag).
+- [ ] Credencial salva aparece como "Conectado"; credencial errada mostra o erro exato e não salva. — **código e testes simulados prontos em 07/10/2026** (`test/rotasMarketplaces.test.ts`, lojas falsas que conferem a assinatura); falta conferir com as credenciais reais.
+- [ ] Busca manual traz produtos reais filtrados pelo grupo. — parte B.
+- [ ] Um produto real sai no grupo do Telegram e do WhatsApp com link de afiliado que funciona (clicar e conferir a tag). — parte B (WhatsApp ainda depende do número da Fase 2).
+
+O que foi verificado de verdade em 07/10/2026 (parte A, **sem chamada real às lojas**: o proxy desta sessão bloqueia `api-sg.aliexpress.com`, `openservice.aliexpress.com` e `open-api.affiliate.shopee.com.br`):
+- 237 testes no worker (80 novos) e 120 no core. Assinatura AliExpress: o teste **roda o Code node do n8n** (`referencia/n8n/gerar-assinatura-aliexpress.code.js`) com as mesmas entradas e compara a URL byte a byte; mais um vetor HMAC calculado com `openssl`. Assinatura Shopee: vetor calculado com `openssl`. URL AliExpress sem `session`/`access_token` (montada e realmente chamada). Parsers com fixtures **sintéticas** (`apps/worker/test/fixtures/*.sintetica.json`): centavos certos (`"149.9"`, `"0.99"`, `"1234.5"`), USD nunca usado, desconto calculado no AliExpress (46%, não os 50% da loja), Shopee sem preço antigo → "Por *R$ 149,90*", sem "R$ R$" no Padrão, oferta sem imagem e sem link descartadas, link.generate e descarte quando ele falha, retry em rede/5xx e não em 4xx, timeout. Rotas: teste falhando não grava (e não apaga o anterior), teste ok grava cifrado, resposta e console sem segredo, isolamento A × B (testar, ler, herdar campo em branco, apagar, buscar, segredo copiado), limite de 10 s, lojas de outras fases. Conferido por mutação: tirar o filtro de conta da leitura ou do delete, gravar com teste falho, usar o preço em USD, logar os campos crus derrubam pelo menos um teste.
+- Tela Marketplaces no Chromium (Playwright, 1366 px e 390 px, Supabase e worker simulados): erro exato no modal, sucesso, placeholder "•••• salvo em 07/10/2026" com o campo vazio, contador atualiza, Amazon/Temu com botão desabilitado e fase, Testar de novo, Testar busca com "(informado pela loja)" e link, Desconectar; sem erro de JS e sem rolagem horizontal.
+
+### Registro da Fase 3 (decisões)
+- **Credencial painel → worker direto** (sem Edge Function), rotas acima. Lojas sem adaptador respondem "disponível na Fase N".
+- **Campo secreto em branco mantém o salvo**: dá para trocar só o Tracking ID sem redigitar o App Secret. O teste roda com a combinação final.
+- **Falha no Testar e Salvar com credencial já salva não muda o status** (a salva continua sendo a que está lá); grava só `last_error`/`last_test_ok=false`. No **Testar de novo**, recusa da loja vira ERRO; falha temporária (rede, limite) não.
+- **Desconectar apaga a linha** (não deixa segredo para trás).
+- **App Key (AliExpress) e AppID (Shopee) vão cifrados** junto com o secret; `public_fields` só tem `tracking_id`.
+- **"Testar busca" tem limite próprio** (10 s por conta e loja), separado do teste de credencial, para dar para buscar logo depois de salvar.
+- **Shopee: desconto da loja só para filtro**, e hoje o core ignora `discountPct` (ver `02-ARQUITETURA.md`, Shopee). Decidir na parte B.
+- **Shopee: sem categorias** até confirmar a origem dos ids com chamada real; a parte B não oferece "Categoria da Shopee".
+- **AliExpress: product.query** até o hotproduct.query (Advanced API) ser aprovado; troca numa constante.
+- **Fixtures sintéticas** (marcadas no nome e no campo `_sintetica`). Gravar respostas reais (com app key/secret/tracking trocados) quando houver acesso.
+- **Limite do plano não é aplicado ao salvar** credencial (Fase 10).
 
 ## Fase 4 — Automações e agendador
 - pg-boss; ciclos por automação (Mix com sorteio de loja e por loja); intervalo; janela BRT; horários do grupo; máx./dia; anti-ban (intervalo aleatório entre destinos, teto por hora, pausa após 3 falhas).

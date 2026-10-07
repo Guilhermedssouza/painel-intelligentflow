@@ -1,5 +1,18 @@
 import type { Marketplace } from './types';
 
+/** Campo do modal "Configurar marketplace" (docs/01-ESPECIFICACAO-TELAS.md §2). */
+export interface CampoCredencial {
+  /** Nome do campo no corpo de POST /credentials/:marketplace. */
+  chave: string;
+  rotulo: string;
+  /** Segredo: vai cifrado (AES-256-GCM), nunca volta para o navegador. Não segredo vai em public_fields. */
+  segredo: boolean;
+  obrigatorio: boolean;
+  tipo?: 'texto' | 'textarea';
+  placeholder?: string;
+  ajuda?: string;
+}
+
 export interface MarketplaceInfo {
   id: Marketplace;
   nome: string;
@@ -9,10 +22,33 @@ export interface MarketplaceInfo {
   cta: string;
   /** Descrição da credencial mostrada no card (docs/01-ESPECIFICACAO-TELAS.md §2). */
   credencial: string;
-  /** Campos obrigatórios/opcionais do modal de configuração. */
-  campos: string[];
+  /** Campos do modal de configuração, na ordem da especificação. */
+  campos: CampoCredencial[];
   experimental: boolean;
+  /** Fase em que "Testar e Salvar" fica ativo (docs/03-FASES.md). */
+  fase: number;
+  /** Painel de afiliado da loja ("Abrir plataforma"). */
+  urlPlataforma: string;
+  /** Observação fixa do modal (texto da especificação). */
+  observacao?: string;
+  /** "Onde encontrar…": passo a passo em texto. */
+  ondeEncontrar: { titulo: string; passos: string[] };
 }
+
+const CAMPOS_AWIN: CampoCredencial[] = [
+  { chave: 'publisher_id', rotulo: 'Publisher ID', segredo: false, obrigatorio: true, placeholder: 'ex: 1234567' },
+  { chave: 'feed_key', rotulo: 'Chave do Data Feed', segredo: true, obrigatorio: true },
+];
+
+const PASSOS_AWIN = {
+  titulo: 'Onde encontrar o Publisher ID e a chave do Data Feed',
+  passos: [
+    'Entre no painel da Awin como publisher.',
+    'O Publisher ID aparece no canto superior, ao lado do nome da sua conta.',
+    'A chave fica em Toolbox → Create-a-Feed (ou Product Feeds) → "API Key" / "Download key".',
+    'O anunciante precisa ter aprovado sua conta no programa dele.',
+  ],
+};
 
 export const MARKETPLACES: readonly MarketplaceInfo[] = [
   {
@@ -21,8 +57,29 @@ export const MARKETPLACES: readonly MarketplaceInfo[] = [
     cta: 'COMPRAR NA AMAZON',
     nome: 'Amazon BR',
     credencial: 'Tag de afiliado e, opcionalmente, cookies do SiteStripe.',
-    campos: ['Tag de afiliado*', 'Cookies do SiteStripe (opcional)'],
+    campos: [
+      { chave: 'tag', rotulo: 'Tag de afiliado', segredo: false, obrigatorio: true, placeholder: 'ex: meunome-20' },
+      {
+        chave: 'cookies',
+        rotulo: 'Cookies do SiteStripe (opcional)',
+        segredo: true,
+        obrigatorio: false,
+        tipo: 'textarea',
+        ajuda: 'Como exportar os cookies: entre na Amazon com a conta de Associado, abra as ferramentas do navegador (F12) → Aplicativo → Cookies e copie os de amazon.com.br.',
+      },
+    ],
     experimental: false,
+    fase: 7,
+    urlPlataforma: 'https://associados.amazon.com.br',
+    observacao: 'Sem cookies: links usam tag simples. Com cookies: links encurtados via SiteStripe.',
+    ondeEncontrar: {
+      titulo: 'Onde encontrar a tag de afiliado',
+      passos: [
+        'Entre em associados.amazon.com.br.',
+        'A tag aparece no canto superior direito (termina em -20).',
+        'Para mais de uma tag: Conta → Gerenciar IDs de rastreamento.',
+      ],
+    },
   },
   {
     id: 'mercadolivre',
@@ -30,8 +87,29 @@ export const MARKETPLACES: readonly MarketplaceInfo[] = [
     cta: 'COMPRAR NO MERCADO LIVRE',
     nome: 'Mercado Livre',
     credencial: 'Tag de afiliado e cookie de sessão.',
-    campos: ['Tag de afiliado*', 'Cookie de sessão*'],
+    campos: [
+      { chave: 'tag', rotulo: 'Tag de afiliado', segredo: false, obrigatorio: true },
+      {
+        chave: 'cookie',
+        rotulo: 'Cookie de sessão',
+        segredo: true,
+        obrigatorio: true,
+        tipo: 'textarea',
+        ajuda: 'Como exportar o cookie: entre no painel de afiliados do Mercado Livre, abra as ferramentas do navegador (F12) → Aplicativo → Cookies e copie o cookie de sessão.',
+      },
+    ],
     experimental: false,
+    fase: 7,
+    urlPlataforma: 'https://www.mercadolivre.com.br/afiliados',
+    observacao: 'Usado para gerar links rastreados. Cookies expiram periodicamente — atualize se os links pararem de funcionar.',
+    ondeEncontrar: {
+      titulo: 'Onde encontrar a tag e o cookie',
+      passos: [
+        'Entre no programa de afiliados do Mercado Livre.',
+        'A tag aparece no seu perfil de afiliado.',
+        'O cookie vem do navegador logado no painel (ferramentas do navegador → Cookies).',
+      ],
+    },
   },
   {
     id: 'shopee',
@@ -39,8 +117,22 @@ export const MARKETPLACES: readonly MarketplaceInfo[] = [
     cta: 'COMPRAR NA SHOPEE',
     nome: 'Shopee',
     credencial: 'AppID e Secret da API de afiliados.',
-    campos: ['AppID*', 'Secret*'],
+    campos: [
+      { chave: 'app_id', rotulo: 'AppID', segredo: true, obrigatorio: true, placeholder: 'ex: 18300000000' },
+      { chave: 'secret', rotulo: 'Secret', segredo: true, obrigatorio: true },
+    ],
     experimental: false,
+    fase: 3,
+    urlPlataforma: 'https://affiliate.shopee.com.br/open_api',
+    ondeEncontrar: {
+      titulo: 'Onde encontrar meu AppID e Secret',
+      passos: [
+        'Entre em affiliate.shopee.com.br com a conta de afiliado.',
+        'Menu Open API (se não aparecer, peça acesso à Open API no próprio painel; a Shopee aprova a conta).',
+        'Na página da Open API aparecem o AppID e o Secret. Copie os dois.',
+        'Se você gerar um Secret novo lá, o antigo para de funcionar: salve o novo aqui.',
+      ],
+    },
   },
   {
     id: 'aliexpress',
@@ -48,8 +140,23 @@ export const MARKETPLACES: readonly MarketplaceInfo[] = [
     cta: 'COMPRAR NO ALIEXPRESS',
     nome: 'AliExpress',
     credencial: 'App Key, App Secret e Tracking ID.',
-    campos: ['App Key*', 'App Secret*', 'Tracking ID*'],
+    campos: [
+      { chave: 'app_key', rotulo: 'App Key', segredo: true, obrigatorio: true, placeholder: 'ex: 512345' },
+      { chave: 'app_secret', rotulo: 'App Secret', segredo: true, obrigatorio: true },
+      { chave: 'tracking_id', rotulo: 'Tracking ID', segredo: false, obrigatorio: true, placeholder: 'default' },
+    ],
     experimental: false,
+    fase: 3,
+    urlPlataforma: 'https://openservice.aliexpress.com',
+    ondeEncontrar: {
+      titulo: 'Onde encontrar App Key, App Secret e Tracking ID',
+      passos: [
+        'App Key e App Secret: entre em openservice.aliexpress.com → App Console → seu app (tipo Affiliate) → App Overview.',
+        'O app precisa da permissão "Standard API for Publishers" ativa.',
+        'Se o app estiver em status "Test", o limite de chamadas é baixo: peça "apply app online" no App Console.',
+        'Tracking ID: entre em portals.aliexpress.com → Account → Tracking ID. Se nunca criou outro, use "default".',
+      ],
+    },
   },
   {
     id: 'kabum',
@@ -57,8 +164,11 @@ export const MARKETPLACES: readonly MarketplaceInfo[] = [
     cta: 'COMPRAR NA KABUM!',
     nome: 'KaBuM! (Awin)',
     credencial: 'Publisher ID e chave do Data Feed da Awin.',
-    campos: ['Publisher ID*', 'Chave do Data Feed*'],
+    campos: CAMPOS_AWIN,
     experimental: false,
+    fase: 6,
+    urlPlataforma: 'https://ui.awin.com',
+    ondeEncontrar: PASSOS_AWIN,
   },
   {
     id: 'nike',
@@ -66,8 +176,11 @@ export const MARKETPLACES: readonly MarketplaceInfo[] = [
     cta: 'COMPRAR NA NIKE',
     nome: 'Nike (Awin)',
     credencial: 'Publisher ID e chave do Data Feed da Awin.',
-    campos: ['Publisher ID*', 'Chave do Data Feed*'],
+    campos: CAMPOS_AWIN,
     experimental: false,
+    fase: 6,
+    urlPlataforma: 'https://ui.awin.com',
+    ondeEncontrar: PASSOS_AWIN,
   },
   {
     id: 'adidas',
@@ -75,8 +188,11 @@ export const MARKETPLACES: readonly MarketplaceInfo[] = [
     cta: 'COMPRAR NA ADIDAS',
     nome: 'Adidas (Awin)',
     credencial: 'Publisher ID e chave do Data Feed da Awin.',
-    campos: ['Publisher ID*', 'Chave do Data Feed*'],
+    campos: CAMPOS_AWIN,
     experimental: false,
+    fase: 6,
+    urlPlataforma: 'https://ui.awin.com',
+    ondeEncontrar: PASSOS_AWIN,
   },
   {
     id: 'temu',
@@ -84,8 +200,14 @@ export const MARKETPLACES: readonly MarketplaceInfo[] = [
     cta: 'COMPRAR NA TEMU',
     nome: 'Temu',
     credencial: 'Share ID de afiliado.',
-    campos: ['Share ID*'],
+    campos: [{ chave: 'share_id', rotulo: 'Share ID', segredo: false, obrigatorio: true }],
     experimental: true,
+    fase: 11,
+    urlPlataforma: 'https://www.temu.com',
+    ondeEncontrar: {
+      titulo: 'Onde encontrar o Share ID',
+      passos: ['No app ou site da Temu, entre no programa de afiliados.', 'O Share ID aparece nos links de compartilhamento gerados por você.'],
+    },
   },
   {
     id: 'shein',
@@ -93,8 +215,14 @@ export const MARKETPLACES: readonly MarketplaceInfo[] = [
     cta: 'COMPRAR NA SHEIN',
     nome: 'Shein',
     credencial: 'ID de afiliado direto (url_from=affiliate_koc_...).',
-    campos: ['ID de afiliado direto*'],
+    campos: [{ chave: 'affiliate_id', rotulo: 'ID de afiliado direto', segredo: false, obrigatorio: true, placeholder: 'affiliate_koc_...' }],
     experimental: true,
+    fase: 11,
+    urlPlataforma: 'https://www.shein.com.br',
+    ondeEncontrar: {
+      titulo: 'Onde encontrar o ID de afiliado',
+      passos: ['Gere um link de afiliado no programa da Shein.', 'O ID é o valor de url_from no link (começa com affiliate_koc_).'],
+    },
   },
 ];
 
@@ -103,3 +231,6 @@ export function marketplaceInfo(id: Marketplace): MarketplaceInfo {
   if (!info) throw new Error(`Marketplace desconhecido: ${id}`);
   return info;
 }
+
+/** Fase atual do projeto: lojas com fase <= esta têm "Testar e Salvar" ativo. */
+export const FASE_MARKETPLACES_ATIVA = 3;

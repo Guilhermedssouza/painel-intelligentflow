@@ -1,0 +1,19 @@
+{
+  "_sintetica": "Fixture SINTÉTICA: estrutura de aliexpress.affiliate.link.generate (sem chamada real). Valores inventados.",
+  "aliexpress_affiliate_link_generate_response": {
+    "resp_result": {
+      "resp_code": 200,
+      "resp_msg": "Call succeeds",
+      "result": {
+        "total_result_count": 1,
+        "tracking_id": "default",
+        "promotion_links": {
+          "promotion_link": [
+            { "source_value": "https://pt.aliexpress.com/item/1005006000000003.html", "promotion_link": "https://s.click.aliexpress.com/e/_oGerado3" }
+          ]
+        }
+      }
+    },
+    "request_id": "2101000000000000000001"
+  }
+}

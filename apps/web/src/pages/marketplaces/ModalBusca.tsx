@@ -1,0 +1,107 @@
+import { formatarNota, formatarPreco, type MarketplaceInfo } from '@intelligentflow/core';
+import { ExternalLink, Loader2, Search } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { chamarWorker } from '@/lib/worker';
+import { Mensagem } from './Mensagem';
+import type { Aviso } from './tipos';
+
+interface OfertaPreview {
+  externalId: string;
+  title: string;
+  imageUrl: string;
+  price: number;
+  originalPrice: number | null;
+  discountPct: number | null;
+  descontoInformadoPelaLoja: boolean;
+  rating: number | null;
+  sales: number | null;
+  coupon: string | null;
+  affiliateUrl: string | null;
+}
+
+/** "Testar busca": ofertas cruas da loja (sem filtro de grupo, sem gravar nada), para conferir a tag no link. */
+export function ModalBusca({ loja, aberto, aoFechar }: { loja: MarketplaceInfo; aberto: boolean; aoFechar: () => void }) {
+  const [keyword, setKeyword] = useState('');
+  const [ofertas, setOfertas] = useState<OfertaPreview[] | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const [aviso, setAviso] = useState<Aviso>(null);
+
+  useEffect(() => {
+    if (aberto) {
+      setOfertas(null);
+      setAviso(null);
+    }
+  }, [aberto]);
+
+  async function buscar(e: FormEvent) {
+    e.preventDefault();
+    setOcupado(true);
+    setAviso(null);
+    const r = await chamarWorker<{ ofertas: OfertaPreview[] }>(`/marketplaces/${loja.id}/preview`, { keyword, limit: 5 });
+    setOcupado(false);
+    if (!r.ok) return setAviso({ tipo: 'erro', texto: r.erro });
+    setOfertas(r.ofertas);
+    if (!r.ofertas.length) setAviso({ tipo: 'erro', texto: 'A loja não devolveu nenhuma oferta com link de afiliado para essa palavra.' });
+  }
+
+  return (
+    <Dialog aberto={aberto} aoFechar={aoFechar} titulo={`Testar busca — ${loja.nome}`} subtitulo="Sem filtro de grupo e sem gravar nada. Confira a tag no link." className="sm:max-w-2xl">
+      <form onSubmit={buscar} className="flex gap-2">
+        <Input placeholder="ex: fone bluetooth" value={keyword} onChange={(e) => setKeyword(e.target.value)} disabled={ocupado} aria-label="Palavra-chave" />
+        <Button type="submit" variant="brand" disabled={ocupado || keyword.trim().length < 2}>
+          {ocupado ? <Loader2 className="animate-spin" /> : <Search />} Buscar
+        </Button>
+      </form>
+      <div className="mt-3">
+        <Mensagem aviso={aviso} />
+      </div>
+      {ofertas && ofertas.length > 0 && (
+        <ul className="mt-3 divide-y rounded-lg border">
+          {ofertas.map((o) => (
+            <li key={o.externalId} className="flex gap-3 p-3">
+              <img src={o.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" className="size-20 shrink-0 rounded-md border bg-muted object-cover" />
+              <div className="min-w-0 flex-1 space-y-1 text-sm">
+                <p className="line-clamp-2 font-medium">{o.title}</p>
+                <p>
+                  <span className="font-semibold">{formatarPreco(o.price)}</span>{' '}
+                  <span className="text-muted-foreground">
+                    antes: {o.originalPrice ? <s>{formatarPreco(o.originalPrice)}</s> : '—'}
+                  </span>
+                </p>
+                <dl className="grid grid-cols-2 gap-x-3 text-xs text-muted-foreground sm:grid-cols-4">
+                  <div>
+                    <dt className="inline">Desconto: </dt>
+                    <dd className="inline">
+                      {o.discountPct != null ? `${o.discountPct}%` : '—'}
+                      {o.descontoInformadoPelaLoja && ' (informado pela loja)'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="inline">Nota: </dt>
+                    <dd className="inline">{o.rating != null ? formatarNota(o.rating) : '—'}</dd>
+                  </div>
+                  <div>
+                    <dt className="inline">Vendas: </dt>
+                    <dd className="inline">{o.sales ?? '—'}</dd>
+                  </div>
+                  <div>
+                    <dt className="inline">Cupom: </dt>
+                    <dd className="inline font-mono">{o.coupon ?? '—'}</dd>
+                  </div>
+                </dl>
+                {o.affiliateUrl && (
+                  <a href={o.affiliateUrl} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-full items-center gap-1 break-all font-mono text-xs text-primary hover:underline">
+                    {o.affiliateUrl} <ExternalLink className="size-3 shrink-0" />
+                  </a>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Dialog>
+  );
+}
