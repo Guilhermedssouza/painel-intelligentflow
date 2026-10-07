@@ -6,15 +6,15 @@
 // grava em queue_items (source 'busca_manual', status 'pendente').
 // A resposta diz quantos vieram da loja, quantos entraram e quantos foram descartados POR MOTIVO.
 
-import { ehFiltroRapido, marketplaceInfo, type IdFiltroRapido, type Marketplace } from '@intelligentflow/core';
+import { CATEGORIAS_GERAIS_ALIEXPRESS, ehFiltroRapido, marketplaceInfo, totalDescartados, type IdFiltroRapido, type Marketplace } from '@intelligentflow/core';
 import { Hono } from 'hono';
 import { contaDaRequisicao, type ComConta } from '../conta';
-import { credencialMarketplace, type Db } from '../db';
-import { anterioresDoGrupo, inserirItens, type NovoItemFila } from '../dbFila';
-import { grupoDaConta } from '../dbGrupos';
+import type { Db } from '../db';
+import { anterioresDoGrupo, anterioresDosDestinos, inserirItens, type NovoItemFila } from '../dbFila';
+import { destinosDoGrupo, grupoDaConta } from '../dbGrupos';
 import { log } from '../log';
 import { ehMarketplace, type Adaptadores } from '../marketplaces/registro';
-import { abrirCredencial } from '../marketplaces/rotas';
+import { lojaPronta } from '../marketplaces/lojaPronta';
 import { LimiteTeste } from '../telegram/teste';
 import { executarBusca, type Aceita, type LojaDaBusca } from './pipeline';
 
@@ -48,6 +48,7 @@ export function itemDaBusca(a: Aceita): NovoItemFila {
     rating: o.rating ?? null,
     reviews: o.reviews ?? null,
     sales: o.sales ?? null,
+    origin: a.origem || null,
   };
 }
 
@@ -80,11 +81,8 @@ export function rotasBusca(deps: DepsBusca): Hono<ComConta> {
     const lojas: LojaDaBusca[] = [];
     const semAcesso: string[] = [];
     for (const m of alvo) {
-      const adaptador = deps.adaptadores[m];
-      const salva = await credencialMarketplace(deps.db, contaId, m);
-      const segredo = abrirCredencial(deps.chave, contaId, m, salva);
-      const valido = adaptador && salva?.status === 'conectado' && segredo ? adaptador.validar({ ...salva.publicos, ...segredo }) : null;
-      if (adaptador && valido?.ok) lojas.push({ marketplace: m, adaptador, credencial: valido.credencial });
+      const loja = await lojaPronta(deps.db, deps.chave, deps.adaptadores, contaId, m);
+      if (loja) lojas.push(loja);
       else semAcesso.push(marketplaceInfo(m).nome);
     }
     if (!lojas.length) {
@@ -100,7 +98,12 @@ export function rotasBusca(deps: DepsBusca): Hono<ComConta> {
       const agora = new Date(deps.agora());
       const desde = new Date(agora.getTime() - grupo.dedupe_days * 86_400_000).toISOString();
       const anteriores = await anterioresDoGrupo(deps.db, contaId, grupo.id, desde);
-      const r = await executarBusca({ grupo, lojas, quantidade, filtroRapido, anteriores, agora });
+      const destinos = await destinosDoGrupo(deps.db, contaId, grupo.id);
+      const porDestino = await anterioresDosDestinos(deps.db, contaId, destinos.map((d) => d.id), desde);
+      const anterioresDestinos = [...porDestino.values()].flat();
+      // Modo geral na busca manual: a palavra ampla da AliExpress muda a cada hora (a automação faz o rodízio por rodada).
+      const categoriaAliExpress = CATEGORIAS_GERAIS_ALIEXPRESS[Math.floor(agora.getTime() / 3_600_000) % CATEGORIAS_GERAIS_ALIEXPRESS.length];
+      const r = await executarBusca({ grupo, lojas, quantidade, filtroRapido, anteriores, anterioresDestinos, categoriaAliExpress, agora });
 
       if (r.lojas.every((l) => l.erro)) {
         return c.json({ ok: false, erro: r.lojas.map((l) => `${marketplaceInfo(l.marketplace).nome}: ${l.erro}`).join(' | ') }, 502);
@@ -108,7 +111,7 @@ export function rotasBusca(deps: DepsBusca): Hono<ComConta> {
 
       const aceitas = r.lojas.flatMap((l) => l.aceitas);
       const itens = await inserirItens(deps.db, contaId, grupo.id, aceitas.map(itemDaBusca), agora.toISOString());
-      const descartados = r.descartes.reduce((n, d) => n + d.total, 0);
+      const descartados = totalDescartados(r.descartes);
       log.info(`[busca] conta=${contaId} grupo=${grupo.id} vieram=${r.vieram} entraram=${itens.length} descartados=${descartados}`);
       return c.json({
         ok: true,

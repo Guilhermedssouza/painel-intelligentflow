@@ -23,6 +23,13 @@ export const GATEWAY_ALIEXPRESS = 'https://api-sg.aliexpress.com/sync';
  */
 export const METODO_BUSCA_ALIEXPRESS = 'aliexpress.affiliate.product.query';
 export const METODO_LINK_ALIEXPRESS = 'aliexpress.affiliate.link.generate';
+/**
+ * Rebusca de um produto pelo id (item há mais de 2 h na fila). Método e parâmetros (product_ids, fields,
+ * target_currency, target_language, country, tracking_id) do SDK público `ae_sdk` 0.6.0
+ * (Affiliate_Product_Details_Params); envelope aliexpress_affiliate_productdetail_get_response. NÃO confirmado
+ * com chamada real (o proxy bloqueia a AliExpress).
+ */
+export const METODO_DETALHE_ALIEXPRESS = 'aliexpress.affiliate.productdetail.get';
 
 /** Só o que o Offer usa (parâmetro "fields" do product.query). */
 export const CAMPOS_ALIEXPRESS = [
@@ -99,6 +106,18 @@ export function paramsBuscaAliExpress(c: CredencialAliExpress, b: Busca, agora: 
     target_currency: 'BRL',
     target_language: 'PT',
     ship_to_country: 'BR',
+    tracking_id: c.tracking_id,
+    fields: CAMPOS_ALIEXPRESS,
+  };
+}
+
+export function paramsDetalheAliExpress(c: CredencialAliExpress, externalId: string, agora: number): Record<string, string> {
+  return {
+    ...paramsComuns(c, METODO_DETALHE_ALIEXPRESS, agora),
+    product_ids: externalId,
+    target_currency: 'BRL',
+    target_language: 'PT',
+    country: 'BR',
     tracking_id: c.tracking_id,
     fields: CAMPOS_ALIEXPRESS,
   };
@@ -297,6 +316,12 @@ export function criarAdaptadorAliExpress(o: { fetchFn?: FetchFn; agora?: () => n
         }
       }
       return { links, erro };
+    },
+
+    async buscarPorId(c, externalId) {
+      if (!/^\d{1,25}$/.test(externalId)) throw new ErroMarketplace('Id de produto da AliExpress inválido.', 'temporario', 'id');
+      const ofertas = separarProdutosAliExpress(await chamar(c, paramsDetalheAliExpress(c, externalId, agora())), METODO_DETALHE_ALIEXPRESS);
+      return ofertas.find((x) => x.externalId === externalId) ?? null;
     },
 
     async affiliateLink(c, offer) {

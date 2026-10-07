@@ -10,6 +10,7 @@ import { rotasGrupos } from './grupos/rotas';
 import { rotasHistorico } from './historico/rotas';
 import type { FerramentasImagem } from './telegram/envio';
 import { criarAdaptadores, type Adaptadores } from './marketplaces/registro';
+import { criarRebuscador } from './marketplaces/lojaPronta';
 import { rotasMarketplaces } from './marketplaces/rotas';
 import type { Db } from './db';
 import type { ChamarTelegram } from './telegram/api';
@@ -131,6 +132,7 @@ export function criarApp(deps: Deps): Hono {
       esperar: deps.esperarEnvio ?? esperarPadrao,
       aleatorio: deps.aleatorio ?? Math.random,
       agora,
+      rebuscar: criarRebuscador(deps.db, deps.chave, adaptadores),
       segundoPlano: deps.segundoPlano ?? ((p) => void p.catch(() => undefined)),
     }),
   );

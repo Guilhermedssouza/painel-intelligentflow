@@ -22,6 +22,8 @@ export interface NovoItemFila {
   rating: number | null;
   reviews: number | null;
   sales: number | null;
+  /** Palavra-chave ou categoria que trouxe o item (variedade da rodada). */
+  origin?: string | null;
 }
 
 /**
@@ -30,30 +32,108 @@ export interface NovoItemFila {
  */
 export async function anterioresDoGrupo(db: Db, contaId: string, groupId: string, desdeIso: string): Promise<EnvioAnterior[]> {
   const fila = checar(
-    await db.from('queue_items').select('marketplace, external_id, created_at').eq('account_id', contaId).eq('group_id', groupId).gte('created_at', desdeIso),
-  ) as { marketplace: Marketplace; external_id: string; created_at: string }[];
+    await db.from('queue_items').select('marketplace, external_id, title, created_at').eq('account_id', contaId).eq('group_id', groupId).gte('created_at', desdeIso),
+  ) as { marketplace: Marketplace; external_id: string; title: string | null; created_at: string }[];
   const enviados = checar(
     await db
       .from('dispatches')
-      .select('marketplace, external_id, created_at')
+      .select('marketplace, external_id, title, created_at')
       .eq('account_id', contaId)
       .eq('group_id', groupId)
       .eq('status', 'enviado')
       .gte('created_at', desdeIso),
-  ) as { marketplace: Marketplace | null; external_id: string | null; created_at: string }[];
+  ) as { marketplace: Marketplace | null; external_id: string | null; title: string | null; created_at: string }[];
   return [
-    ...fila.map((l) => ({ marketplace: l.marketplace, externalId: l.external_id, em: l.created_at })),
-    ...enviados.filter((l) => l.marketplace && l.external_id).map((l) => ({ marketplace: l.marketplace!, externalId: l.external_id!, em: l.created_at })),
+    ...fila.map((l) => ({ marketplace: l.marketplace, externalId: l.external_id, titulo: l.title, em: l.created_at })),
+    ...enviados
+      .filter((l) => l.marketplace && l.external_id)
+      .map((l) => ({ marketplace: l.marketplace!, externalId: l.external_id!, titulo: l.title, em: l.created_at })),
   ];
 }
 
-export async function inserirItens(db: Db, contaId: string, groupId: string, itens: NovoItemFila[], agoraIso: string): Promise<LinhaFila[]> {
+/**
+ * (i) DEDUPE POR DESTINO: o que já SAIU (dispatch 'enviado') em cada destino desde `desdeIso`, venha de qual grupo
+ * de disparo vier. Chave do mapa = id do destino. `queueItemId` serve para não contar o próprio item.
+ */
+export async function anterioresDosDestinos(
+  db: Db,
+  contaId: string,
+  destinoIds: readonly string[],
+  desdeIso: string,
+): Promise<Map<string, (EnvioAnterior & { queueItemId: string | null })[]>> {
+  const mapa = new Map<string, (EnvioAnterior & { queueItemId: string | null })[]>();
+  if (!destinoIds.length) return mapa;
+  const r = checar(
+    await db
+      .from('dispatches')
+      .select('destination_id, queue_item_id, marketplace, external_id, title, created_at')
+      .eq('account_id', contaId)
+      .eq('status', 'enviado')
+      .in('destination_id', destinoIds as string[])
+      .gte('created_at', desdeIso),
+  ) as { destination_id: string; queue_item_id: string | null; marketplace: Marketplace | null; external_id: string | null; title: string | null; created_at: string }[];
+  for (const l of r) {
+    if (!l.marketplace || !l.external_id) continue;
+    const lista = mapa.get(l.destination_id) ?? [];
+    lista.push({ marketplace: l.marketplace, externalId: l.external_id, titulo: l.title, em: l.created_at, queueItemId: l.queue_item_id });
+    mapa.set(l.destination_id, lista);
+  }
+  return mapa;
+}
+
+/** Quantos posts saíram (dispatch 'enviado') num destino desde `desdeIso`, somando todas as automações e o manual. */
+export async function enviadosNoDestino(db: Db, contaId: string, destinoId: string, desdeIso: string): Promise<number> {
+  const r = await db
+    .from('dispatches')
+    .select('id', { count: 'exact', head: true })
+    .eq('account_id', contaId)
+    .eq('destination_id', destinoId)
+    .eq('status', 'enviado')
+    .gte('created_at', desdeIso);
+  checar(r);
+  return (r as { count?: number | null }).count ?? 0;
+}
+
+/** Quantas mensagens saíram por um canal da conta desde `desdeIso` (teto por instância do WhatsApp: todos os grupos). */
+export async function enviadosNoCanal(db: Db, contaId: string, canal: 'whatsapp' | 'telegram', desdeIso: string): Promise<number> {
+  const r = await db
+    .from('dispatches')
+    .select('id', { count: 'exact', head: true })
+    .eq('account_id', contaId)
+    .eq('channel', canal)
+    .eq('status', 'enviado')
+    .gte('created_at', desdeIso);
+  checar(r);
+  return (r as { count?: number | null }).count ?? 0;
+}
+
+/** Itens DIFERENTES que o grupo enviou desde `desdeIso` (máx./dia do grupo). Conta pelos dispatches: vale depois de limpar a fila. */
+export async function itensEnviadosDoGrupo(db: Db, contaId: string, groupId: string, desdeIso: string): Promise<number> {
+  const r = checar(
+    await db.from('dispatches').select('marketplace, external_id').eq('account_id', contaId).eq('group_id', groupId).eq('status', 'enviado').gte('created_at', desdeIso),
+  ) as { marketplace: string | null; external_id: string | null }[];
+  return new Set(r.map((l) => `${l.marketplace}:${l.external_id}`)).size;
+}
+
+/** Grava o resultado da rebusca (preço, imagem…) e quando foi rebuscado. */
+export async function atualizarItemRebuscado(db: Db, contaId: string, id: string, campos: Record<string, unknown>, agoraIso: string): Promise<void> {
+  checar(await db.from('queue_items').update({ ...campos, refreshed_at: agoraIso }).eq('account_id', contaId).eq('id', id));
+}
+
+export async function inserirItens(
+  db: Db,
+  contaId: string,
+  groupId: string,
+  itens: NovoItemFila[],
+  agoraIso: string,
+  origem: 'busca_manual' | 'automacao' = 'busca_manual',
+): Promise<LinhaFila[]> {
   if (!itens.length) return [];
   const linhas = itens.map((i) => ({
     ...i,
     account_id: contaId,
     group_id: groupId,
-    source: 'busca_manual',
+    source: origem,
     status: 'pendente',
     created_at: agoraIso,
   }));
@@ -81,7 +161,8 @@ export async function reivindicarItem(db: Db, contaId: string, id: string, agora
 
 /** Há item da conta em 'enviando'? (Um envio manual por vez por conta.) */
 export async function haEnvioEmAndamento(db: Db, contaId: string): Promise<boolean> {
-  const r = await db.from('queue_items').select('id').eq('account_id', contaId).eq('status', 'enviando').limit(1);
+  // Item reservado por uma rodada de automação (run_id) não trava o envio manual.
+  const r = await db.from('queue_items').select('id').eq('account_id', contaId).eq('status', 'enviando').is('run_id', null).limit(1);
   return (checar(r) as unknown[]).length > 0;
 }
 
@@ -89,12 +170,12 @@ export async function finalizarItem(
   db: Db,
   contaId: string,
   id: string,
-  d: { status: 'enviado' | 'falhou'; erro: string | null; agoraIso: string },
+  d: { status: 'enviado' | 'falhou' | 'pulado' | 'pendente'; erro: string | null; agoraIso: string },
 ): Promise<void> {
   checar(
     await db
       .from('queue_items')
-      .update({ status: d.status, error: d.erro, sent_at: d.status === 'enviado' ? d.agoraIso : null, sending_started_at: null })
+      .update({ status: d.status, error: d.erro, sent_at: d.status === 'enviado' ? d.agoraIso : null, sending_started_at: null, run_id: null })
       .eq('account_id', contaId)
       .eq('id', id),
   );
@@ -145,6 +226,8 @@ export interface NovoDispatch {
   mensagemId: string | null;
   link: string | null;
   agoraIso: string;
+  automationId?: string | null;
+  runId?: string | null;
 }
 
 export async function registrarDispatch(db: Db, contaId: string, d: NovoDispatch): Promise<void> {
@@ -164,6 +247,7 @@ export async function registrarDispatch(db: Db, contaId: string, d: NovoDispatch
       external_message_id: d.mensagemId,
       affiliate_url: d.link,
       created_at: d.agoraIso,
+      ...(d.automationId ? { automation_id: d.automationId, run_id: d.runId ?? null } : {}),
     }),
   );
 }
@@ -177,6 +261,7 @@ export async function recuperarEnviandoPreso(db: Db, cutoffIso: string): Promise
     .from('queue_items')
     .update({ status: 'falhou', error: 'envio interrompido (reinício do worker)', sending_started_at: null })
     .eq('status', 'enviando')
+    .is('run_id', null) // reservado por rodada: quem cuida é a recuperação das rodadas (src/automacoes/recuperar.ts)
     .lt('sending_started_at', cutoffIso)
     .select('id');
   return (checar(r) as unknown[]).length;

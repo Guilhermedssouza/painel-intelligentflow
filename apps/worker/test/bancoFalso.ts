@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 
 type Linha = Record<string, unknown>;
-type Filtro = { col: string; op: 'eq' | 'neq' | 'in' | 'gte' | 'gt' | 'lt' | 'lte'; valor: unknown };
+type Filtro = { col: string; op: 'eq' | 'neq' | 'in' | 'gte' | 'gt' | 'lt' | 'lte' | 'is'; valor: unknown };
 type Erro = { code?: string; message: string } | null;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -92,6 +92,10 @@ class Consulta implements PromiseLike<Resultado> {
     this.filtros.push({ col, op: 'neq', valor });
     return this;
   }
+  is(col: string, valor: null | boolean) {
+    this.filtros.push({ col, op: 'is', valor });
+    return this;
+  }
   in(col: string, valores: unknown[]) {
     this.filtros.push({ col, op: 'in', valor: valores });
     return this;
@@ -153,6 +157,8 @@ class Consulta implements PromiseLike<Resultado> {
           return v !== f.valor;
         case 'in':
           return (f.valor as unknown[]).includes(v);
+        case 'is':
+          return f.valor === null ? v === null || v === undefined : v === f.valor;
         // timestamps ISO comparam como texto; números como número
         case 'gte':
           return v != null && (v as string | number) >= (f.valor as string | number);

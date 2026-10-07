@@ -17,6 +17,7 @@
 
 import { normalizarDescontoLoja, type Offer } from '@intelligentflow/core';
 import { createHash } from 'node:crypto';
+import { log } from '../log';
 import { chamarJson } from './http';
 import { ErroMarketplace, type Busca, type Campos, type FetchFn, type MarketplaceAdapter, type ResultadoTeste } from './tipos';
 import { centavosDeDecimal, numero, texto, urlHttps } from './valores';
@@ -56,10 +57,22 @@ export function assinarShopee(appId: string, timestamp: number, payload: string,
 export function corpoBuscaShopee(b: Busca, legado = false): string {
   const limite = Math.min(LIMITE_MAX_SHOPEE, Math.max(1, Math.floor(b.limite)));
   const ordem = legado ? `listType: ${LIST_TYPE_SHOPEE_LEGADO}, sortType: ${SORT_TYPE_SHOPEE_LEGADO}` : `sortType: ${SORT_TYPE_SHOPEE}`;
+  // Modo geral (grupo sem palavra-chave): sem `keyword`, a Shopee devolve a lista ordenada por mais vendidos.
+  // A operação "Search Products" do SDK público omite `keyword` quando vazia (não confirmado na doc oficial).
+  const palavra = b.keyword.trim() ? `, keyword: ${JSON.stringify(b.keyword)}` : '';
   const query =
     `{productOfferV2(${ordem}, page: ${Math.max(1, b.pagina ?? 1)}, ` +
-    `limit: ${limite}, keyword: ${JSON.stringify(b.keyword)}) { nodes { ${CAMPOS_SHOPEE} } pageInfo { hasNextPage } }}`;
+    `limit: ${limite}${palavra}) { nodes { ${CAMPOS_SHOPEE} } pageInfo { hasNextPage } }}`;
   return JSON.stringify({ query });
+}
+
+/**
+ * Rebusca de um produto pelo id (item há mais de 2 h na fila). `itemId` é argumento do productOfferV2 no SDK público
+ * `n8n-nodes-shopee-affiliate` 0.0.6 (operação "Get Offers", número sem aspas). NÃO confirmado na doc oficial.
+ */
+export function corpoItemShopee(itemId: string): string {
+  if (!/^\d{1,20}$/.test(itemId)) throw new ErroMarketplace('Id de produto da Shopee inválido.', 'temporario', 'id');
+  return JSON.stringify({ query: `{productOfferV2(itemId: ${itemId}, page: 1, limit: 1) { nodes { ${CAMPOS_SHOPEE} } }}` });
 }
 
 /** Requisição pronta: o mesmo `payload` é assinado e enviado. */
@@ -206,7 +219,9 @@ export function criarAdaptadorShopee(o: { fetchFn?: FetchFn; agora?: () => numbe
       const ofertas = separarProdutosShopee(r.json, r.status);
       if (ofertas.length > 0 || (busca.pagina ?? 1) > 1) return ofertas;
       // Reserva: a consulta nova (sem listType, mais vendidos) voltou vazia na 1ª página. Tenta a da 3A uma vez
-      // (a vendas mínimas do grupo filtra depois o que tiver pouca venda).
+      // (a vendas mínimas do grupo filtra depois o que tiver pouca venda). Fica no log e no resumo de descartes.
+      log.aviso(`[shopee] 1ª página vazia em "mais vendidos" (palavra=${busca.keyword ? 'sim' : 'geral'}): usando a ordem antiga (comissão)`);
+      busca.aoUsarReserva?.('fallback_ordenacao');
       const legado = await buscar(c, busca, true);
       return separarProdutosShopee(legado.json, legado.status);
     },
@@ -214,6 +229,12 @@ export function criarAdaptadorShopee(o: { fetchFn?: FetchFn; agora?: () => numbe
     async affiliateLink(_c, offer) {
       if (!offer.affiliateUrl) throw new ErroMarketplace('Oferta da Shopee sem link de afiliado.', 'temporario', 'sem_link');
       return offer.affiliateUrl;
+    },
+
+    async buscarPorId(c, externalId) {
+      const payload = corpoItemShopee(externalId);
+      const r = await chamarJson(() => requisicaoShopee(c, payload, Math.floor(agora() / 1000)), { fetchFn: o.fetchFn, loja: 'Shopee' });
+      return separarProdutosShopee(r.json, r.status).find((x) => x.externalId === externalId) ?? null;
     },
   };
 }

@@ -173,3 +173,47 @@ describe('(d) título parecido = mesmo produto', () => {
     expect(r.novas).toHaveLength(1);
   });
 });
+
+describe('(f) Dashboard: "Enviados hoje" conta itens, não dispatches', () => {
+  it('um item para 2 destinos = 1; item apagado da fila (queue_item_id nulo) continua contando 1', async () => {
+    const { contarItensEnviados } = await import('../src');
+    expect(
+      contarItensEnviados([
+        { queue_item_id: 'q1', marketplace: 'shopee', external_id: '1' },
+        { queue_item_id: 'q1', marketplace: 'shopee', external_id: '1' },
+        { queue_item_id: null, marketplace: 'aliexpress', external_id: '9' },
+        { queue_item_id: null, marketplace: 'aliexpress', external_id: '9' },
+        { queue_item_id: 'q3', marketplace: 'shopee', external_id: '3' },
+      ]),
+    ).toBe(3);
+  });
+});
+
+describe('(h) rebusca de item velho', async () => {
+  const { avaliarRebusca, precisaRebuscar } = await import('../src');
+  const T = Date.parse('2026-10-07T15:00:00Z');
+  it('só item com mais de 2 h (desde a entrada ou a última rebusca)', () => {
+    expect(precisaRebuscar({ created_at: new Date(T - 2 * 3600_000 - 1000).toISOString() }, T)).toBe(true);
+    expect(precisaRebuscar({ created_at: new Date(T - 3600_000).toISOString() }, T)).toBe(false);
+    expect(precisaRebuscar({ created_at: new Date(T - 5 * 3600_000).toISOString(), refreshed_at: new Date(T - 600_000).toISOString() }, T)).toBe(false);
+  });
+  const item = { price_cents: 10000, image_url: 'https://x.invalid/a.jpg' };
+  it('sumiu da loja → descarta com motivo', () => {
+    expect(avaliarRebusca(item, null, FILTROS_PADRAO)).toEqual({ acao: 'descartar', motivo: 'O produto sumiu da loja (indisponível)' });
+  });
+  it('preço subiu 20% e o desconto caiu abaixo do mínimo → descarta com o antes/depois', () => {
+    const r = avaliarRebusca(item, oferta({ price: 12000, originalPrice: 13000 }), FILTROS_PADRAO);
+    expect(r.acao).toBe('descartar');
+    expect(r.acao === 'descartar' && r.motivo).toMatch(/R\$ 100,00 → R\$ 120,00 \(\+20%\).*desconto abaixo do mínimo/);
+  });
+  it('preço mudou mais de 5% mas ainda passa → atualiza preço e imagem e avisa', () => {
+    const r = avaliarRebusca(item, oferta({ price: 9000, originalPrice: 20000, imageUrl: 'https://x.invalid/nova.jpg' }), FILTROS_PADRAO);
+    expect(r).toMatchObject({ acao: 'enviar', atualizar: { price_cents: 9000, original_price_cents: 20000, discount_pct: 55, image_url: 'https://x.invalid/nova.jpg' } });
+    expect(r.acao === 'enviar' && r.aviso).toMatch(/-10%/);
+  });
+  it('variação pequena → envia com o preço atual, sem aviso; sem imagem nova mantém a antiga', () => {
+    const r = avaliarRebusca(item, oferta({ price: 10300, originalPrice: 20000, imageUrl: '' }), FILTROS_PADRAO);
+    expect(r).toMatchObject({ acao: 'enviar', atualizar: { price_cents: 10300, image_url: item.image_url } });
+    expect(r.acao === 'enviar' && r.aviso).toBeUndefined();
+  });
+});

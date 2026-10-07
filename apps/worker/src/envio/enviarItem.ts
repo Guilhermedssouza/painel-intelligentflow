@@ -8,9 +8,20 @@
 // - Um dispatch por destino. Item 'enviado' se ao menos um destino recebeu, 'falhou' se nenhum recebeu.
 // - WhatsApp desconectado vira dispatch 'falhou' ("WhatsApp desconectado") e NÃO trava o Telegram.
 
-import { renderizarItemFila, type LinhaFila, type LinhaGrupo } from '@intelligentflow/core';
+import {
+  avaliarRebusca,
+  filtrosDoGrupo,
+  marketplacesComCategoria,
+  precisaRebuscar,
+  removerDuplicados,
+  renderizarItemFila,
+  type LinhaFila,
+  type LinhaGrupo,
+} from '@intelligentflow/core';
 import { decifrar } from '../cripto';
-import { finalizarItem, registrarDispatch } from '../dbFila';
+import { anterioresDosDestinos, atualizarItemRebuscado, finalizarItem, registrarDispatch } from '../dbFila';
+import type { Rebuscar } from '../marketplaces/lojaPronta';
+import { ErroMarketplace } from '../marketplaces/tipos';
 import { destinosDoGrupo } from '../dbGrupos';
 import { canalTelegram, whatsappPorConta, type Db, type Destino } from '../db';
 import { log } from '../log';
@@ -30,6 +41,8 @@ export interface DepsEnvio {
   /** [0, 1): sorteio do intervalo de 8–20 s. */
   aleatorio: () => number;
   agora: () => number;
+  /** (h) Rebusca de item velho (> 2 h na fila). Sem ela, o item sai como está. */
+  rebuscar?: Rebuscar;
 }
 
 export const INTERVALO_WA_MIN_MS = 8_000;
@@ -63,117 +76,219 @@ export function statusFinal(enviados: number): StatusFinalItem {
   return enviados > 0 ? 'enviado' : 'falhou';
 }
 
-export async function processarEnvio(deps: DepsEnvio, contaId: string, item: LinhaFila, grupo: LinhaGrupo): Promise<ResultadoEnvioItem> {
+// ===== Peças usadas pelo "Enviar agora" e pela rodada da automação =====
+
+/** Bot do Telegram e WhatsApp da conta, lidos uma vez por envio/rodada. */
+export interface ContextoCanais {
+  tokenTelegram: string | null;
+  whatsapp: { status: string; instancia: string } | null;
+}
+
+export async function lerContextoCanais(deps: Pick<DepsEnvio, 'db' | 'chave'>, contaId: string): Promise<ContextoCanais> {
+  let tokenTelegram: string | null = null;
+  try {
+    const canal = await canalTelegram(deps.db, contaId);
+    tokenTelegram = canal?.token ? decifrar(canal.token, deps.chave, contextoToken(contaId)) : null;
+  } catch {
+    tokenTelegram = null;
+  }
+  const wa = await whatsappPorConta(deps.db, contaId);
+  return { tokenTelegram, whatsapp: wa ? { status: wa.status, instancia: wa.instancia } : null };
+}
+
+export const whatsappConectado = (ctx: ContextoCanais) => ctx.whatsapp?.status === 'conectado';
+
+export type ResultadoDestino =
+  | { ok: true; texto: string; mensagemId: string | null; aviso?: string }
+  | { ok: false; texto: string | null; motivo: string };
+
+/** Render do item por canal (mesma função e mesma semente do preview). */
+export function renderPorCanal(item: LinhaFila, grupo: LinhaGrupo) {
+  const cache = new Map<'telegram' | 'whatsapp', ReturnType<typeof renderizarItemFila>>();
+  return (canal: 'telegram' | 'whatsapp') => {
+    if (!cache.has(canal)) {
+      cache.set(canal, renderizarItemFila({ templateGrupo: grupo.template, textoEditado: item.custom_text, item, textosExtras: grupo.extra_texts, canal }));
+    }
+    return cache.get(canal)!;
+  };
+}
+
+/** Envia o item a UM destino (Telegram ou WhatsApp). Nunca lança: erro vira { ok: false, motivo }. */
+export async function enviarAoDestino(
+  deps: DepsEnvio,
+  ctx: ContextoCanais,
+  contaId: string,
+  item: LinhaFila,
+  grupo: LinhaGrupo,
+  d: Destino,
+  render: ReturnType<typeof renderPorCanal>,
+): Promise<ResultadoDestino> {
+  const foto = grupo.image_mode === 'foto' && item.image_url ? item.image_url : null;
+  const msg = render(d.channel);
+  if (!d.active) return { ok: false, texto: null, motivo: 'Destino inativo' };
+  if (d.channel === 'telegram') {
+    if (!ctx.tokenTelegram) return { ok: false, texto: msg.texto, motivo: 'Bot do Telegram não conectado' };
+    try {
+      const r = await enviarParaDestino(
+        { db: deps.db, chamar: deps.chamarTelegram, contaId, token: ctx.tokenTelegram, imagem: deps.imagem },
+        d,
+        { texto: msg.texto, fotoUrl: foto, excedeLegenda: msg.excedeLegenda },
+      );
+      return r.ok ? { ok: true, texto: msg.texto, mensagemId: String(r.messageId), aviso: r.aviso } : { ok: false, texto: msg.texto, motivo: r.erro };
+    } catch (e) {
+      if (!(e instanceof ErroTelegram)) log.erro(`[envio] erro inesperado no Telegram: conta=${contaId} item=${item.id}: ${(e as Error).message}`);
+      return { ok: false, texto: msg.texto, motivo: e instanceof ErroTelegram ? traduzirErro(e) : 'Erro inesperado ao enviar pelo Telegram' };
+    }
+  }
+  // WhatsApp desconectado (ou sem instância/Evolution): falha só este destino, sem esperar nem tentar.
+  if (!ctx.whatsapp || ctx.whatsapp.status !== 'conectado') return { ok: false, texto: msg.texto, motivo: 'WhatsApp desconectado' };
+  if (!deps.evolution) return { ok: false, texto: msg.texto, motivo: 'WhatsApp não configurado no servidor' };
+  try {
+    const r = await enviarWhatsapp(deps.evolution, ctx.whatsapp.instancia, d.external_id, msg.texto, msg.caracteres, foto);
+    return { ok: true, texto: msg.texto, mensagemId: r.id, aviso: r.aviso };
+  } catch (e) {
+    const motivo = e instanceof ErroEvolution ? traduzirErroEvolution(e) : 'Erro inesperado ao enviar pelo WhatsApp';
+    if (!(e instanceof ErroEvolution)) log.erro(`[envio] erro inesperado no WhatsApp: conta=${contaId} item=${item.id}: ${(e as Error).message}`);
+    return { ok: false, texto: msg.texto, motivo: /^O WhatsApp não está conectado/.test(motivo) ? 'WhatsApp desconectado' : motivo };
+  }
+}
+
+/** Um dispatch por destino (Histórico, dedupe e tetos). */
+export async function gravarResultado(
+  deps: Pick<DepsEnvio, 'db' | 'agora'>,
+  contaId: string,
+  item: LinhaFila,
+  grupo: LinhaGrupo,
+  d: Destino,
+  r: ResultadoDestino,
+  automacao?: { automationId: string; runId: string },
+): Promise<void> {
+  await registrarDispatch(deps.db, contaId, {
+    queueItemId: item.id,
+    groupId: grupo.id,
+    destinoId: d.id,
+    canal: d.channel,
+    marketplace: item.marketplace,
+    externalId: item.external_id,
+    titulo: item.title,
+    texto: r.texto,
+    status: r.ok ? 'enviado' : 'falhou',
+    erro: r.ok ? (r.aviso ?? null) : r.motivo,
+    mensagemId: r.ok ? r.mensagemId : null,
+    link: item.affiliate_url,
+    agoraIso: new Date(deps.agora()).toISOString(),
+    automationId: automacao?.automationId,
+    runId: automacao?.runId,
+  });
+}
+
+/**
+ * (i) Destinos em que o produto JÁ SAIU dentro de dedupe_days (mesmo id ou título parecido), venha de qual grupo vier.
+ * O próprio item (reenvio depois de falha parcial) também conta: destino que já recebeu não recebe de novo.
+ */
+export async function destinosRepetidos(
+  deps: Pick<DepsEnvio, 'db' | 'agora'>,
+  contaId: string,
+  item: LinhaFila,
+  grupo: LinhaGrupo,
+  destinos: readonly Destino[],
+): Promise<Set<string>> {
+  const agora = new Date(deps.agora());
+  const desde = new Date(agora.getTime() - grupo.dedupe_days * 86_400_000).toISOString();
+  const porDestino = await anterioresDosDestinos(deps.db, contaId, destinos.map((d) => d.id), desde);
+  const repetidos = new Set<string>();
+  for (const d of destinos) {
+    const anteriores = porDestino.get(d.id) ?? [];
+    if (!anteriores.length) continue;
+    const r = removerDuplicados([{ marketplace: item.marketplace, externalId: item.external_id, title: item.title }], anteriores, grupo.dedupe_days, agora);
+    if (r.duplicadas.length) repetidos.add(d.id);
+  }
+  return repetidos;
+}
+
+export type ResultadoConferencia =
+  | { acao: 'enviar'; item: LinhaFila; aviso?: string }
+  | { acao: 'descartar'; motivo: string }
+  | { acao: 'adiar'; motivo: string };
+
+/**
+ * (h) Item há mais de 2 h na fila é rebuscado na loja antes de enviar: preço, imagem, disponibilidade.
+ * Sumiu ou não passa mais nos filtros → descartar com motivo; mudou → atualiza o item; erro temporário → adiar.
+ */
+export async function conferirItemVelho(deps: DepsEnvio, contaId: string, item: LinhaFila, grupo: LinhaGrupo): Promise<ResultadoConferencia> {
+  const agoraMs = deps.agora();
+  if (!deps.rebuscar || !precisaRebuscar(item as LinhaFila & { refreshed_at?: string | null }, agoraMs)) return { acao: 'enviar', item };
+  let nova: Awaited<ReturnType<Rebuscar>>;
+  try {
+    nova = await deps.rebuscar(contaId, item.marketplace, item.external_id);
+  } catch (e) {
+    if (!(e instanceof ErroMarketplace)) throw e;
+    log.aviso(`[envio] rebusca falhou: conta=${contaId} item=${item.id} loja=${item.marketplace} codigo=${e.codigo ?? '-'}`);
+    return { acao: 'adiar', motivo: `Não consegui conferir o preço na loja antes de enviar (${e.mensagem})` };
+  }
+  if (nova === 'sem_suporte') return { acao: 'enviar', item };
+  const r = avaliarRebusca(item, nova, filtrosDoGrupo(grupo), { marketplacesComCategoria: marketplacesComCategoria(grupo) });
+  const iso = new Date(agoraMs).toISOString();
+  if (r.acao === 'descartar') {
+    log.info(`[envio] rebusca descartou: conta=${contaId} item=${item.id}: ${r.motivo}`);
+    return { acao: 'descartar', motivo: r.motivo };
+  }
+  await atualizarItemRebuscado(deps.db, contaId, item.id, r.atualizar, iso);
+  if (r.aviso) log.info(`[envio] ${r.aviso}: conta=${contaId} item=${item.id}`);
+  return { acao: 'enviar', item: { ...item, ...r.atualizar, refreshed_at: iso } as LinhaFila, aviso: r.aviso };
+}
+
+export async function processarEnvio(deps: DepsEnvio, contaId: string, itemOriginal: LinhaFila, grupo: LinhaGrupo): Promise<ResultadoEnvioItem> {
   const iso = () => new Date(deps.agora()).toISOString();
   const falhas: { canal: string; destino: string; motivo: string }[] = [];
   let enviados = 0;
 
-  const gravar = async (
-    d: Destino,
-    r: { ok: true; texto: string; mensagemId: string | null; aviso?: string } | { ok: false; texto: string | null; motivo: string },
-  ) => {
-    await registrarDispatch(deps.db, contaId, {
-      queueItemId: item.id,
-      groupId: grupo.id,
-      destinoId: d.id,
-      canal: d.channel,
-      marketplace: item.marketplace,
-      externalId: item.external_id,
-      titulo: item.title,
-      texto: r.texto,
-      status: r.ok ? 'enviado' : 'falhou',
-      erro: r.ok ? (r.aviso ?? null) : r.motivo,
-      mensagemId: r.ok ? r.mensagemId : null,
-      link: item.affiliate_url,
-      agoraIso: iso(),
-    });
-    if (r.ok) enviados++;
-    else falhas.push({ canal: d.channel, destino: nomeDe(d), motivo: r.motivo });
-  };
-
   const destinos = await destinosDoGrupo(deps.db, contaId, grupo.id);
   if (!destinos.length) {
     const erro = 'O grupo não tem destinos. Edite o grupo e escolha onde postar.';
-    await finalizarItem(deps.db, contaId, item.id, { status: 'falhou', erro, agoraIso: iso() });
+    await finalizarItem(deps.db, contaId, itemOriginal.id, { status: 'falhou', erro, agoraIso: iso() });
     return { status: 'falhou', enviados: 0, falhas: 0, erro };
   }
 
-  const render = (canal: 'telegram' | 'whatsapp') =>
-    renderizarItemFila({ templateGrupo: grupo.template, textoEditado: item.custom_text, item, textosExtras: grupo.extra_texts, canal });
-  const foto = grupo.image_mode === 'foto' && item.image_url ? item.image_url : null;
+  // (h) Rebusca de item velho.
+  const conferido = await conferirItemVelho(deps, contaId, itemOriginal, grupo);
+  if (conferido.acao !== 'enviar') {
+    const status = conferido.acao === 'descartar' ? 'pulado' : 'falhou';
+    await finalizarItem(deps.db, contaId, itemOriginal.id, { status, erro: conferido.motivo, agoraIso: iso() });
+    return { status: 'falhou', enviados: 0, falhas: 0, erro: conferido.motivo };
+  }
+  const item = conferido.item;
 
-  // Telegram primeiro (rápido, sem intervalo); WhatsApp depois, com intervalo aleatório entre os grupos.
-  const telegram = destinos.filter((d) => d.channel === 'telegram');
-  const whatsapp = destinos.filter((d) => d.channel === 'whatsapp');
-
-  // ===== Telegram =====
-  if (telegram.length) {
-    let token: string | null = null;
-    try {
-      const canal = await canalTelegram(deps.db, contaId);
-      token = canal?.token ? decifrar(canal.token, deps.chave, contextoToken(contaId)) : null;
-    } catch {
-      token = null;
-    }
-    const msg = render('telegram');
-    for (const d of telegram) {
-      if (!d.active) {
-        await gravar(d, { ok: false, texto: null, motivo: 'Destino inativo' });
-        continue;
-      }
-      if (!token) {
-        await gravar(d, { ok: false, texto: msg.texto, motivo: 'Bot do Telegram não conectado' });
-        continue;
-      }
-      try {
-        const r = await enviarParaDestino(
-          { db: deps.db, chamar: deps.chamarTelegram, contaId, token, imagem: deps.imagem },
-          d,
-          { texto: msg.texto, fotoUrl: foto, excedeLegenda: msg.excedeLegenda },
-        );
-        if (r.ok) await gravar(d, { ok: true, texto: msg.texto, mensagemId: String(r.messageId), aviso: r.aviso });
-        else await gravar(d, { ok: false, texto: msg.texto, motivo: r.erro });
-      } catch (e) {
-        await gravar(d, { ok: false, texto: msg.texto, motivo: e instanceof ErroTelegram ? traduzirErro(e) : 'Erro inesperado ao enviar pelo Telegram' });
-        if (!(e instanceof ErroTelegram)) log.erro(`[envio] erro inesperado no Telegram: conta=${contaId} item=${item.id}: ${(e as Error).message}`);
-      }
-    }
+  // (i) Dedupe por destino: destino que já recebeu o produto (por qualquer grupo) é pulado, sem dispatch.
+  const repetidos = await destinosRepetidos(deps, contaId, item, grupo, destinos);
+  const alvo = destinos.filter((d) => !repetidos.has(d.id));
+  if (!alvo.length) {
+    const erro = 'Repetido: esse produto já saiu em todos os destinos do grupo dentro do período sem repetir.';
+    await finalizarItem(deps.db, contaId, item.id, { status: 'pulado', erro, agoraIso: iso() });
+    return { status: 'falhou', enviados: 0, falhas: 0, erro };
   }
 
-  // ===== WhatsApp =====
-  if (whatsapp.length) {
-    const canal = await whatsappPorConta(deps.db, contaId);
-    const msg = render('whatsapp');
-    let primeiro = true;
-    for (const d of whatsapp) {
-      if (!d.active) {
-        await gravar(d, { ok: false, texto: null, motivo: 'Destino inativo' });
-        continue;
-      }
-      // Desconectado (ou sem instância/Evolution): falha só os destinos de WhatsApp, sem esperar nem tentar.
-      if (!canal || canal.status !== 'conectado') {
-        await gravar(d, { ok: false, texto: msg.texto, motivo: 'WhatsApp desconectado' });
-        continue;
-      }
-      if (!deps.evolution) {
-        await gravar(d, { ok: false, texto: msg.texto, motivo: 'WhatsApp não configurado no servidor' });
-        continue;
-      }
-      if (!primeiro) await deps.esperar(Math.round(INTERVALO_WA_MIN_MS + deps.aleatorio() * (INTERVALO_WA_MAX_MS - INTERVALO_WA_MIN_MS)));
-      primeiro = false;
-      try {
-        const r = await enviarWhatsapp(deps.evolution, canal.instancia, d.external_id, msg.texto, msg.caracteres, foto);
-        await gravar(d, { ok: true, texto: msg.texto, mensagemId: r.id, aviso: r.aviso });
-      } catch (e) {
-        const motivo = e instanceof ErroEvolution ? traduzirErroEvolution(e) : 'Erro inesperado ao enviar pelo WhatsApp';
-        if (!(e instanceof ErroEvolution)) log.erro(`[envio] erro inesperado no WhatsApp: conta=${contaId} item=${item.id}: ${(e as Error).message}`);
-        await gravar(d, { ok: false, texto: msg.texto, motivo: /^O WhatsApp não está conectado/.test(motivo) ? 'WhatsApp desconectado' : motivo });
-      }
+  const ctx = await lerContextoCanais(deps, contaId);
+  const render = renderPorCanal(item, grupo);
+  // Telegram primeiro (rápido, sem intervalo); WhatsApp depois, com intervalo aleatório entre os grupos.
+  const telegram = alvo.filter((d) => d.channel === 'telegram');
+  const whatsapp = alvo.filter((d) => d.channel === 'whatsapp');
+  let primeiroWa = true;
+  for (const d of [...telegram, ...whatsapp]) {
+    const tentaWa = d.channel === 'whatsapp' && d.active && whatsappConectado(ctx) && !!deps.evolution;
+    if (tentaWa) {
+      if (!primeiroWa) await deps.esperar(Math.round(INTERVALO_WA_MIN_MS + deps.aleatorio() * (INTERVALO_WA_MAX_MS - INTERVALO_WA_MIN_MS)));
+      primeiroWa = false;
     }
+    const r = await enviarAoDestino(deps, ctx, contaId, item, grupo, d, render);
+    await gravarResultado(deps, contaId, item, grupo, d, r);
+    if (r.ok) enviados++;
+    else falhas.push({ canal: d.channel, destino: nomeDe(d), motivo: r.motivo });
   }
 
   const status = statusFinal(enviados);
-  const erro = resumirErros(falhas);
+  const pulados = repetidos.size ? [`repetido em ${repetidos.size} destino(s)`] : [];
+  const erro = resumirErros(falhas) ?? (pulados.length ? pulados[0]! : null);
   await finalizarItem(deps.db, contaId, item.id, { status, erro, agoraIso: iso() });
   return { status, enviados, falhas: falhas.length, erro };
 }

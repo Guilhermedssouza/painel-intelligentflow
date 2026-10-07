@@ -2,6 +2,11 @@
 // Sem acesso a banco nem a HTTP próprio: recebe os adaptadores e o que já saiu (testável com adaptadores falsos).
 
 import {
+  ehGrupoGeral,
+  normalizarTexto,
+  palavrasGerais,
+  proximaCategoria,
+  removerDuplicados,
   aplicarFiltroRapido,
   contarDescartes,
   filtrosDoGrupo,
@@ -37,8 +42,12 @@ export interface EntradaBusca {
   lojas: LojaDaBusca[];
   quantidade: number;
   filtroRapido: IdFiltroRapido;
-  /** O que já está na fila ou saiu neste grupo dentro de dedupe_days (marketplace + externalId). */
+  /** O que já está na fila ou saiu neste grupo dentro de dedupe_days (marketplace + externalId + título). */
   anteriores: EnvioAnterior[];
+  /** (i) O que já SAIU nos destinos deste grupo dentro de dedupe_days, vindo de QUALQUER grupo de disparo. */
+  anterioresDestinos?: EnvioAnterior[];
+  /** Modo geral: palavra ampla da AliExpress nesta busca (rodízio da automação). Ausente = a primeira da lista. */
+  categoriaAliExpress?: string;
   agora: Date;
 }
 
@@ -48,6 +57,8 @@ export interface Aceita {
   link: string;
   desconto: number | undefined;
   origemDesconto: OrigemDesconto | undefined;
+  /** Palavra-chave ou categoria que trouxe o item (regra de variedade da rodada). */
+  origem: string;
 }
 
 export interface ResultadoLoja {
@@ -76,6 +87,12 @@ export function palavrasDeBusca(grupo: Pick<LinhaGrupo, 'keywords_required'>): s
   return (grupo.keywords_required ?? []).map((k) => k.trim().replace(/\s+/g, ' ')).filter((k) => k.length >= 2).slice(0, MAX_PALAVRAS);
 }
 
+/** Palavras (e a origem de cada uma) de uma loja: as keywords do grupo, ou, no grupo GERAL, as da loja. */
+export function buscasDaLoja(grupo: Pick<LinhaGrupo, 'keywords_required'>, m: Marketplace, categoriaAliExpress?: string): { palavra: string; origem: string }[] {
+  if (ehGrupoGeral(grupo)) return palavrasGerais(m, categoriaAliExpress ?? proximaCategoria(null));
+  return palavrasDeBusca(grupo).map((p) => ({ palavra: p, origem: normalizarTexto(p) }));
+}
+
 const tamanhoPagina = (quantidade: number) => Math.min(50, quantidade * 2 + 10);
 
 async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Promise<ResultadoLoja> {
@@ -91,24 +108,28 @@ async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Pro
     });
   const resultado: ResultadoLoja = { marketplace: loja.marketplace, vieram: 0, aceitas: [], descartes: [], avisos: [] };
 
-  const palavras = palavrasDeBusca(grupo);
-  if (!palavras.length) {
-    resultado.erro = 'O grupo não tem palavras-chave obrigatórias. A Shopee e a AliExpress buscam por palavra-chave: edite o grupo e preencha "Keywords obrigatórias".';
+  const buscas = buscasDaLoja(grupo, loja.marketplace, e.categoriaAliExpress);
+  if (!buscas.length) {
+    resultado.erro = ehGrupoGeral(grupo)
+      ? 'Esta loja ainda não tem modo geral. Preencha "Keywords obrigatórias" no grupo.'
+      : 'O grupo não tem palavras-chave obrigatórias. A Shopee e a AliExpress buscam por palavra-chave: edite o grupo e preencha "Keywords obrigatórias".';
     return resultado;
   }
 
   // 1) Candidatas: palavra por palavra, página por página (até 3), parando quando já há aprovadas suficientes.
   const candidatas = new Map<string, Offer>();
+  const origens = new Map<string, string>();
   const limite = tamanhoPagina(e.quantidade);
   let chamadas = 0;
   let aprovadas = 0;
-  busca: for (const keyword of palavras) {
+  let reservas = 0;
+  busca: for (const { palavra, origem } of buscas) {
     for (let pagina = 1; pagina <= MAX_PAGINAS; pagina++) {
       if (chamadas >= MAX_CHAMADAS_POR_LOJA) break busca;
       chamadas++;
       let pagina_: Offer[];
       try {
-        pagina_ = await loja.adaptador.search(loja.credencial, { keyword, limite, pagina });
+        pagina_ = await loja.adaptador.search(loja.credencial, { keyword: palavra, limite, pagina, aoUsarReserva: () => void reservas++ });
       } catch (err) {
         if (!(err instanceof ErroMarketplace)) throw err;
         log.aviso(`[busca] erro na loja: loja=${loja.marketplace} codigo=${err.codigo ?? '-'}`);
@@ -123,6 +144,7 @@ async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Pro
       for (const o of pagina_) {
         if (candidatas.has(o.externalId)) continue;
         candidatas.set(o.externalId, o);
+        origens.set(o.externalId, origem);
         novas++;
       }
       aprovadas = triagem([...candidatas.values()]).aprovadas.length;
@@ -137,6 +159,15 @@ async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Pro
   // 2) Triagem final: sem imagem, repetido, desconto, preço, vendas, nota, palavras.
   const t = triagem([...candidatas.values()]);
   const motivos: MotivoBusca[] = t.descartadas.map((d) => d.motivo);
+  for (let i = 0; i < reservas; i++) motivos.push('fallback_ordenacao');
+
+  // 2b) (i) Dedupe por DESTINO: já saiu num destino deste grupo (por outro grupo de disparo) → não entra.
+  if (e.anterioresDestinos?.length) {
+    const { novas, duplicadas } = removerDuplicados(t.aprovadas.map((a) => a.oferta), e.anterioresDestinos, grupo.dedupe_days, e.agora);
+    const fica = new Set(novas);
+    for (const _ of duplicadas) motivos.push('repetido_destino');
+    t.aprovadas = t.aprovadas.filter((a) => fica.has(a.oferta));
+  }
 
   // 3) Link curto, em lote, só para quem vai entrar (maior desconto primeiro). Quem não tiver link ≤ 100 caracteres sai.
   const fila = [...t.aprovadas];
@@ -152,7 +183,7 @@ async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Pro
       const link = curtos.get(a.oferta.externalId) ?? a.oferta.affiliateUrl;
       if (!link) motivos.push('sem_link');
       else if (!linkCurtoOk(link)) motivos.push('link_longo');
-      else resultado.aceitas.push({ oferta: a.oferta, link, desconto: a.desconto, origemDesconto: a.origemDesconto });
+      else resultado.aceitas.push({ oferta: a.oferta, link, desconto: a.desconto, origemDesconto: a.origemDesconto, origem: origens.get(a.oferta.externalId) ?? '' });
     }
   }
   // O que sobrou sem precisar de link não é descarte: só não coube na quantidade pedida.
