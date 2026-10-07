@@ -1,8 +1,13 @@
-# Worker do IntelligentFlow na VPS, atrás do Nginx Proxy Manager (contêiner "npm").
+# IntelligentFlow na VPS: worker + Evolution API (WhatsApp), atrás do Nginx Proxy Manager (contêiner "npm").
 # Passo a passo completo: docs/DEPLOY-VPS.md.
 #
-# - Não publica porta nenhuma no host: quem fala com a internet é o Nginx Proxy Manager,
-#   pela rede Docker "npm_default" (Proxy Host api.intelligentflow.app.br → if-worker:3000).
+# Redes:
+# - npm_default (externa, do Proxy Manager): só o worker. Proxy Host api.intelligentflow.app.br → if-worker:3000.
+# - if_internal (criada por esta stack, não é "external"): worker ↔ evolution ↔ postgres/redis.
+#   evolution, postgres e redis ficam SÓ nela. É uma bridge comum: a Evolution sai para a internet
+#   (precisa falar com o WhatsApp), mas ninguém de fora entra, porque nada publica porta.
+# - Nenhum serviço publica porta no host. A Evolution (e o Manager dela) não tem domínio nem porta:
+#   só o worker alcança http://evolution:8080.
 # - Não usa 80/443/81 (são do Proxy Manager) e não mexe nos outros contêineres da VPS.
 #
 # Uso, a partir da raiz do repo:
@@ -24,6 +29,8 @@ services:
     environment:
       PORT: "3000"
       TZ: America/Sao_Paulo
+      EVOLUTION_URL: http://evolution:8080
+      WA_WEBHOOK_URL: http://if-worker:3000
     mem_limit: 512m
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
@@ -31,13 +38,148 @@ services:
       timeout: 5s
       start_period: 15s
       retries: 3
-    logging:
+    logging: &logs
       driver: json-file
       options:
         max-size: "10m"
         max-file: "3"
-    networks: [npm_default]
+    # npm_default: Proxy Manager e saída para Supabase/Telegram. if_internal: Evolution.
+    networks: [npm_default, if_internal]
+
+  evolution:
+    container_name: if-evolution
+    # Versão FIXA (nunca latest): v2.3.7 é a última estável (05/12/2025). Tag + digest da imagem multi-arquitetura.
+    # Trocar de versão = decisão registrada em docs/02-ARQUITETURA.md, depois de ler o .env.example da tag nova.
+    image: evoapicloud/evolution-api:v2.3.7@sha256:1bd8afc4a6cf48822e6cf02469aeae7bd35a12a6b616eacd1291926307f4d339
+    restart: unless-stopped
+    depends_on:
+      evolution-postgres:
+        condition: service_healthy
+      evolution-redis:
+        condition: service_healthy
+    environment:
+      # Nomes conferidos no env.example e em src/config/env.config.ts da tag 2.3.7.
+      SERVER_TYPE: http
+      SERVER_PORT: "8080"
+      SERVER_URL: http://evolution:8080
+      SERVER_DISABLE_MANAGER: "true"
+      SERVER_DISABLE_DOCS: "true"
+      # Tem que ser "*": o worker chama sem header Origin e a Evolution 2.3.7 recusa qualquer requisição sem
+      # Origin quando CORS_ORIGIN é uma lista (src/main.ts). A proteção é a rede interna + AUTHENTICATION_API_KEY.
+      CORS_ORIGIN: "*"
+      AUTHENTICATION_API_KEY: ${EVOLUTION_API_KEY:?defina EVOLUTION_API_KEY no deploy/vps/.env}
+      AUTHENTICATION_EXPOSE_IN_FETCH_INSTANCES: "false"
+      LANGUAGE: pt-BR
+      LOG_LEVEL: ERROR,WARN,INFO
+      LOG_COLOR: "false"
+      LOG_BAILEYS: error
+      DEL_INSTANCE: "false"
+      TELEMETRY_ENABLED: "false"
+      # Banco próprio da Evolution. Só o necessário para a sessão: instância (com a sessão do WhatsApp).
+      # Mensagens, contatos, chats, histórico e etiquetas NÃO são gravados (o número fica em muitos grupos
+      # e o Postgres encheria com mensagens que não usamos).
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_URI: postgresql://evolution:${EVOLUTION_DB_PASSWORD:?defina EVOLUTION_DB_PASSWORD no deploy/vps/.env}@evolution-postgres:5432/evolution?schema=public
+      DATABASE_CONNECTION_CLIENT_NAME: intelligentflow
+      DATABASE_SAVE_DATA_INSTANCE: "true"
+      DATABASE_SAVE_DATA_NEW_MESSAGE: "false"
+      DATABASE_SAVE_MESSAGE_UPDATE: "false"
+      DATABASE_SAVE_DATA_CONTACTS: "false"
+      DATABASE_SAVE_DATA_CHATS: "false"
+      DATABASE_SAVE_DATA_HISTORIC: "false"
+      DATABASE_SAVE_DATA_LABELS: "false"
+      DATABASE_SAVE_IS_ON_WHATSAPP: "false"
+      DATABASE_DELETE_MESSAGE: "false"
+      # Redis só como cache. A sessão fica no Postgres (CACHE_REDIS_SAVE_INSTANCES=false): no Redis ela
+      # teria TTL (CACHE_REDIS_TTL) e poderia sumir.
+      CACHE_REDIS_ENABLED: "true"
+      CACHE_REDIS_URI: redis://evolution-redis:6379/1
+      CACHE_REDIS_PREFIX_KEY: evolution
+      CACHE_REDIS_SAVE_INSTANCES: "false"
+      CACHE_LOCAL_ENABLED: "false"
+      # Webhook GLOBAL desligado: cada instância tem o seu (http://if-worker:3000/wa/webhook/<conta>).
+      WEBHOOK_GLOBAL_ENABLED: "false"
+      WEBHOOK_GLOBAL_URL: ""
+      # Sem RabbitMQ / SQS / NATS / Kafka / Pusher / Websocket / S3 / Chatwoot / Typebot / bots.
+      RABBITMQ_ENABLED: "false"
+      SQS_ENABLED: "false"
+      NATS_ENABLED: "false"
+      KAFKA_ENABLED: "false"
+      PUSHER_ENABLED: "false"
+      WEBSOCKET_ENABLED: "false"
+      S3_ENABLED: "false"
+      CHATWOOT_ENABLED: "false"
+      TYPEBOT_ENABLED: "false"
+      OPENAI_ENABLED: "false"
+      DIFY_ENABLED: "false"
+      N8N_ENABLED: "false"
+      EVOAI_ENABLED: "false"
+      FLOWISE_ENABLED: "false"
+      PROMETHEUS_METRICS: "false"
+      # Nome que aparece em "Aparelhos conectados" no celular.
+      CONFIG_SESSION_PHONE_CLIENT: IntelligentFlow
+      CONFIG_SESSION_PHONE_NAME: Chrome
+      QRCODE_LIMIT: "30"
+      TZ: America/Sao_Paulo
+    volumes:
+      - evolution_instances:/evolution/instances
+    mem_limit: 768m
+    healthcheck:
+      # Só testa a porta: GET / da Evolution consulta web.whatsapp.com a cada chamada.
+      test: ["CMD", "node", "-e", "require('net').connect(8080,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 90s
+      retries: 3
+    logging: *logs
+    networks: [if_internal]
+
+  evolution-postgres:
+    container_name: if-evolution-postgres
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: evolution
+      POSTGRES_USER: evolution
+      POSTGRES_PASSWORD: ${EVOLUTION_DB_PASSWORD:?defina EVOLUTION_DB_PASSWORD no deploy/vps/.env}
+      TZ: America/Sao_Paulo
+    command: ["postgres", "-c", "max_connections=50", "-c", "shared_buffers=64MB"]
+    volumes:
+      - evolution_postgres:/var/lib/postgresql/data
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U evolution -d evolution"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+    logging: *logs
+    networks: [if_internal]
+
+  evolution-redis:
+    container_name: if-evolution-redis
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    # Cache: sem gravar em disco, com teto de memória abaixo do mem_limit.
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "96mb", "--maxmemory-policy", "allkeys-lru"]
+    volumes:
+      - evolution_redis:/data
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging: *logs
+    networks: [if_internal]
+
+volumes:
+  evolution_instances:
+  evolution_postgres:
+  evolution_redis:
 
 networks:
   npm_default:
     external: true
+  if_internal:
+    name: if_internal

@@ -320,3 +320,11 @@ describe('Evolution não configurada / fora do ar', () => {
     expect(JSON.stringify(corpo)).not.toContain(CHAVE_EVOLUTION);
   });
 });
+
+describe('traduzirErroEvolution', () => {
+  it('"[object Object]" da Evolution vira mensagem útil', async () => {
+    const { traduzirErroEvolution, ErroEvolution } = await import('../src/whatsapp/evolution');
+    expect(traduzirErroEvolution(new ErroEvolution(400, '[object Object]'))).toMatch(/membro do grupo/);
+    expect(traduzirErroEvolution(new ErroEvolution(401, 'Unauthorized'))).toMatch(/EVOLUTION_API_KEY/);
+  });
+});

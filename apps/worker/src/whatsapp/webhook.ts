@@ -51,7 +51,9 @@ export function rotasWebhookWa(deps: { db: Db; chave: Buffer; qrs: CacheQr; agor
       deps.qrs.limpar(contaId);
     } else if (acao.tipo === 'estado') {
       if (acao.status !== 'conectando') deps.qrs.limpar(contaId);
-      await atualizarStatusWa(deps.db, contaId, acao);
+      // Sem acesso ao WhatsApp a Evolution reconecta em loop e manda dezenas de "connecting" por segundo
+      // (visto com a 2.3.7): só grava quando o status muda, ou ao conectar (número, nome e foto).
+      if (acao.status !== canal.status || acao.status === 'conectado') await atualizarStatusWa(deps.db, contaId, acao);
     }
     return c.json({ ok: true });
   });

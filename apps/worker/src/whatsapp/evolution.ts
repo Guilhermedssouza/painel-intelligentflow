@@ -231,5 +231,7 @@ export function traduzirErroEvolution(e: ErroEvolution): string {
   if (e.codigo === 401) return 'A Evolution API recusou a chave do worker (EVOLUTION_API_KEY diferente de AUTHENTICATION_API_KEY).';
   if (e.codigo === 404 && d.includes('does not exist')) return 'A instância do WhatsApp não existe na Evolution. Clique em Conectar.';
   if (d.includes('connection closed') || d.includes('not connected')) return 'O WhatsApp não está conectado. Conecte pelo QR Code ou pelo código.';
+  // A 2.3.7 responde '{"message":["[object Object]"]}' quando o envio falha por dentro (ex.: número fora do grupo).
+  if (d.includes('[object object]')) return 'O WhatsApp não aceitou o envio. Confira se o número está conectado e ainda é membro do grupo.';
   return `A Evolution API recusou o pedido: ${e.descricao}`;
 }

@@ -136,3 +136,13 @@ describe('POST /wa/webhook/:accountId — eventos', () => {
     expect(canalWa(A.conta)!.status).toBe('desconectado');
   });
 });
+
+describe('POST /wa/webhook/:accountId — loop de reconexão', () => {
+  it('"connecting" repetido não grava no banco a cada evento', async () => {
+    const { enviar, banco } = comSegredos();
+    const connecting = { event: 'connection.update', instance: INSTANCIA_A, data: { instance: INSTANCIA_A, state: 'connecting', statusReason: 200 } };
+    for (let i = 0; i < 20; i++) expect((await enviar(A.conta, connecting, SEGREDO_WA_A)).status).toBe(200);
+    const escritas = banco.consultas.filter((q) => q.tabela === 'channel_whatsapp' && q.op === 'update');
+    expect(escritas).toHaveLength(1);
+  });
+});
