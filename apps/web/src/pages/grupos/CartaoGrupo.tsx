@@ -1,4 +1,4 @@
-import type { LinhaGrupo } from '@intelligentflow/core';
+import { SELO_GRUPO_GERAL, ehGrupoGeral, type LinhaGrupo } from '@intelligentflow/core';
 import { Copy, Pencil, Trash2 } from 'lucide-react';
 import { ChipLoja } from '@/components/ChipLoja';
 import { Badge } from '@/components/ui/badge';
@@ -44,6 +44,11 @@ export function CartaoGrupo({
           {grupo.marketplaces.map((m) => (
             <ChipLoja key={m} marketplace={m} />
           ))}
+          {ehGrupoGeral(grupo) && (
+            <Badge variant="secondary" title="Sem keywords obrigatórias">
+              {SELO_GRUPO_GERAL}
+            </Badge>
+          )}
         </div>
       </CardHeader>
       <CardContent className="space-y-1 text-sm text-muted-foreground">

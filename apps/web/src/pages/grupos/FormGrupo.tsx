@@ -16,6 +16,7 @@ import { GuiaFiltros } from './GuiaFiltros';
 import { SecaoFiltros } from './SecaoFiltros';
 import { SecaoTemplate } from './SecaoTemplate';
 import { SeletorDestinos } from './SeletorDestinos';
+import { PreviaRodadas } from './PreviaRodadas';
 
 const LOJAS_FASE_ATIVA = (m: Marketplace) => MARKETPLACES.find((x) => x.id === m)!;
 
@@ -176,7 +177,7 @@ export function FormGrupo({
           </div>
           {f.mode === 'automatico' && (
             <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground" role="note">
-              A busca automática liga na Fase 4 (Automações). Você pode salvar o modo agora; enquanto isso, use a busca manual em Produtos.
+              Intervalo, janela de horário e itens por rodada ficam na tela Automações (uma automação por grupo).
             </p>
           )}
         </Secao>
@@ -218,7 +219,8 @@ export function FormGrupo({
                 );
               })}
             </div>
-            <p className="text-xs text-muted-foreground">Restringem a janela da automação (ex.: 08h, 12h, 18h). Vazio = qualquer hora da janela.</p>
+            <p className="text-xs text-muted-foreground">Marcado: o grupo posta nestas horas. Vazio: posta no intervalo da automação.</p>
+            <PreviaRodadas grupoId={grupo?.id ?? null} horas={f.peak_hours} />
           </div>
         </Secao>
 

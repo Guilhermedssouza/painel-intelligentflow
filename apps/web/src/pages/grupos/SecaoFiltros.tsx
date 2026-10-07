@@ -1,4 +1,4 @@
-import { CATEGORIAS_AMAZON, PLACEHOLDER_KEYWORDS_BLOQUEADAS, temLojaComVendas, type CategoriaMl, type Marketplace, type TipoPromocaoMl } from '@intelligentflow/core';
+import { CATEGORIAS_AMAZON, PLACEHOLDER_KEYWORDS_BLOQUEADAS, SELO_GRUPO_GERAL, temLojaComVendas, type CategoriaMl, type Marketplace, type TipoPromocaoMl } from '@intelligentflow/core';
 import { BookOpen, ChevronDown, Lock, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -138,6 +138,13 @@ export function SecaoFiltros({
               <Input id="desc-max" inputMode="decimal" value={f.max_discount_pct} onChange={(e) => set({ max_discount_pct: e.target.value })} />
             </Campo>
             <Campo
+              id="desc-max-informado"
+              rotulo="Desconto máx. informado pela loja (%)"
+              ajuda="Teto para o desconto que a loja informa sem preço antigo (Shopee), padrão 70. Esse % nunca aparece no post."
+            >
+              <Input id="desc-max-informado" inputMode="decimal" value={f.max_informed_discount_pct} onChange={(e) => set({ max_informed_discount_pct: e.target.value })} />
+            </Campo>
+            <Campo
               id="vendas"
               rotulo="Vendas mínimas"
               ajuda={vendasLiberadas ? 'A Shopee e a AliExpress informam as vendas; as outras lojas ignoram.' : 'Disponível exclusivamente para grupos de Shopee e/ou AliExpress.'}
@@ -184,9 +191,14 @@ export function SecaoFiltros({
           <Campo
             id="kw-obrig"
             rotulo="Keywords obrigatórias"
-            ajuda="Separe por vírgula. Na Shopee e na AliExpress são também as palavras que o robô busca. Amazon e ML usam seus filtros próprios."
+            ajuda="Separe por vírgula. Na Shopee e na AliExpress são também as palavras que o robô busca. Plural simples vale (fone casa fones). Amazon e ML usam seus filtros próprios. Vazio = grupo geral."
           >
             <Textarea id="kw-obrig" rows={2} placeholder="fone, celular, notebook" value={f.keywords_required} onChange={(e) => set({ keywords_required: e.target.value })} />
+            {!f.keywords_required.split(',').some((k) => k.trim()) && (
+              <p className="rounded-md border border-brand-cyan/40 bg-brand-cyan/10 px-3 py-2 text-xs" data-testid="selo-geral">
+                <span className="font-medium">{SELO_GRUPO_GERAL}.</span> Shopee: mais vendidos, sem palavra. AliExpress: uma categoria ampla por rodada (fone, smartwatch, cozinha…). Os filtros de qualidade continuam valendo.
+              </p>
+            )}
           </Campo>
           <Campo id="kw-bloq" rotulo="Keywords bloqueadas" ajuda={'Palavra inteira, sem acento e sem diferenciar maiúsculas: "gel" não bloqueia "geladeira".'}>
             <Textarea id="kw-bloq" rows={2} placeholder={PLACEHOLDER_KEYWORDS_BLOQUEADAS} value={f.keywords_blocked} onChange={(e) => set({ keywords_blocked: e.target.value })} />
