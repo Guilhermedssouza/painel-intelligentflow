@@ -392,6 +392,42 @@ Issues abertas/fechadas da Evolution sobre isso: [#2437](https://github.com/Evol
 4. O painel muda sozinho para **CONECTADO** com o número. Clique em **Atualizar grupos**.
 5. **Enviar mensagem de teste** em 1 grupo. Confira no WhatsApp.
 
+## 12. Atualizar para a Fase 3 parte A (Marketplaces: AliExpress e Shopee)
+
+Não tem variável nova nem migration nova (a tabela `marketplace_credentials` e a view `marketplace_status` já existem). A `CREDENTIALS_KEY` que já está no `.env` é a mesma usada para cifrar as credenciais das lojas.
+
+**Pré-requisito: a seção 10 (até o 10.12) feita.** O `docker-compose.yml` da `main` já tem a Evolution e para com "defina EVOLUTION_API_KEY" se o passo 10.6 não foi feito. A seção 10 não precisa do número de WhatsApp. Se já fez, siga direto.
+
+**12.1** Entra na pasta e baixa o código:
+
+```bash
+cd /opt/intelligentflow && git pull
+```
+
+**12.2** Reconstrói e reinicia (o worker fica fora do ar só alguns segundos; a Evolution já no ar não é recriada):
+
+```bash
+APP_VERSION=$(git rev-parse --short HEAD) docker compose -f deploy/vps/docker-compose.yml up -d --build
+```
+
+**12.3** Confere a versão (deve ser o commit do `git pull`):
+
+```bash
+curl https://api.intelligentflow.app.br/health
+```
+
+**12.4** O worker alcança as duas lojas? Cada linha deve mostrar um número de status HTTP (qualquer número serve; `SEM ACESSO` = firewall/DNS da VPS):
+
+```bash
+docker exec if-worker node -e "for (const u of ['https://api-sg.aliexpress.com/sync','https://open-api.affiliate.shopee.com.br/graphql']) fetch(u,{method:'POST'}).then(r=>console.log(u,r.status)).catch(e=>console.log(u,'SEM ACESSO:',e.message))"
+```
+
+**12.5** Logs das tentativas de credencial (nunca mostram segredo; só loja, conta e tipo de falha):
+
+```bash
+docker logs --tail 100 if-worker 2>&1 | grep marketplaces
+```
+
 ## Outros comandos úteis
 
 Reiniciar o worker sem reconstruir:
@@ -426,3 +462,6 @@ docker compose -f /opt/intelligentflow/deploy/vps/docker-compose.yml up -d --for
 | Painel: "O WhatsApp ainda não foi configurado no worker" | `EVOLUTION_API_KEY` vazia no `.env` (passo 10.6) ou worker não recriado (passo 10.7) |
 | Painel: "A Evolution API recusou a chave do worker" | `.env` editado depois de subir: rode o passo 10.7 de novo para os dois contêineres lerem a mesma chave |
 | QR não aparece / em loop | ver "problemas conhecidos de QR" na seção 10 |
+| Marketplaces: "Não consegui falar com o worker" ao clicar em Desconectar | worker antigo (sem `DELETE` no CORS): faça a seção 12 |
+| Marketplaces: "A AliExpress/Shopee está inalcançável" | VPS sem saída para a loja: passo 12.4 |
+| "Não consegui abrir a credencial salva (a chave do servidor mudou?)" | `CREDENTIALS_KEY` trocada no `.env`: configure a loja de novo no painel |
