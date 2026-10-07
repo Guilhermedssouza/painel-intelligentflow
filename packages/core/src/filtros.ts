@@ -23,11 +23,12 @@ export interface FiltrosGrupo {
   /** Nenhuma pode aparecer (palavra inteira). */
   keywordsBloqueadas: string[];
   /**
-   * "Aceitar ofertas sem preço antigo" (dispatch_groups.accept_without_original_price, migration 0003).
-   * Desligado (padrão): oferta sem preço antigo confiável é descartada — sem âncora não se prova desconto.
-   * Ligado: ela passa pelo filtro de desconto e o post usa a variante "Por R$ X" (sem DE e sem %).
+   * "Aceitar ofertas sem desconto informado" (dispatch_groups.accept_without_discount, migration 0006;
+   * substitui o "sem preço antigo" da migration 0003).
+   * Desligado (padrão): oferta sem desconto nenhum — nem calculado pelos preços, nem informado pela loja —
+   * é descartada ("sem_desconto"). Ligado: ela passa (os outros filtros continuam) e o post usa "Por R$ X".
    */
-  aceitarSemPrecoAntigo: boolean;
+  aceitarSemDesconto: boolean;
 }
 
 /** Padrões do grupo (docs/01-ESPECIFICACAO-TELAS.md §4 e colunas de dispatch_groups). */
@@ -42,7 +43,7 @@ export const FILTROS_PADRAO: FiltrosGrupo = {
   avaliacoesMin: 50,
   keywordsObrigatorias: [],
   keywordsBloqueadas: [],
-  aceitarSemPrecoAntigo: false,
+  aceitarSemDesconto: false,
 };
 
 export interface ContextoFiltro {
@@ -57,7 +58,7 @@ export interface ContextoFiltro {
 export type MotivoDescarte =
   | 'preco_invalido'
   | 'desconto_acima_do_maximo'
-  | 'sem_preco_antigo'
+  | 'sem_desconto'
   | 'desconto_abaixo_do_minimo'
   | 'preco_abaixo_do_minimo'
   | 'preco_acima_do_maximo'
@@ -68,7 +69,12 @@ export type MotivoDescarte =
   | 'sem_keyword_obrigatoria'
   | 'duplicado';
 
-export type ResultadoFiltro = { aprovada: true; desconto: number | undefined } | { aprovada: false; motivo: MotivoDescarte; detalhe?: string };
+/** De onde veio o % de desconto usado no filtro. */
+export type OrigemDesconto = 'calculado' | 'informado_loja';
+
+export type ResultadoFiltro =
+  | { aprovada: true; desconto: number | undefined; origemDesconto: OrigemDesconto | undefined }
+  | { aprovada: false; motivo: MotivoDescarte; detalhe?: string };
 
 const SEM_KEYWORD_OBRIGATORIA: readonly Marketplace[] = ['amazon', 'mercadolivre'];
 
@@ -88,10 +94,36 @@ export function contemPalavra(texto: string, keyword: string): boolean {
   return ` ${normalizarTexto(texto)} `.includes(` ${kw} `);
 }
 
+/**
+ * Desconto que a LOJA informou (ex.: priceDiscountRate da Shopee), normalizado para %.
+ * Por segurança, valor entre 0 e 1 (fração, ex.: 0,48) é multiplicado por 100. Inválido ou ≥ 100 → undefined.
+ */
+export function normalizarDescontoLoja(valor: number | null | undefined): number | undefined {
+  if (valor == null || !Number.isFinite(valor) || valor <= 0) return undefined;
+  const pct = valor < 1 ? valor * 100 : valor;
+  if (pct >= 100) return undefined;
+  const arredondado = Math.round(pct);
+  return arredondado > 0 ? arredondado : undefined;
+}
+
+/**
+ * Desconto usado no filtro: calculado pelos preços quando há preço antigo; senão o informado pela loja
+ * (só quando não há preço original). Nunca vira "De R$ X" no post: sem preço original o post sai "Por R$ X".
+ */
+export function descontoDaOferta(oferta: Offer): { desconto: number | undefined; origem: OrigemDesconto | undefined } {
+  const calculado = calcularDesconto(oferta.price, oferta.originalPrice);
+  if (calculado !== undefined) return { desconto: calculado, origem: 'calculado' };
+  if (!oferta.originalPrice) {
+    const informado = normalizarDescontoLoja(oferta.discountPct);
+    if (informado !== undefined) return { desconto: informado, origem: 'informado_loja' };
+  }
+  return { desconto: undefined, origem: undefined };
+}
+
 export function filtrarOferta(oferta: Offer, filtros: FiltrosGrupo, ctx: ContextoFiltro = {}): ResultadoFiltro {
   if (!Number.isFinite(oferta.price) || oferta.price <= 0) return { aprovada: false, motivo: 'preco_invalido' };
 
-  const desconto = calcularDesconto(oferta.price, oferta.originalPrice);
+  const { desconto, origem: origemDesconto } = descontoDaOferta(oferta);
 
   // Anti-desconto-falso vale mesmo com "Sem filtros" (regra do sistema, PADRAO-MARCA.md §2.2).
   if (filtros.descontoMax != null && desconto !== undefined && desconto > filtros.descontoMax) {
@@ -99,11 +131,11 @@ export function filtrarOferta(oferta: Offer, filtros: FiltrosGrupo, ctx: Context
   }
 
   // Escolha do grupo, não filtro de oferta: vale também com "Sem filtros".
-  if (desconto === undefined && !filtros.aceitarSemPrecoAntigo) return { aprovada: false, motivo: 'sem_preco_antigo' };
+  if (desconto === undefined && !filtros.aceitarSemDesconto) return { aprovada: false, motivo: 'sem_desconto' };
 
-  if (!filtros.filtrosAtivos) return { aprovada: true, desconto };
+  if (!filtros.filtrosAtivos) return { aprovada: true, desconto, origemDesconto };
 
-  // Sem preço antigo (só chega aqui com aceitarSemPrecoAntigo) não há desconto a comparar: passa.
+  // Sem desconto nenhum (só chega aqui com aceitarSemDesconto) não há o que comparar: passa.
   if (filtros.descontoMin != null && desconto !== undefined && desconto < filtros.descontoMin) {
     return { aprovada: false, motivo: 'desconto_abaixo_do_minimo', detalhe: `${desconto}%` };
   }
@@ -126,7 +158,7 @@ export function filtrarOferta(oferta: Offer, filtros: FiltrosGrupo, ctx: Context
     return { aprovada: false, motivo: 'sem_keyword_obrigatoria' };
   }
 
-  return { aprovada: true, desconto };
+  return { aprovada: true, desconto, origemDesconto };
 }
 
 export interface EnvioAnterior {
@@ -169,6 +201,8 @@ export function removerDuplicados<T extends Pick<Offer, 'marketplace' | 'externa
 export interface OfertaAprovada {
   oferta: Offer;
   desconto: number | undefined;
+  /** 'informado_loja' = número da loja, sem preço antigo (Shopee). Fica registrado na fila. */
+  origemDesconto: OrigemDesconto | undefined;
 }
 
 /**
@@ -188,7 +222,7 @@ export function aplicarFiltros(
 
   for (const oferta of novas) {
     const r = filtrarOferta(oferta, filtros, opcoes);
-    if (r.aprovada) aprovadas.push({ oferta, desconto: r.desconto });
+    if (r.aprovada) aprovadas.push({ oferta, desconto: r.desconto, origemDesconto: r.origemDesconto });
     else descartadas.push({ oferta, motivo: r.motivo, detalhe: r.detalhe });
   }
 

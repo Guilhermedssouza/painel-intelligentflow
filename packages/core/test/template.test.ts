@@ -193,6 +193,7 @@ describe('templates prontos', () => {
         '✅ Fone Bluetooth TWS com Cancelamento de Ruído',
         '',
         '🔥 <b>DE R$ 279,90 | POR R$ 149,90</b>',
+        '🧾 + impostos de importação no checkout',
         '',
         '🎟️ Cupom: <code>ABC123</code>',
         '🪙 Use suas moedas no checkout para baixar mais o preço',
@@ -202,6 +203,41 @@ describe('templates prontos', () => {
         '📢 Anúncio',
       ].join('\n'),
     );
+  });
+
+  describe('{imposto_line} (AliExpress: a API devolve o preço sem o imposto de importação)', () => {
+    const AVISO = '🧾 + impostos de importação no checkout';
+
+    it('AliExpress: o aviso vem logo abaixo da linha de preço em TODOS os 7 templates prontos, nos dois canais', () => {
+      for (const t of TEMPLATES_PRONTOS) {
+        expect(t.template, t.id).toContain('{imposto_line}');
+        for (const canal of ['whatsapp', 'telegram'] as const) {
+          for (const s of renderizarTodas({ template: t.template, oferta: oferta({ marketplace: 'aliexpress' }), canal })) {
+            const linhas = s.texto.split('\n');
+            const i = linhas.findIndex((l) => l.includes(AVISO));
+            expect(i, `${t.id}/${canal}`).toBeGreaterThan(0);
+            // a linha de cima é a do preço (tem "R$")
+            expect(linhas[i - 1], `${t.id}/${canal}`).toContain('R$');
+          }
+        }
+      }
+    });
+
+    it('outras lojas: variável vazia, a linha some e não sobra linha em branco dupla', () => {
+      for (const marketplace of ['shopee', 'amazon', 'mercadolivre'] as const) {
+        for (const t of TEMPLATES_PRONTOS) {
+          for (const s of renderizarTodas({ template: t.template, oferta: oferta({ marketplace }), canal: 'telegram' })) {
+            expect(s.texto, `${t.id}/${marketplace}`).not.toContain('impostos');
+            expect(s.texto).not.toMatch(/\n[ \t]*\n[ \t]*\n/);
+          }
+        }
+      }
+    });
+
+    it('não estima valor de imposto', () => {
+      const { texto } = renderizar({ template: '{preco}{imposto_line}', oferta: oferta({ price: 531 }), canal: 'whatsapp', semente: 'x' });
+      expect(texto).toBe('R$ 5,31\n' + AVISO);
+    });
   });
 
   it('Padrão IntelligentFlow sem preço antigo (grupo aceita): "POR R$ X", sem DE e sem %', () => {
