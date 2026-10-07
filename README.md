@@ -10,7 +10,7 @@ Painel + worker para buscar ofertas de afiliado (Amazon, Mercado Livre, Shopee, 
 - `supabase/migrations/0001_schema.sql` — banco completo (testado: cria conta no cadastro, isola contas por RLS, bloqueia leitura de segredo pelo navegador)
 - `referencia/` — código do fluxo n8n antigo, para portar (não executar)
 
-Status: Fases 0 e 1 concluídas; Fase 2 parte A (Telegram + worker em produção) com código pronto em 06/10/2026 — ver `docs/03-FASES.md`.
+Status: Fases 0 e 1 concluídas; Fase 2 parte A (Telegram + worker) validada em produção em 07/10/2026; parte B (WhatsApp via Evolution API 2.3.7) com código pronto em 07/10/2026, aguardando o número de teste — ver `docs/03-FASES.md`.
 
 ## Rodar local
 
@@ -26,7 +26,7 @@ pnpm typecheck && pnpm build
 ```
 
 - `apps/web` — painel (React + Vite + Tailwind + shadcn/ui), deploy pelo `netlify.toml`
-- `apps/worker` — worker Node (Hono): `/health`, rotas do painel com JWT, Telegram
+- `apps/worker` — worker Node (Hono): `/health`, rotas do painel com JWT, Telegram, WhatsApp (Evolution API)
 - `packages/core` — tipos, filtros e motor de template (com testes)
 - `deploy/vps` — `docker-compose.yml` do worker atrás do Nginx Proxy Manager (passo a passo em `docs/DEPLOY-VPS.md`)
 - `supabase/tests` — testes SQL de RLS (como rodar em `supabase/tests/README.md`)

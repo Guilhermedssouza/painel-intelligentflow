@@ -74,14 +74,17 @@ Aceite:
 - [x] Migration `0004_security_advisor.sql` + teste SQL `supabase/tests/02_testes_rls.sql`. (06/10/2026) — **falta aplicar no Supabase** (Guilherme).
 - [x] `deploy/vps/docker-compose.yml` para o Nginx Proxy Manager (`if-worker`, rede `npm_default`, sem portas, 512 MB, healthcheck) e `docs/DEPLOY-VPS.md`. (06/10/2026) — no ar na VPS (informado pelo Guilherme em 07/10/2026).
 
-### Parte B — WhatsApp (próxima sessão)
-- WhatsApp: Evolution API no Docker da VPS; telas QR Code e Código por número; Atualizar grupos; adicionar por link de convite; Recriar instância; webhook de conexão.
-- Dashboard: card de status da instância.
+### Parte B — WhatsApp (código pronto em 07/10/2026; falta o número de teste)
+- [x] Evolution API **v2.3.7** fixada (tag + digest) no `deploy/vps/docker-compose.yml` com Postgres e Redis próprios, só na rede `if_internal`, sem porta, sem domínio, Manager desligado; `if-worker` nas redes `npm_default` e `if_internal`; limites 768m/384m/128m, healthchecks, volumes nomeados; gravação de mensagens/contatos/chats desligada; webhook global, filas, websocket, S3 e bots desligados. (07/10/2026)
+- [x] Migration `0005_whatsapp.sql` (foto, data da conexão, segredo do webhook cifrado, navegador sem acesso ao segredo, linha de `channel_whatsapp` para as contas existentes) + `02_testes_rls.sql` atualizado. (07/10/2026) — **falta aplicar no Supabase** (Guilherme).
+- [x] Worker: instância criada sob demanda no primeiro Conectar ("já existe" = sucesso), webhook `/wa/webhook/{conta}` só com `CONNECTION_UPDATE`/`QRCODE_UPDATED` autenticado por header com segredo por conta cifrado, status/número/nome/foto em `channel_whatsapp`, QR Code, código por número (DDI 55), Desconectar, Recriar, Atualizar grupos (sem participantes; sumiu → inativo), convite (consultar → confirmar → entrar, 1 a cada 60 s), mensagem de teste (10 s compartilhado com o Telegram). (07/10/2026)
+- [x] Tela Canais > WhatsApp (aviso de chip dedicado, abas QR Code e Código por número, renovação automática do QR que para ao conectar ou sair da tela, Recriar com confirmação, Desconectar, grupos, convite com aviso de ban, teste) e card do Dashboard com CONECTADO/DESCONECTADO + número. (07/10/2026)
+- [ ] Subir a Evolution na VPS — **pendente** (Guilherme; passo a passo em `docs/DEPLOY-VPS.md`, seção 10).
 
 Aceite:
-- [ ] Conectou o número de disparo pelo QR e os grupos aparecem. — parte B.
+- [ ] Conectou o número de disparo pelo QR e os grupos aparecem. — **pendente**: depende do número de teste (chega em alguns dias). Código e testes simulados prontos em 07/10/2026; nada disso foi feito com WhatsApp real.
 - [x] Bot conectado e o grupo "Ofertas e Promoções BR" aparece sozinho. — validado em produção pelo Guilherme em 07/10/2026: bot conectado e o grupo apareceu sozinho pelo `my_chat_member`.
-- [ ] Mensagem de teste enviada para 1 grupo WA e 1 grupo TG pela tela. — **TG validado em produção** pelo Guilherme em 07/10/2026 (mensagem de teste enviada pela tela). WA **pendente** (parte B; depende do número de teste).
+- [ ] Mensagem de teste enviada para 1 grupo WA e 1 grupo TG pela tela. — **TG validado em produção** pelo Guilherme em 07/10/2026 (mensagem de teste enviada pela tela). WA **pendente** (depende do número de teste; rota e tela prontas em 07/10/2026).
 - [x] Worker responde `GET /health` via HTTPS na VPS (pendência da Fase 0). — validado em produção pelo Guilherme em 07/10/2026.
 
 Validado em produção em 07/10/2026 (informado pelo Guilherme): `/health` respondendo pelo HTTPS; bot conectado; grupo "Ofertas e Promoções BR" apareceu sozinho pelo `my_chat_member`; mensagem de teste TG enviada pela tela. Chave do navegador: a `VITE_SUPABASE_ANON_KEY` do Netlify agora guarda a chave publishable (`sb_publishable_...`); o painel aceita `VITE_SUPABASE_PUBLISHABLE_KEY` com fallback para o nome antigo (nada a trocar no Netlify).
@@ -91,6 +94,12 @@ O que foi verificado de verdade em 06/10/2026 (sem Telegram nem Supabase reais):
 - Migrations 0001–0004 aplicadas num Postgres 16 local que imita o Supabase (`supabase/tests/01_simula_supabase_local.sql`) e `02_testes_rls.sql` passando. O teste falha sem a 0004 e falha se `marketplace_status` perder o filtro. O gatilho de cadastro continua disparando depois do revoke. A 0004 roda sem erro com e sem `rls_auto_enable()` e pode rodar duas vezes.
 - Imagem Docker construída e contêiner `if-worker` `healthy` na rede `npm_default`, sem porta no host, limite de 512 MB.
 - Tela Canais em Chromium (Playwright, 1366 px e 390 px, Supabase e worker simulados): conectar, lista de destinos, teste ok, teste bloqueado pelo limite, erro ao adicionar, desconectar; Dashboard mostra `CONECTADO @bot`; tela de login deslogado abre; o painel nunca manda `account_id`.
+
+O que foi verificado de verdade em 07/10/2026 na parte B (sem número de WhatsApp):
+- 157 testes Vitest no worker (70 novos): parser do webhook (QRCODE_UPDATED com e sem código, limite de QR, CONNECTION_UPDATE open/connecting/close/refused, evento de instância de outra conta recusado, imagem que não é PNG recusada), segredo errado / sem header / de outra conta / copiado da linha de outra conta → 401, instância de outra conta → 403, mapeamento de status, isolamento A × B em **todas** as rotas `/wa` (inclusive com `instanceName`/`account_id` injetados no corpo), limite de convite (60 s) e de teste (10 s, compartilhado com o Telegram), "já existe" como sucesso, corrida "em uso" depois do delete, Evolution não configurada (503, Telegram segue). A Evolution dos testes é falsa, no nível HTTP, imitando os códigos e corpos do código-fonte da 2.3.7. Conferido por mutação: aceitar qualquer segredo, não conferir a instância, tirar o limite de convite, separar o limite de teste, buscar com participantes, não inativar grupo sumido, tirar o filtro de conta e pôr `MESSAGES_UPSERT` derrubam pelo menos um teste cada.
+- **Contra a imagem real `evoapicloud/evolution-api:v2.3.7`** (Docker local, com o compose de produção): Evolution, Postgres e Redis `healthy`, porta só exposta na rede interna; o cliente do worker criou, recriou ("já existe"), consultou estado, configurou webhook, fez logout (400 "not connected"), apagou e recebeu 404 "does not exist" exatamente como o código espera; o webhook chegou em `http://if-worker:3000/wa/webhook/<conta>` com o header `x-if-webhook-secret`, `event: "connection.update"`, `instance` certo e `apikey: null`. O worker rodou nas duas redes e alcançou `http://evolution:8080`. Isso achou dois problemas que os testes simulados não pegavam (CORS e loop de `connecting`), já corrigidos. **Não foi possível gerar QR**: os contêineres deste ambiente não têm saída para a internet (web.whatsapp.com inalcançável).
+- Migrations 0001–0005 num Postgres 16 local + `02_testes_rls.sql` passando; o teste falha sem a 0005 (navegador lendo o segredo); a 0005 roda duas vezes.
+- Tela Canais > WhatsApp no Chromium (1366 px e 390 px, Supabase e worker simulados, build só com `VITE_SUPABASE_ANON_KEY` = `sb_publishable_...`): QR → conectado → atualizar grupos → teste → convite (consulta, confirmação, limite) → Dashboard com número; sem erro de JS, sem rolagem horizontal; o painel nunca manda `account_id` nem instância.
 
 ### Registro da Fase 2 (decisões)
 - **Framework do worker: Hono** (`hono` + `@hono/node-server`). Leve, testável com `app.request()` sem abrir porta. O tsup empacota tudo num arquivo; a imagem não tem `node_modules`.
@@ -105,6 +114,19 @@ O que foi verificado de verdade em 06/10/2026 (sem Telegram nem Supabase reais):
 - **Desconectar mantém os destinos** (histórico, e para reconectar o mesmo bot sem readicionar).
 - **Conta do usuário**: com mais de uma conta (ainda não existe), vale a de menor `account_id`, no worker e no painel.
 - **Migration 0004**: `security_barrier` na view `marketplace_status` (além do comentário pedido), para um filtro do usuário não rodar antes do `is_member`.
+- **Chave do navegador (07/10/2026)**: o painel lê `VITE_SUPABASE_PUBLISHABLE_KEY` e, se vazia, `VITE_SUPABASE_ANON_KEY` (onde a publishable está hoje no Netlify). Nada a trocar no Netlify.
+- **Evolution v2.3.7 fixa** (tag + digest), escolhida em 07/10/2026 como última estável; detalhes, rotas com links e divergências doc × código em `02-ARQUITETURA.md` (seção WhatsApp).
+- **`channel_whatsapp` não era criada no cadastro** (o gatilho grava o nome só em `accounts.whatsapp_instance`): a 0005 cria para as contas existentes e o worker cria sob demanda. O gatilho não foi alterado (menos risco no cadastro em produção).
+- **Segredo do webhook WA cifrado, não hash** (diferente do Telegram): o worker precisa reenviar o mesmo segredo à Evolution quando a instância já existe.
+- **Webhook WA por header** (`x-if-webhook-secret`): a 2.3.7 manda `webhook.headers` em todo evento (confirmado com a imagem real), então o segredo não vai no path.
+- **`CORS_ORIGIN=*` na Evolution** (obrigatório: com lista, ela recusa chamadas sem `Origin`). A proteção é a rede interna + a chave.
+- **`groupsIgnore: false`** na instância, para não ignorar os pedidos de reenvio vindos dos grupos.
+- **Rede `if_internal` é bridge comum** (criada pela stack, não `external`), não `internal: true`: com `internal: true` a Evolution ficaria sem saída para o WhatsApp. Ninguém entra de fora porque nada publica porta.
+- **Sessão do WhatsApp no Postgres da Evolution, Redis só cache** (no Redis a sessão teria TTL).
+- **QR em memória do worker por 60 s** e painel consultando a cada 3 s (o worker é um só). Reiniciar o worker no meio da conexão: o `/wa/estado` busca o QR atual na Evolution.
+- **Limite do convite (60 s) e do teste (10 s) em memória**, como na parte A. O do teste é um só para Telegram e WhatsApp.
+- **Código por número com a instância já gerando QR**: apaga e recria com `number` (a Evolution só pede o código ao iniciar a sessão).
+- **Sem `EVOLUTION_API_KEY` o worker sobe igual** (só sem WhatsApp), para o deploy do WhatsApp não derrubar o Telegram.
 
 ## Fase 3 — Primeira loja ponta a ponta: AliExpress + Shopee (APIs oficiais)
 - Tela Marketplaces completa (todos os cards e modais, "Testar e Salvar", criptografia AES-256-GCM no worker — rota autenticada pelo JWT, sem Edge Function).
