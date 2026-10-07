@@ -13,7 +13,7 @@ A ordem foi pensada para ter algo **postando de verdade** o quanto antes (fase 3
 - [x] Todas as telas existem como página com título, subtítulo e estado vazio (19 do menu + Extensão + Planos + 404). (06/10/2026)
 - [x] Conta do Guilherme com `plan_id = 'owner'` — aplicado no banco pelo Guilherme (informado em 06/10/2026).
 - [x] Deploy do painel no Netlify — no ar (informado pelo Guilherme em 06/10/2026).
-- [ ] Worker "hello" no Docker da VPS com HTTPS — **adiado para a Fase 2** (`deploy/vps/` pronto: worker + Caddy com Let's Encrypt).
+- [ ] Worker "hello" no Docker da VPS com HTTPS — **adiado para a Fase 2** (06/10/2026: `deploy/vps/` agora usa o Nginx Proxy Manager da VPS, não o Caddy; passo a passo em `docs/DEPLOY-VPS.md`).
 
 Aceite:
 - [x] Cadastro cria conta + instância `if-xxxxxxxx` (trigger). — confirmado pelo Guilherme no Supabase real em 06/10/2026.
@@ -27,8 +27,8 @@ Status informado pelo Guilherme em 06/10/2026: Fase 0 mergeada na `main` e paine
 - **Versões**: React 19, Vite 8, Tailwind 4 (tokens em CSS variables em `apps/web/src/index.css`), React Router 7, supabase-js 2, TypeScript 5.9, pnpm 10, Node 22 (mínimo 20).
 - **shadcn/ui**: componentes copiados no padrão shadcn (`apps/web/src/components/ui`, `components.json` pronto para `pnpm dlx shadcn add …`).
 - **Fontes** Inter e JetBrains Mono empacotadas via `@fontsource-variable` (sem Google Fonts, sem depender de CDN).
-- **Worker**: `node:http` puro na Fase 0 (só `/health`). A escolha de framework HTTP fica para a Fase 2, quando entram os webhooks. Build com `tsup`, que já empacota `packages/core` junto.
-- **HTTPS na VPS**: Caddy no mesmo `docker-compose` (`deploy/vps/`). Se a VPS já tiver algo nas portas 80/443 (ex.: Traefik do n8n), não subir o Caddy e plugar o worker no proxy existente.
+- **Worker**: `node:http` puro na Fase 0 (só `/health`). A escolha de framework HTTP fica para a Fase 2, quando entram os webhooks. Build com `tsup`, que já empacota `packages/core` junto. (Fase 2: Hono.)
+- **HTTPS na VPS**: Caddy no mesmo `docker-compose` (`deploy/vps/`). Se a VPS já tiver algo nas portas 80/443 (ex.: Traefik do n8n), não subir o Caddy e plugar o worker no proxy existente. **Substituído na Fase 2**: a VPS usa Nginx Proxy Manager; o Caddy saiu.
 - **Tela de telas sem função ainda**: cada uma mostra uma faixa "Esta tela ganha função na Fase N". Botões de ação ficam desabilitados até a fase deles.
 - **Textos que a especificação não dava** (escritos por nós, revisar se quiser): subtítulos de Dashboard, Canais, Produtos, Configurações, Extensão e Planos; estados vazios de Produção, Disparar, Transmissão, Visão Business, Links, Páginas Ponte, Meta Ads, Campanhas, Monitoramento e Avisos.
 - **Achado de segurança no schema — corrigido em 06/10/2026 pela migration `0002_fecha_escrita_navegador.sql`** (aplicada no banco pelo Guilherme; o arquivo no repo é cópia fiel). Antes, a policy `dono_update_accounts` deixava qualquer membro alterar qualquer coluna de `accounts` (inclusive `plan_id` e `trial_ends_at`, ou seja, se promover a `owner`), e as policies genéricas `for all` deixavam o navegador escrever em `ai_usage`, `alerts`, `dispatches`, `channel_whatsapp`, `group_member_events` e `meta_ad_spend`. Agora:
@@ -64,17 +64,48 @@ Aceite:
 - **Semente do sorteio**: FNV-1a + mulberry32 sobre uma string (o id do item da fila). Preview e envio usam o mesmo id.
 
 ## Fase 2 — Canais
+
+### Parte A — Telegram + worker em produção (código pronto em 06/10/2026)
+- [x] Worker com Hono: `GET /health` público; rotas do painel autenticadas pelo JWT do Supabase com middleware único de conta (`apps/worker/src/conta.ts`). (06/10/2026)
+- [x] Decisão "painel chama o worker direto" registrada em `02-ARQUITETURA.md` (substitui Painel → Edge Function → worker). CORS só para o Netlify e o localhost:5173; CSP do Netlify libera o worker. (06/10/2026)
+- [x] Criptografia AES-256-GCM com `CREDENTIALS_KEY` (`apps/worker/src/cripto.ts`). (06/10/2026)
+- [x] Telegram: conectar token (getMe → setWebhook com `secret_token` por conta e `allowed_updates: ["my_chat_member"]` → token cifrado), webhook `/tg/{account_id}` validando o header do segredo, descoberta por `my_chat_member`, adicionar por @canal/chat_id (getChat + getChatMember), envio com `migrate_to_chat_id` e 403, mensagem de teste (Padrão, 1 a cada 10 s por conta), desconectar. (06/10/2026)
+- [x] Tela Canais > Telegram e card do Dashboard com status e @ do bot. (06/10/2026)
+- [x] Migration `0004_security_advisor.sql` + teste SQL `supabase/tests/02_testes_rls.sql`. (06/10/2026) — **falta aplicar no Supabase** (Guilherme).
+- [x] `deploy/vps/docker-compose.yml` para o Nginx Proxy Manager (`if-worker`, rede `npm_default`, sem portas, 512 MB, healthcheck) e `docs/DEPLOY-VPS.md`. (06/10/2026) — **falta subir na VPS** (Guilherme).
+
+### Parte B — WhatsApp (próxima sessão)
 - WhatsApp: Evolution API no Docker da VPS; telas QR Code e Código por número; Atualizar grupos; adicionar por link de convite; Recriar instância; webhook de conexão.
-- Telegram: conectar token (getMe), webhook, descoberta de grupos/canais por `my_chat_member`, adicionar por @canal/chat_id.
 - Dashboard: card de status da instância.
 
 Aceite:
-- [ ] Conectou o número de disparo pelo QR e os grupos aparecem.
-- [ ] Bot conectado e o grupo "Ofertas e Promoções BR" aparece sozinho.
-- [ ] Mensagem de teste enviada para 1 grupo WA e 1 grupo TG pela tela.
+- [ ] Conectou o número de disparo pelo QR e os grupos aparecem. — parte B.
+- [ ] Bot conectado e o grupo "Ofertas e Promoções BR" aparece sozinho. — **ainda não testado** (depende do deploy). Atenção: se o @OfertasPromocoesBR_bot já é admin desse grupo, ele **não** aparece sozinho (limitação do Telegram); para o aceite, remova o bot do grupo e adicione de novo como admin, ou use "Adicionar por @".
+- [ ] Mensagem de teste enviada para 1 grupo WA e 1 grupo TG pela tela. — TG **ainda não testado** (depende do deploy); WA na parte B.
+- [ ] Worker responde `GET /health` via HTTPS na VPS (pendência da Fase 0). — **ainda não testado**.
+
+O que foi verificado de verdade em 06/10/2026 (sem Telegram nem Supabase reais):
+- 87 testes Vitest no worker: middleware de conta (sem token, token inválido, usuário sem conta), isolamento A × B em todas as rotas e em cada função de `src/db.ts` com um banco em memória **sem RLS** (como a service_role), criptografia (ida e volta, chave errada, outra conta, byte alterado), parser do `my_chat_member` (adicionado, promovido, removido, rebaixado, canal sem permissão), segredo do webhook (sem header, errado, de outra conta), `migrate_to_chat_id`, 403, limite do teste, CORS. Conferido por mutação: tirar o filtro de `account_id` de qualquer função de `db.ts`, aceitar qualquer segredo, desligar a migração ou o limite derruba pelo menos um teste.
+- Migrations 0001–0004 aplicadas num Postgres 16 local que imita o Supabase (`supabase/tests/01_simula_supabase_local.sql`) e `02_testes_rls.sql` passando. O teste falha sem a 0004 e falha se `marketplace_status` perder o filtro. O gatilho de cadastro continua disparando depois do revoke. A 0004 roda sem erro com e sem `rls_auto_enable()` e pode rodar duas vezes.
+- Imagem Docker construída e contêiner `if-worker` `healthy` na rede `npm_default`, sem porta no host, limite de 512 MB.
+- Tela Canais em Chromium (Playwright, 1366 px e 390 px, Supabase e worker simulados): conectar, lista de destinos, teste ok, teste bloqueado pelo limite, erro ao adicionar, desconectar; Dashboard mostra `CONECTADO @bot`; tela de login deslogado abre; o painel nunca manda `account_id`.
+
+### Registro da Fase 2 (decisões)
+- **Framework do worker: Hono** (`hono` + `@hono/node-server`). Leve, testável com `app.request()` sem abrir porta. O tsup empacota tudo num arquivo; a imagem não tem `node_modules`.
+- **Painel → worker direto** com o JWT do Supabase (ver `02-ARQUITETURA.md`). `WORKER_TOKEN` e as Edge Functions planejadas (`save-credential`, `whatsapp-*`) saem do plano.
+- **HTTPS pelo Nginx Proxy Manager** já existente na VPS; o Caddy saiu do repositório.
+- **Segredo do webhook guardado só como SHA-256** em `channel_telegram.webhook_secret` (quem lê o banco não consegue forjar updates). Comparação em tempo constante.
+- **Contexto da conta como AAD na cifragem**: token copiado para a linha de outra conta não decifra.
+- **Mesmo bot em duas contas é recusado** (409): o `setWebhook` de uma roubaria as atualizações da outra.
+- **Bot adicionado como membro comum não vira destino sozinho** (a regra pedida é "virou admin"). Pelo "Adicionar por @" ele entra se o grupo deixa membros enviarem (fica marcado "Membro").
+- **Mensagem de teste é só texto** (sem foto), para não depender de imagem de terceiros; o envio com foto e legenda está pronto e testado para a Fase 3.
+- **Limite do teste em memória do worker** (1 a cada 10 s por conta). Reiniciar o worker zera o limite; aceitável com um worker só.
+- **Desconectar mantém os destinos** (histórico, e para reconectar o mesmo bot sem readicionar).
+- **Conta do usuário**: com mais de uma conta (ainda não existe), vale a de menor `account_id`, no worker e no painel.
+- **Migration 0004**: `security_barrier` na view `marketplace_status` (além do comentário pedido), para um filtro do usuário não rodar antes do `is_member`.
 
 ## Fase 3 — Primeira loja ponta a ponta: AliExpress + Shopee (APIs oficiais)
-- Tela Marketplaces completa (todos os cards e modais, "Testar e Salvar", criptografia AES-256-GCM via Edge Function `save-credential`).
+- Tela Marketplaces completa (todos os cards e modais, "Testar e Salvar", criptografia AES-256-GCM no worker — rota autenticada pelo JWT, sem Edge Function).
 - Adaptador AliExpress (portar do n8n) e Shopee.
 - Tela Grupos completa (painel lateral inteiro, Guia de Regras, preview WA/TG).
 - Tela Produtos (busca manual + fila) e Histórico.

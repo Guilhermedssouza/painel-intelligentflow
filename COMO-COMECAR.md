@@ -36,8 +36,8 @@ No final, atualize docs/03-FASES.md marcando o que foi feito e me diga exatament
 Uma fase por sessão. Quando terminar uma, abra outra sessão com: "Leia CLAUDE.md e docs/03-FASES.md e execute a próxima fase pendente."
 
 ## 5. O que só você pode fazer (o Claude Code não tem acesso)
-- Conectar o Netlify ao repo e colocar as variáveis `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY`.
-- Na VPS: instalar Docker, subir o worker e a Evolution API, apontar `go.intelligentflow.app.br` (ou outro subdomínio) para a VPS.
+- Conectar o Netlify ao repo e colocar as variáveis `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` e `VITE_WORKER_URL`.
+- Na VPS: subir o worker (`docs/DEPLOY-VPS.md`) e, na Fase 2 parte B, a Evolution API; apontar `api.intelligentflow.app.br` para a VPS.
 - Escanear o QR do número de disparo.
 - Gerar as credenciais nas lojas (Shopee, AliExpress, Awin…).
 - Descoberta do Mercado Livre e da Amazon (Fase 7) com a sua conta logada.

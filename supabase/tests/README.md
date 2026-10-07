@@ -1,0 +1,13 @@
+# Testes SQL
+
+- `01_simula_supabase_local.sql` — **só para Postgres local**. Cria o mínimo que o Supabase já tem (papéis `anon`/`authenticated`/`service_role`, `auth.users`, `auth.uid()`). Nunca rodar no Supabase.
+- `02_testes_rls.sql` — isolamento entre contas (conta B não vê nem altera nada da conta A, inclusive em `marketplace_status`) e privilégios da migration 0004. Roda numa transação e desfaz tudo no fim. Pode ser colado no SQL Editor do Supabase depois da 0004: termina com o aviso `RLS OK`, ou para com `FALHOU: ...`.
+
+Rodar local (Postgres 16 instalado):
+
+```bash
+createdb -h /tmp -p 54329 -U postgres rls_teste
+psql -h /tmp -p 54329 -U postgres -d rls_teste -v ON_ERROR_STOP=1 -f supabase/tests/01_simula_supabase_local.sql
+for f in supabase/migrations/*.sql; do psql -h /tmp -p 54329 -U postgres -d rls_teste -v ON_ERROR_STOP=1 -f "$f"; done
+psql -h /tmp -p 54329 -U postgres -d rls_teste -v ON_ERROR_STOP=1 -f supabase/tests/02_testes_rls.sql
+```

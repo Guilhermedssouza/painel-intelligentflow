@@ -10,7 +10,7 @@ Painel + worker para buscar ofertas de afiliado (Amazon, Mercado Livre, Shopee, 
 - `supabase/migrations/0001_schema.sql` — banco completo (testado: cria conta no cadastro, isola contas por RLS, bloqueia leitura de segredo pelo navegador)
 - `referencia/` — código do fluxo n8n antigo, para portar (não executar)
 
-Status: Fase 0 (fundação) com código pronto em 06/10/2026; faltam o deploy no Netlify e na VPS (ver `docs/03-FASES.md`).
+Status: Fases 0 e 1 concluídas; Fase 2 parte A (Telegram + worker em produção) com código pronto em 06/10/2026 — ver `docs/03-FASES.md`.
 
 ## Rodar local
 
@@ -19,12 +19,14 @@ corepack enable            # usa o pnpm da versão fixada no package.json
 pnpm install
 cp apps/web/.env.example apps/web/.env.local   # preencher URL e anon key do Supabase
 pnpm dev                   # painel em http://localhost:5173
+cp apps/worker/.env.example apps/worker/.env       # preencher (ver o arquivo)
 pnpm dev:worker            # worker em http://localhost:3000/health
 pnpm test                  # Vitest (core e worker)
 pnpm typecheck && pnpm build
 ```
 
 - `apps/web` — painel (React + Vite + Tailwind + shadcn/ui), deploy pelo `netlify.toml`
-- `apps/worker` — worker Node (Fase 0: só `GET /health`)
-- `packages/core` — tipos e catálogo compartilhados (motor de template e filtros na Fase 1)
-- `deploy/vps` — `docker-compose.yml` + `Caddyfile` (HTTPS) para a VPS
+- `apps/worker` — worker Node (Hono): `/health`, rotas do painel com JWT, Telegram
+- `packages/core` — tipos, filtros e motor de template (com testes)
+- `deploy/vps` — `docker-compose.yml` do worker atrás do Nginx Proxy Manager (passo a passo em `docs/DEPLOY-VPS.md`)
+- `supabase/tests` — testes SQL de RLS (como rodar em `supabase/tests/README.md`)
