@@ -40,7 +40,18 @@ export interface MarketplaceAdapter<C = Campos> {
   /** Confere formato dos campos (sem rede). Devolve a credencial tipada ou a mensagem do erro. */
   validar(campos: Campos): { ok: true; credencial: C } | { ok: false; erro: string };
   testCredentials(c: C): Promise<ResultadoTeste>;
-  /** Ofertas normalizadas, já com affiliateUrl. Oferta sem link de afiliado, sem imagem ou sem preço em BRL é descartada. */
+  /**
+   * Ofertas normalizadas da busca. `affiliateUrl` é o que a busca devolveu (na AliExpress pode ser o link LONGO,
+   * ~750 caracteres). Oferta sem imagem ou sem link vem assim mesmo (imageUrl vazio / sem affiliateUrl): quem
+   * decide e conta o descarte é o pipeline de busca. Só é descartada aqui a que não dá nem para mostrar
+   * (sem id, sem título ou sem preço em BRL).
+   */
   search(c: C, busca: Busca): Promise<Offer[]>;
+  /**
+   * Link de afiliado FINAL (curto), em lote, só para as ofertas que vão entrar na fila (ou aparecer no "Testar busca").
+   * Chave do mapa = externalId. Quem não aparece no mapa não ganhou link curto. `erro` = a loja recusou algum lote.
+   * Lojas cujo link da busca já é curto não implementam.
+   */
+  linksCurtos?(c: C, ofertas: readonly Offer[]): Promise<{ links: Map<string, string>; erro?: string }>;
   affiliateLink(c: C, offer: Offer): Promise<string>;
 }

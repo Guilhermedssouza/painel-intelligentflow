@@ -302,6 +302,9 @@ describe('POST /marketplaces/:marketplace/preview', () => {
       sales: 5321,
       coupon: 'BRAE10',
       affiliateUrl: 'https://s.click.aliexpress.com/e/_oFicticio1',
+      linkTamanho: 44,
+      linkCurto: true,
+      limiteLink: 100,
     });
     expect(JSON.stringify(banco.tabelas)).toBe(antes);
   });

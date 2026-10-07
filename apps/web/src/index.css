@@ -42,6 +42,17 @@
   --sidebar-foreground: #334155;
   --sidebar-active: #e6efff;
   --sidebar-active-foreground: #1d4ed8;
+
+  /* cores das lojas nos chips (só identificação; texto sempre claro sobre elas) */
+  --loja-amazon: #b45309;
+  --loja-mercadolivre: #a16207;
+  --loja-shopee: #dc4a2b;
+  --loja-aliexpress: #c2260c;
+  --loja-kabum: #c2410c;
+  --loja-nike: #334155;
+  --loja-adidas: #1e293b;
+  --loja-temu: #ea580c;
+  --loja-shein: #475569;
 }
 
 .dark {
@@ -70,6 +81,16 @@
   --sidebar-foreground: #a9b7cf;
   --sidebar-active: #13254a;
   --sidebar-active-foreground: #7dd3fc;
+
+  --loja-amazon: #c2650a;
+  --loja-mercadolivre: #a8760a;
+  --loja-shopee: #e0553a;
+  --loja-aliexpress: #cf3a1e;
+  --loja-kabum: #cc4a12;
+  --loja-nike: #475569;
+  --loja-adidas: #3b4a63;
+  --loja-temu: #ee6a1c;
+  --loja-shein: #5a6a82;
 }
 
 @theme inline {
@@ -99,6 +120,15 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-loja-amazon: var(--loja-amazon);
+  --color-loja-mercadolivre: var(--loja-mercadolivre);
+  --color-loja-shopee: var(--loja-shopee);
+  --color-loja-aliexpress: var(--loja-aliexpress);
+  --color-loja-kabum: var(--loja-kabum);
+  --color-loja-nike: var(--loja-nike);
+  --color-loja-adidas: var(--loja-adidas);
+  --color-loja-temu: var(--loja-temu);
+  --color-loja-shein: var(--loja-shein);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-active: var(--sidebar-active);

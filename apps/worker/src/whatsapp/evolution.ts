@@ -67,6 +67,8 @@ export interface ApiEvolution {
   aceitarConvite(nome: string, codigo: string): Promise<{ groupJid: string | null }>;
   /** POST /message/sendText/{instance} */
   enviarTexto(nome: string, numero: string, texto: string): Promise<void>;
+  /** POST /message/sendMedia/{instance}: imagem pela URL, com legenda (opcional). */
+  enviarImagem(nome: string, numero: string, imagem: { url: string; legenda?: string }): Promise<{ id: string | null }>;
 }
 
 type Metodo = 'GET' | 'POST' | 'DELETE';
@@ -220,6 +222,25 @@ export function criarApiEvolution(opcoes: { url: string; apiKey: string; fetchFn
 
     async enviarTexto(nome, numero, texto) {
       await chamar('POST', `/message/sendText/${inst(nome)}`, { number: numero, text: texto, linkPreview: false }, 60_000);
+    },
+
+    async enviarImagem(nome, numero, imagem) {
+      const ext = /\.(png|webp|gif)(?:[?#]|$)/i.exec(imagem.url)?.[1]?.toLowerCase() ?? 'jpg';
+      const mimetype = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
+      const r = await chamar<{ key?: { id?: unknown } }>(
+        'POST',
+        `/message/sendMedia/${inst(nome)}`,
+        {
+          number: numero,
+          mediatype: 'image',
+          mimetype,
+          media: imagem.url,
+          fileName: `oferta.${ext}`,
+          ...(imagem.legenda ? { caption: imagem.legenda } : {}),
+        },
+        90_000,
+      );
+      return { id: typeof r?.key?.id === 'string' ? r.key.id : null };
     },
   };
 }

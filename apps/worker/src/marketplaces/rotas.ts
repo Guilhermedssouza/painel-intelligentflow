@@ -7,7 +7,7 @@
 //
 // O segredo nunca volta na resposta nem vai para o log. O painel lê só a view marketplace_status.
 
-import { marketplaceInfo, type Marketplace, type Offer } from '@intelligentflow/core';
+import { linkCurtoOk, marketplaceInfo, MAX_CHARS_LINK, type Marketplace, type Offer } from '@intelligentflow/core';
 import { Hono, type Context } from 'hono';
 import { contaDaRequisicao, type ComConta } from '../conta';
 import { cifrar, decifrar } from '../cripto';
@@ -58,7 +58,22 @@ export function ofertaParaPainel(o: Offer) {
     sales: o.sales ?? null,
     coupon: o.coupon ?? null,
     affiliateUrl: o.affiliateUrl ?? null,
+    // Conferir depois do deploy: o link que vai para o post tem que ser curto (≤ MAX_CHARS_LINK).
+    linkTamanho: o.affiliateUrl?.length ?? 0,
+    linkCurto: linkCurtoOk(o.affiliateUrl),
+    limiteLink: MAX_CHARS_LINK,
   };
+}
+
+/** Campos secretos decifrados (JSON) da credencial salva, ou null se não há segredo / não decifra (CREDENTIALS_KEY trocada). */
+export function abrirCredencial(chave: Buffer, contaId: string, m: Marketplace, salva: CredencialSalva | null): Campos | null {
+  if (!salva?.segredo) return null;
+  try {
+    const obj = JSON.parse(decifrar(salva.segredo, chave, contextoCredencial(contaId, m))) as unknown;
+    return obj && typeof obj === 'object' ? (obj as Campos) : null;
+  } catch {
+    return null;
+  }
 }
 
 export function rotasMarketplaces(deps: DepsMarketplaces): Hono<ComConta> {
@@ -78,15 +93,7 @@ export function rotasMarketplaces(deps: DepsMarketplaces): Hono<ComConta> {
     return { m, adaptador };
   }
 
-  function abrirSegredo(contaId: string, m: Marketplace, salva: CredencialSalva | null): Campos | null {
-    if (!salva?.segredo) return null;
-    try {
-      const obj = JSON.parse(decifrar(salva.segredo, deps.chave, contextoCredencial(contaId, m))) as unknown;
-      return obj && typeof obj === 'object' ? (obj as Campos) : null;
-    } catch {
-      return null;
-    }
-  }
+  const abrirSegredo = (contaId: string, m: Marketplace, salva: CredencialSalva | null) => abrirCredencial(deps.chave, contaId, m, salva);
 
   function esperar(limite: LimiteTeste, contaId: string, m: string): number {
     return limite.tentar(`${contaId}:${m}`, deps.agora());
@@ -210,8 +217,18 @@ export function rotasMarketplaces(deps: DepsMarketplaces): Hono<ComConta> {
     if (espera > 0) return c.json({ ok: false, erro: `Aguarde ${Math.ceil(espera / 1000)} s para buscar de novo.` }, 429);
 
     try {
-      const ofertas = await adaptador.search(valido.credencial, { keyword, limite });
-      return c.json({ ok: true, ofertas: ofertas.slice(0, limite).map(ofertaParaPainel) });
+      // Sem imagem não aparece (como na 3A). O link curto sai só para as que vão aparecer (em lote).
+      const ofertas = (await adaptador.search(valido.credencial, { keyword, limite })).filter((o) => o.imageUrl).slice(0, limite);
+      let avisoLinks: string | undefined;
+      if (adaptador.linksCurtos && ofertas.length) {
+        const r = await adaptador.linksCurtos(valido.credencial, ofertas);
+        avisoLinks = r.erro;
+        for (const o of ofertas) {
+          const curto = r.links.get(o.externalId);
+          if (curto) o.affiliateUrl = curto;
+        }
+      }
+      return c.json({ ok: true, ofertas: ofertas.map(ofertaParaPainel), ...(avisoLinks ? { aviso: avisoLinks } : {}) });
     } catch (e) {
       if (e instanceof ErroMarketplace) {
         log.aviso(`[marketplaces] busca de teste falhou: loja=${m} conta=${contaId} codigo=${e.codigo ?? '-'}`);

@@ -41,8 +41,23 @@ export const CAMPOS_ALIEXPRESS = [
   'first_level_category_name',
 ].join(',');
 
-/** Valores válidos de sort (lista oficial: SALE_PRICE_ASC/DESC, LAST_VOLUME_ASC/DESC). DISCOUNT_DESC não existe. */
+/**
+ * Ordenação por volume de vendas. Valores válidos de sort (tipo AE_Sort_Filter do SDK público `ae_sdk` 0.6.0 e
+ * comentário do `aliexpress-api` 1.2.3): SALE_PRICE_ASC/DESC, LAST_VOLUME_ASC/DESC. DISCOUNT_DESC não existe.
+ * (Já era esta a ordem na Fase 3A; ver docs/03-FASES.md, 3B, correção 5.)
+ */
 export const ORDEM_ALIEXPRESS = 'LAST_VOLUME_DESC';
+
+/**
+ * promotion_link_type do link.generate. No SDK `ae_sdk` (Affiliate_Generate_Affiliate_Links_Params): "0 for normal
+ * link which has standard commission, and 2 for hot link which has hot product commission". Nenhum SDK diz qual
+ * tipo devolve o formato curto (s.click.aliexpress.com/e/_xxxx): isso NÃO foi confirmado (o proxy bloqueia a
+ * AliExpress). Usamos 0; se o "Testar busca" mostrar link longo, trocar aqui para '2' e conferir.
+ */
+export const TIPO_LINK_ALIEXPRESS = '0';
+
+/** URLs por chamada do link.generate (source_values separados por vírgula). Tamanho do lote não confirmado: 20. */
+export const LOTE_LINK_ALIEXPRESS = 20;
 
 export interface CredencialAliExpress {
   app_key: string;
@@ -153,17 +168,18 @@ function listaProdutos(result: Json): Json[] {
 }
 
 /**
- * Produto cru → Offer. Sem preço em BRL (target_*), sem imagem ou sem id → null.
- * affiliateUrl = promotion_link (só se for https); quem chama gera o que faltar ou descarta.
+ * Produto cru → Offer. Sem preço em BRL (target_*), sem título ou sem id → null.
+ * Sem imagem: vem com imageUrl vazio (o pipeline de busca descarta e conta "sem imagem").
+ * affiliateUrl = promotion_link (só se for https), geralmente o link LONGO: o curto sai de `linksCurtos`.
  */
 export function normalizarProdutoAliExpress(n: Json): Offer | null {
   const id = texto(n.product_id);
   const titulo = texto(n.product_title);
-  const imagem = urlHttps(n.product_main_image_url);
+  const imagem = urlHttps(n.product_main_image_url) ?? '';
   const moedaPor = texto(n.target_sale_price_currency);
   if (moedaPor && moedaPor !== 'BRL') return null; // nunca usar preço em outra moeda
   const preco = centavosDeDecimal(n.target_sale_price);
-  if (!id || !titulo || !imagem || preco === undefined) return null;
+  if (!id || !titulo || preco === undefined) return null;
 
   const moedaDe = texto(n.target_original_price_currency);
   const antigo = moedaDe && moedaDe !== 'BRL' ? undefined : centavosDeDecimal(n.target_original_price);
@@ -226,7 +242,7 @@ export function criarAdaptadorAliExpress(o: { fetchFn?: FetchFn; agora?: () => n
     if (!urls.length) return new Map();
     const params = {
       ...paramsComuns(c, METODO_LINK_ALIEXPRESS, agora()),
-      promotion_link_type: '0',
+      promotion_link_type: TIPO_LINK_ALIEXPRESS,
       source_values: urls.join(','),
       tracking_id: c.tracking_id,
     };
@@ -258,15 +274,29 @@ export function criarAdaptadorAliExpress(o: { fetchFn?: FetchFn; agora?: () => n
       }
     },
 
+    // A busca NÃO gera links (a busca inteira ficaria cara): o link curto sai de linksCurtos, só para quem entra na fila.
     async search(c, busca) {
-      const ofertas = separarProdutosAliExpress(await chamar(c, paramsBuscaAliExpress(c, busca, agora())));
-      const semLink = ofertas.filter((x) => !x.affiliateUrl);
-      if (semLink.length) {
-        // Sem promotion_link: tenta gerar. Se falhar, descarta (nunca postar link sem tag).
-        const links = await gerarLinks(c, semLink.map((x) => x.url)).catch(() => new Map<string, string>());
-        for (const x of semLink) x.affiliateUrl = links.get(x.url);
+      return separarProdutosAliExpress(await chamar(c, paramsBuscaAliExpress(c, busca, agora())));
+    },
+
+    async linksCurtos(c, ofertas) {
+      const links = new Map<string, string>();
+      let erro: string | undefined;
+      for (let i = 0; i < ofertas.length; i += LOTE_LINK_ALIEXPRESS) {
+        const lote = ofertas.slice(i, i + LOTE_LINK_ALIEXPRESS);
+        try {
+          const gerados = await gerarLinks(c, lote.map((x) => x.url));
+          // Só casa pela URL enviada (source_value): nunca por posição, para nunca pôr o link de outro produto.
+          for (const x of lote) {
+            const l = gerados.get(x.url);
+            if (l) links.set(x.externalId, l);
+          }
+        } catch (e) {
+          if (!(e instanceof ErroMarketplace)) throw e;
+          erro ??= e.mensagem;
+        }
       }
-      return ofertas.filter((x) => !!x.affiliateUrl);
+      return { links, erro };
     },
 
     async affiliateLink(c, offer) {

@@ -1,0 +1,246 @@
+// Fila de disparo (queue_items), dispatches e histórico. Mesma regra de src/db.ts: TODA função recebe
+// `contaId` (do JWT) e filtra por account_id. Única exceção: recuperarEnviandoPreso (roda no boot).
+
+import type { EnvioAnterior, LinhaFila, Marketplace, StatusItemFila } from '@intelligentflow/core';
+import { checar, type Db } from './db';
+
+/** Item novo da busca. Os campos de preço/oferta vêm do Offer já filtrado. */
+export interface NovoItemFila {
+  marketplace: Marketplace;
+  external_id: string;
+  title: string;
+  url: string;
+  affiliate_url: string;
+  image_url: string | null;
+  price_cents: number;
+  original_price_cents: number | null;
+  discount_pct: number | null;
+  discount_source: 'calculado' | 'informado_loja' | null;
+  coupon: string | null;
+  installments: { count: number; value: number; interestFree: boolean } | null;
+  unit_price: { value: number; unit: string } | null;
+  rating: number | null;
+  reviews: number | null;
+  sales: number | null;
+}
+
+/**
+ * O que já saiu ou está na fila deste grupo desde `desdeIso`: base do dedupe (dedupe_days).
+ * Soma queue_items (qualquer status) e dispatches enviados (continuam valendo depois de "Limpar enviados").
+ */
+export async function anterioresDoGrupo(db: Db, contaId: string, groupId: string, desdeIso: string): Promise<EnvioAnterior[]> {
+  const fila = checar(
+    await db.from('queue_items').select('marketplace, external_id, created_at').eq('account_id', contaId).eq('group_id', groupId).gte('created_at', desdeIso),
+  ) as { marketplace: Marketplace; external_id: string; created_at: string }[];
+  const enviados = checar(
+    await db
+      .from('dispatches')
+      .select('marketplace, external_id, created_at')
+      .eq('account_id', contaId)
+      .eq('group_id', groupId)
+      .eq('status', 'enviado')
+      .gte('created_at', desdeIso),
+  ) as { marketplace: Marketplace | null; external_id: string | null; created_at: string }[];
+  return [
+    ...fila.map((l) => ({ marketplace: l.marketplace, externalId: l.external_id, em: l.created_at })),
+    ...enviados.filter((l) => l.marketplace && l.external_id).map((l) => ({ marketplace: l.marketplace!, externalId: l.external_id!, em: l.created_at })),
+  ];
+}
+
+export async function inserirItens(db: Db, contaId: string, groupId: string, itens: NovoItemFila[], agoraIso: string): Promise<LinhaFila[]> {
+  if (!itens.length) return [];
+  const linhas = itens.map((i) => ({
+    ...i,
+    account_id: contaId,
+    group_id: groupId,
+    source: 'busca_manual',
+    status: 'pendente',
+    created_at: agoraIso,
+  }));
+  return checar(await db.from('queue_items').insert(linhas).select('*')) as LinhaFila[];
+}
+
+export async function itemDaConta(db: Db, contaId: string, id: string): Promise<LinhaFila | null> {
+  const r = await db.from('queue_items').select('*').eq('account_id', contaId).eq('id', id).maybeSingle();
+  return checar(r) as LinhaFila | null;
+}
+
+const REENVIAVEIS: StatusItemFila[] = ['pendente', 'aprovado', 'falhou', 'pulado'];
+
+/** Marca 'enviando' só se o item ainda está num status que pode ser enviado. false = outro pedido chegou antes. */
+export async function reivindicarItem(db: Db, contaId: string, id: string, agoraIso: string): Promise<boolean> {
+  const r = await db
+    .from('queue_items')
+    .update({ status: 'enviando', sending_started_at: agoraIso, error: null })
+    .eq('account_id', contaId)
+    .eq('id', id)
+    .in('status', REENVIAVEIS)
+    .select('id');
+  return (checar(r) as unknown[]).length > 0;
+}
+
+/** Há item da conta em 'enviando'? (Um envio manual por vez por conta.) */
+export async function haEnvioEmAndamento(db: Db, contaId: string): Promise<boolean> {
+  const r = await db.from('queue_items').select('id').eq('account_id', contaId).eq('status', 'enviando').limit(1);
+  return (checar(r) as unknown[]).length > 0;
+}
+
+export async function finalizarItem(
+  db: Db,
+  contaId: string,
+  id: string,
+  d: { status: 'enviado' | 'falhou'; erro: string | null; agoraIso: string },
+): Promise<void> {
+  checar(
+    await db
+      .from('queue_items')
+      .update({ status: d.status, error: d.erro, sent_at: d.status === 'enviado' ? d.agoraIso : null, sending_started_at: null })
+      .eq('account_id', contaId)
+      .eq('id', id),
+  );
+}
+
+/** Edita o texto (custom_text). null/vazio volta a usar o template do grupo. Não mexe em item enviando/enviado. */
+export async function atualizarTextoItem(db: Db, contaId: string, id: string, texto: string | null): Promise<boolean> {
+  const r = await db
+    .from('queue_items')
+    .update({ custom_text: texto })
+    .eq('account_id', contaId)
+    .eq('id', id)
+    .in('status', REENVIAVEIS)
+    .select('id');
+  return (checar(r) as unknown[]).length > 0;
+}
+
+/** Remove um item (nunca um que está sendo enviado). */
+export async function removerItem(db: Db, contaId: string, id: string): Promise<boolean> {
+  const r = await db.from('queue_items').delete().eq('account_id', contaId).eq('id', id).neq('status', 'enviando').select('id');
+  return (checar(r) as unknown[]).length > 0;
+}
+
+/** "Limpar enviados" / "Excluir todos". Item em 'enviando' nunca é apagado. Devolve quantos saíram. */
+export async function removerItens(db: Db, contaId: string, escopo: 'enviados' | 'todos'): Promise<number> {
+  let q = db.from('queue_items').delete().eq('account_id', contaId).neq('status', 'enviando');
+  if (escopo === 'enviados') q = q.eq('status', 'enviado');
+  return (checar(await q.select('id')) as unknown[]).length;
+}
+
+/** Quantos itens do grupo já saíram desde `desdeIso` (limite diário do envio manual: só aviso). */
+export async function enviadosDesde(db: Db, contaId: string, groupId: string, desdeIso: string): Promise<number> {
+  const r = await db.from('queue_items').select('id').eq('account_id', contaId).eq('group_id', groupId).eq('status', 'enviado').gte('sent_at', desdeIso);
+  return (checar(r) as unknown[]).length;
+}
+
+export interface NovoDispatch {
+  queueItemId: string;
+  groupId: string;
+  destinoId: string;
+  canal: 'whatsapp' | 'telegram';
+  marketplace: Marketplace;
+  externalId: string;
+  titulo: string;
+  texto: string | null;
+  status: 'enviado' | 'falhou';
+  erro: string | null;
+  mensagemId: string | null;
+  link: string | null;
+  agoraIso: string;
+}
+
+export async function registrarDispatch(db: Db, contaId: string, d: NovoDispatch): Promise<void> {
+  checar(
+    await db.from('dispatches').insert({
+      account_id: contaId,
+      queue_item_id: d.queueItemId,
+      group_id: d.groupId,
+      destination_id: d.destinoId,
+      channel: d.canal,
+      marketplace: d.marketplace,
+      external_id: d.externalId,
+      title: d.titulo,
+      rendered_text: d.texto,
+      status: d.status,
+      error: d.erro,
+      external_message_id: d.mensagemId,
+      affiliate_url: d.link,
+      created_at: d.agoraIso,
+    }),
+  );
+}
+
+/**
+ * Boot do worker: item preso em 'enviando' (o processo caiu no meio) vira 'falhou'. SEM conta: roda sobre todas.
+ * Só mexe em quem está há mais de `cutoffIso` em 'enviando'.
+ */
+export async function recuperarEnviandoPreso(db: Db, cutoffIso: string): Promise<number> {
+  const r = await db
+    .from('queue_items')
+    .update({ status: 'falhou', error: 'envio interrompido (reinício do worker)', sending_started_at: null })
+    .eq('status', 'enviando')
+    .lt('sending_started_at', cutoffIso)
+    .select('id');
+  return (checar(r) as unknown[]).length;
+}
+
+// ===== Histórico =====
+
+export interface FiltroHistorico {
+  de?: string;
+  ate?: string;
+  marketplace?: string;
+  groupId?: string;
+  status?: 'enviado' | 'falhou';
+}
+
+export interface LinhaHistorico {
+  id: string;
+  created_at: string;
+  title: string | null;
+  marketplace: Marketplace | null;
+  group_id: string | null;
+  destination_id: string | null;
+  channel: 'whatsapp' | 'telegram';
+  status: 'enviado' | 'falhou';
+  error: string | null;
+  affiliate_url: string | null;
+}
+
+export async function historico(
+  db: Db,
+  contaId: string,
+  f: FiltroHistorico,
+  pagina: number,
+  porPagina: number,
+): Promise<{ linhas: (LinhaHistorico & { grupo: string | null; destino: string | null })[]; total: number }> {
+  let q = db
+    .from('dispatches')
+    .select('id, created_at, title, marketplace, group_id, destination_id, channel, status, error, affiliate_url', { count: 'exact' })
+    .eq('account_id', contaId);
+  if (f.de) q = q.gte('created_at', f.de);
+  if (f.ate) q = q.lt('created_at', f.ate);
+  if (f.marketplace) q = q.eq('marketplace', f.marketplace);
+  if (f.groupId) q = q.eq('group_id', f.groupId);
+  if (f.status) q = q.eq('status', f.status);
+  const de = (pagina - 1) * porPagina;
+  const r = await q.order('created_at', { ascending: false }).range(de, de + porPagina - 1);
+  const linhas = checar(r) as LinhaHistorico[];
+  const total = (r as { count?: number | null }).count ?? linhas.length;
+
+  // Nomes de grupo e destino (sempre filtrados pela conta).
+  const grupoIds = [...new Set(linhas.map((l) => l.group_id).filter((x): x is string => !!x))];
+  const destinoIds = [...new Set(linhas.map((l) => l.destination_id).filter((x): x is string => !!x))];
+  const grupos = grupoIds.length
+    ? (checar(await db.from('dispatch_groups').select('id, name').eq('account_id', contaId).in('id', grupoIds)) as { id: string; name: string }[])
+    : [];
+  const destinos = destinoIds.length
+    ? (checar(await db.from('destinations').select('id, name').eq('account_id', contaId).in('id', destinoIds)) as { id: string; name: string | null }[])
+    : [];
+  return {
+    total,
+    linhas: linhas.map((l) => ({
+      ...l,
+      grupo: grupos.find((g) => g.id === l.group_id)?.name ?? null,
+      destino: destinos.find((d) => d.id === l.destination_id)?.name ?? null,
+    })),
+  };
+}

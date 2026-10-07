@@ -20,6 +20,9 @@ interface OfertaPreview {
   sales: number | null;
   coupon: string | null;
   affiliateUrl: string | null;
+  linkTamanho: number;
+  linkCurto: boolean;
+  limiteLink: number;
 }
 
 /** "Testar busca": ofertas cruas da loja (sem filtro de grupo, sem gravar nada), para conferir a tag no link. */
@@ -40,11 +43,12 @@ export function ModalBusca({ loja, aberto, aoFechar }: { loja: MarketplaceInfo; 
     e.preventDefault();
     setOcupado(true);
     setAviso(null);
-    const r = await chamarWorker<{ ofertas: OfertaPreview[] }>(`/marketplaces/${loja.id}/preview`, { keyword, limit: 5 });
+    const r = await chamarWorker<{ ofertas: OfertaPreview[]; aviso?: string }>(`/marketplaces/${loja.id}/preview`, { keyword, limit: 5 });
     setOcupado(false);
     if (!r.ok) return setAviso({ tipo: 'erro', texto: r.erro });
     setOfertas(r.ofertas);
-    if (!r.ofertas.length) setAviso({ tipo: 'erro', texto: 'A loja não devolveu nenhuma oferta com link de afiliado para essa palavra.' });
+    if (!r.ofertas.length) setAviso({ tipo: 'erro', texto: 'A loja não devolveu nenhuma oferta com imagem para essa palavra.' });
+    else if (r.aviso) setAviso({ tipo: 'erro', texto: `Não consegui gerar o link curto de algumas ofertas: ${r.aviso}` });
   }
 
   return (
@@ -92,10 +96,19 @@ export function ModalBusca({ loja, aberto, aoFechar }: { loja: MarketplaceInfo; 
                     <dd className="inline font-mono">{o.coupon ?? '—'}</dd>
                   </div>
                 </dl>
-                {o.affiliateUrl && (
-                  <a href={o.affiliateUrl} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-full items-center gap-1 break-all font-mono text-xs text-primary hover:underline">
-                    {o.affiliateUrl} <ExternalLink className="size-3 shrink-0" />
-                  </a>
+                {o.affiliateUrl ? (
+                  <div className="space-y-0.5">
+                    <a href={o.affiliateUrl} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-full items-center gap-1 break-all font-mono text-xs text-primary hover:underline">
+                      {o.affiliateUrl} <ExternalLink className="size-3 shrink-0" />
+                    </a>
+                    <p className={o.linkCurto ? 'text-xs text-success' : 'text-xs text-destructive'}>
+                      {o.linkCurto
+                        ? `Link curto: ${o.linkTamanho} caracteres (limite ${o.limiteLink}).`
+                        : `Link LONGO: ${o.linkTamanho} caracteres (limite ${o.limiteLink}). Essa oferta não entraria na fila.`}
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-xs text-destructive">Sem link de afiliado. Essa oferta não entraria na fila.</p>
                 )}
               </div>
             </li>

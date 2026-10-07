@@ -1,0 +1,183 @@
+// Busca manual: adaptador(es) → filtros do grupo + filtro rápido → dedupe → link curto só para quem entra na fila.
+// Sem acesso a banco nem a HTTP próprio: recebe os adaptadores e o que já saiu (testável com adaptadores falsos).
+
+import {
+  aplicarFiltroRapido,
+  contarDescartes,
+  filtrosDoGrupo,
+  linkCurtoOk,
+  marketplacesComCategoria,
+  triarCandidatas,
+  type ContagemDescarte,
+  type EnvioAnterior,
+  type IdFiltroRapido,
+  type LinhaGrupo,
+  type Marketplace,
+  type MotivoBusca,
+  type Offer,
+  type OrigemDesconto,
+} from '@intelligentflow/core';
+import { log } from '../log';
+import { ErroMarketplace, type MarketplaceAdapter } from '../marketplaces/tipos';
+
+/** Páginas por palavra-chave (até juntar candidatos suficientes) e teto de chamadas por loja. */
+export const MAX_PAGINAS = 3;
+export const MAX_CHAMADAS_POR_LOJA = 6;
+export const MAX_PALAVRAS = 5;
+export const MAX_RODADAS_LINK = 3;
+
+export interface LojaDaBusca {
+  marketplace: Marketplace;
+  adaptador: MarketplaceAdapter<any>;
+  credencial: unknown;
+}
+
+export interface EntradaBusca {
+  grupo: LinhaGrupo;
+  lojas: LojaDaBusca[];
+  quantidade: number;
+  filtroRapido: IdFiltroRapido;
+  /** O que já está na fila ou saiu neste grupo dentro de dedupe_days (marketplace + externalId). */
+  anteriores: EnvioAnterior[];
+  agora: Date;
+}
+
+export interface Aceita {
+  oferta: Offer;
+  /** Link final (curto, ≤ 100 caracteres). */
+  link: string;
+  desconto: number | undefined;
+  origemDesconto: OrigemDesconto | undefined;
+}
+
+export interface ResultadoLoja {
+  marketplace: Marketplace;
+  vieram: number;
+  aceitas: Aceita[];
+  descartes: ContagemDescarte[];
+  erro?: string;
+  avisos: string[];
+}
+
+export interface ResultadoBusca {
+  lojas: ResultadoLoja[];
+  vieram: number;
+  entraram: number;
+  descartes: ContagemDescarte[];
+}
+
+/** Itens por loja quando a busca é em "Todos": divide a quantidade pedida (arredonda para cima). */
+export function metaPorLoja(quantidade: number, lojas: number): number {
+  return Math.max(1, Math.ceil(quantidade / Math.max(1, lojas)));
+}
+
+/** Palavras da busca: as keywords obrigatórias do grupo (Shopee e AliExpress só buscam por palavra-chave). */
+export function palavrasDeBusca(grupo: Pick<LinhaGrupo, 'keywords_required'>): string[] {
+  return (grupo.keywords_required ?? []).map((k) => k.trim().replace(/\s+/g, ' ')).filter((k) => k.length >= 2).slice(0, MAX_PALAVRAS);
+}
+
+const tamanhoPagina = (quantidade: number) => Math.min(50, quantidade * 2 + 10);
+
+async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Promise<ResultadoLoja> {
+  const { grupo } = e;
+  const filtros = aplicarFiltroRapido(filtrosDoGrupo(grupo), e.filtroRapido);
+  const triagem = (ofertas: Offer[]) =>
+    triarCandidatas(ofertas, filtros, {
+      exigirImagem: grupo.image_mode === 'foto',
+      anteriores: e.anteriores,
+      dedupeDias: grupo.dedupe_days,
+      marketplacesComCategoria: marketplacesComCategoria(grupo),
+      agora: e.agora,
+    });
+  const resultado: ResultadoLoja = { marketplace: loja.marketplace, vieram: 0, aceitas: [], descartes: [], avisos: [] };
+
+  const palavras = palavrasDeBusca(grupo);
+  if (!palavras.length) {
+    resultado.erro = 'O grupo não tem palavras-chave obrigatórias. A Shopee e a AliExpress buscam por palavra-chave: edite o grupo e preencha "Keywords obrigatórias".';
+    return resultado;
+  }
+
+  // 1) Candidatas: palavra por palavra, página por página (até 3), parando quando já há aprovadas suficientes.
+  const candidatas = new Map<string, Offer>();
+  const limite = tamanhoPagina(e.quantidade);
+  let chamadas = 0;
+  let aprovadas = 0;
+  busca: for (const keyword of palavras) {
+    for (let pagina = 1; pagina <= MAX_PAGINAS; pagina++) {
+      if (chamadas >= MAX_CHAMADAS_POR_LOJA) break busca;
+      chamadas++;
+      let pagina_: Offer[];
+      try {
+        pagina_ = await loja.adaptador.search(loja.credencial, { keyword, limite, pagina });
+      } catch (err) {
+        if (!(err instanceof ErroMarketplace)) throw err;
+        log.aviso(`[busca] erro na loja: loja=${loja.marketplace} codigo=${err.codigo ?? '-'}`);
+        if (candidatas.size === 0) {
+          resultado.erro = err.mensagem;
+          return resultado;
+        }
+        resultado.avisos.push(err.mensagem);
+        break busca;
+      }
+      let novas = 0;
+      for (const o of pagina_) {
+        if (candidatas.has(o.externalId)) continue;
+        candidatas.set(o.externalId, o);
+        novas++;
+      }
+      aprovadas = triagem([...candidatas.values()]).aprovadas.length;
+      if (aprovadas >= meta) break busca;
+      // Página vazia (ou só com o que já veio): acabaram as páginas dessa palavra. Não usa "página curta" como sinal:
+      // a AliExpress descarta ofertas em moeda errada e uma página cheia pode chegar com menos itens.
+      if (novas === 0) break;
+    }
+  }
+  resultado.vieram = candidatas.size;
+
+  // 2) Triagem final: sem imagem, repetido, desconto, preço, vendas, nota, palavras.
+  const t = triagem([...candidatas.values()]);
+  const motivos: MotivoBusca[] = t.descartadas.map((d) => d.motivo);
+
+  // 3) Link curto, em lote, só para quem vai entrar (maior desconto primeiro). Quem não tiver link ≤ 100 caracteres sai.
+  const fila = [...t.aprovadas];
+  for (let rodada = 0; rodada < MAX_RODADAS_LINK && resultado.aceitas.length < meta && fila.length; rodada++) {
+    const lote = fila.splice(0, meta - resultado.aceitas.length);
+    let curtos = new Map<string, string>();
+    if (loja.adaptador.linksCurtos) {
+      const r = await loja.adaptador.linksCurtos(loja.credencial, lote.map((l) => l.oferta));
+      curtos = r.links;
+      if (r.erro) resultado.avisos.push(`Não consegui gerar o link curto de algumas ofertas: ${r.erro}`);
+    }
+    for (const a of lote) {
+      const link = curtos.get(a.oferta.externalId) ?? a.oferta.affiliateUrl;
+      if (!link) motivos.push('sem_link');
+      else if (!linkCurtoOk(link)) motivos.push('link_longo');
+      else resultado.aceitas.push({ oferta: a.oferta, link, desconto: a.desconto, origemDesconto: a.origemDesconto });
+    }
+  }
+  // O que sobrou sem precisar de link não é descarte: só não coube na quantidade pedida.
+  resultado.descartes = contarDescartes(motivos);
+  resultado.avisos = [...new Set(resultado.avisos)];
+  return resultado;
+}
+
+export async function executarBusca(e: EntradaBusca): Promise<ResultadoBusca> {
+  const meta = metaPorLoja(e.quantidade, e.lojas.length);
+  const lojas: ResultadoLoja[] = [];
+  for (const loja of e.lojas) lojas.push(await buscarLoja(e, loja, meta));
+
+  const todos = new Map<string, ContagemDescarte>();
+  for (const l of lojas) {
+    for (const d of l.descartes) {
+      const atual = todos.get(d.chave);
+      if (atual) atual.total += d.total;
+      else todos.set(d.chave, { ...d });
+    }
+  }
+  return {
+    lojas,
+    vieram: lojas.reduce((n, l) => n + l.vieram, 0),
+    entraram: lojas.reduce((n, l) => n + l.aceitas.length, 0),
+    descartes: [...todos.values()].sort((a, b) => b.total - a.total || a.rotulo.localeCompare(b.rotulo)),
+  };
+}

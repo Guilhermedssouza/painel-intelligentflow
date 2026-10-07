@@ -2,7 +2,9 @@ import { serve } from '@hono/node-server';
 import { createClient } from '@supabase/supabase-js';
 import { criarApp } from './app';
 import { lerConfig, type Config } from './config';
-import { criarClienteTelegram } from './telegram/api';
+import { criarBaixarImagem } from './envio/imagem';
+import { iniciarRecuperacao } from './fila/recuperar';
+import { criarClienteTelegram, criarUploadFotoTelegram } from './telegram/api';
 import { criarApiEvolution } from './whatsapp/evolution';
 
 let config: Config;
@@ -28,6 +30,7 @@ const app = criarApp({
     throw new Error(`Supabase Auth indisponível: ${error.message}`); // rede/servidor → 500, não "sessão expirou"
   },
   chamarTelegram: criarClienteTelegram(),
+  imagem: { baixar: criarBaixarImagem(), upload: criarUploadFotoTelegram() },
   chave: config.chave,
   urlPublica: config.urlPublica,
   versao: config.versao,
@@ -36,6 +39,9 @@ const app = criarApp({
   urlWebhookWa: config.urlWebhookWa,
 });
 if (!config.evolution) console.warn('[worker] EVOLUTION_API_KEY não definida: WhatsApp desligado (Telegram segue normal).');
+
+// Item preso em 'enviando' (o worker caiu no meio do envio) vira 'falhou'.
+iniciarRecuperacao(supabase);
 
 const servidor = serve({ fetch: app.fetch, port: config.porta, hostname: '0.0.0.0' }, () => {
   console.log(`[worker] ouvindo na porta ${config.porta} (versão ${config.versao})`);

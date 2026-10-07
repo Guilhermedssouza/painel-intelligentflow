@@ -20,10 +20,15 @@ export const VARIAVEIS = [
   'titulo', 'preco', 'preco_antigo', 'desconto', 'preco_completo', 'link', 'marketplace',
   'preco_por_unidade', 'preco_por_unidade_line', 'parcelamento_line', 'cupom_line', 'cupom',
   'texto_extra', 'nota', 'avaliacoes', 'cta',
+  // [nosso] AliExpress: a API devolve o preço sem o imposto de importação (07/10/2026).
+  'imposto_line',
   // [nosso] exigidas pelo "Padrão IntelligentFlow" (PADRAO-MARCA.md §2.1 e §4)
   'headline', 'bloco_cupom', 'preco_de_por',
 ] as const;
 export type Variavel = (typeof VARIAVEIS)[number];
+
+/** Aviso fixo do AliExpress (a API informa o preço SEM o imposto de importação). Nunca estimamos valor. */
+export const TEXTO_IMPOSTO = '🧾 + impostos de importação no checkout';
 
 export const TEXTO_SEM_CUPOM = 'Aplique os cupons da loja antes de fechar o pedido';
 
@@ -109,6 +114,8 @@ function valorDe(nome: Variavel, e: EntradaTemplate): Trecho[] {
     case 'bloco_cupom':
       // Sempre presente (PADRAO-MARCA.md §2.1): com cupom ou a frase fixa.
       return cupom ? [marca('Cupom: `'), dado(cupom), marca('`')] : [dado(TEXTO_SEM_CUPOM)];
+    case 'imposto_line':
+      return o.marketplace === 'aliexpress' ? [marca(TEXTO_IMPOSTO)] : vazio;
     case 'texto_extra':
       return e.textoExtra?.trim() ? [dado(e.textoExtra.trim())] : vazio;
     case 'nota':

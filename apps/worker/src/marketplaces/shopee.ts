@@ -6,6 +6,7 @@
 // - Signature = SHA256 hex de (AppId + Timestamp + Payload + Secret), Timestamp em SEGUNDOS,
 //   Payload = o corpo JSON EXATAMENTE como enviado (assinamos a mesma string que vai no body);
 // - productOfferV2: listType 1 + sortType 2 voltou VAZIO; listType 0 + sortType 5 trouxe produtos reais. limit máx. 500.
+//   (3B: na busca por palavra-chave a ordem passou a ser "mais vendidos", sem listType; ver SORT_TYPE_SHOPEE.)
 //
 // A Shopee NÃO devolve cupom nem preço original: originalPrice fica undefined (nunca calcular "De R$ X" a
 // partir de priceDiscountRate). priceDiscountRate é o número DA LOJA, guardado em raw e em discountPct
@@ -14,15 +15,26 @@
 // Categorias: productOfferV2 aceita productCatId (SDKs públicos), mas a origem dos ids não foi confirmada
 // com chamada real. Por isso a busca é só por palavra-chave (não inventar tabela de ids).
 
-import type { Offer } from '@intelligentflow/core';
+import { normalizarDescontoLoja, type Offer } from '@intelligentflow/core';
 import { createHash } from 'node:crypto';
 import { chamarJson } from './http';
 import { ErroMarketplace, type Busca, type Campos, type FetchFn, type MarketplaceAdapter, type ResultadoTeste } from './tipos';
 import { centavosDeDecimal, numero, texto, urlHttps } from './valores';
 
 export const ENDPOINT_SHOPEE = 'https://open-api.affiliate.shopee.com.br/graphql';
-export const LIST_TYPE_SHOPEE = 0;
-export const SORT_TYPE_SHOPEE = 5;
+/**
+ * sortType do productOfferV2 (SDK público npm `n8n-nodes-shopee-affiliate` 0.0.6, opções "Sort Type"):
+ * 1 = Relevance, 2 = Items Sold (mais vendidos primeiro), 3 = Price Desc, 4 = Price Asc, 5 = Commission Desc.
+ * Busca por palavra-chave ordena por mais vendidos. (Não confirmado na documentação oficial, que exige login.)
+ */
+export const SORT_TYPE_SHOPEE = 2;
+/**
+ * listType: o mesmo SDK diz que listType 0 ("All") é uma lista de recomendação "not available to sort" — por isso
+ * a ordem por comissão (listType 0 + sortType 5, herdada do n8n) trazia produtos com 0 a 2 vendas. A operação
+ * "Search Products" do SDK NÃO manda listType: a busca por palavra-chave também não manda.
+ */
+export const LIST_TYPE_SHOPEE_LEGADO = 0;
+export const SORT_TYPE_SHOPEE_LEGADO = 5;
 export const LIMITE_MAX_SHOPEE = 500;
 
 export const CAMPOS_SHOPEE =
@@ -37,11 +49,15 @@ export function assinarShopee(appId: string, timestamp: number, payload: string,
   return createHash('sha256').update(`${appId}${timestamp}${payload}${secret}`, 'utf8').digest('hex');
 }
 
-/** Corpo JSON (string) da busca. A palavra-chave entra como literal GraphQL escapado (JSON.stringify). */
-export function corpoBuscaShopee(b: Busca): string {
+/**
+ * Corpo JSON (string) da busca. A palavra-chave entra como literal GraphQL escapado (JSON.stringify).
+ * `legado` = a consulta da 3A (listType 0 + sortType 5), usada só como reserva se a nova voltar vazia.
+ */
+export function corpoBuscaShopee(b: Busca, legado = false): string {
   const limite = Math.min(LIMITE_MAX_SHOPEE, Math.max(1, Math.floor(b.limite)));
+  const ordem = legado ? `listType: ${LIST_TYPE_SHOPEE_LEGADO}, sortType: ${SORT_TYPE_SHOPEE_LEGADO}` : `sortType: ${SORT_TYPE_SHOPEE}`;
   const query =
-    `{productOfferV2(listType: ${LIST_TYPE_SHOPEE}, sortType: ${SORT_TYPE_SHOPEE}, page: ${Math.max(1, b.pagina ?? 1)}, ` +
+    `{productOfferV2(${ordem}, page: ${Math.max(1, b.pagina ?? 1)}, ` +
     `limit: ${limite}, keyword: ${JSON.stringify(b.keyword)}) { nodes { ${CAMPOS_SHOPEE} } pageInfo { hasNextPage } }}`;
   return JSON.stringify({ query });
 }
@@ -103,14 +119,17 @@ export function dadosShopee(resposta: unknown, httpStatus = 200): Json {
 
 // ===== Normalização =====
 
-/** Nó cru → Offer. Sem imagem, sem offerLink, sem id ou sem preço → null. Sem preço antigo, sem cupom. */
+/**
+ * Nó cru → Offer. Sem id, sem título ou sem preço → null. Sem imagem ou sem offerLink: vem assim mesmo
+ * (imageUrl vazio / sem affiliateUrl) e o pipeline de busca descarta e conta o motivo. Sem preço antigo, sem cupom.
+ */
 export function normalizarNoShopee(n: Json): Offer | null {
   const id = texto(n.itemId);
   const titulo = texto(n.productName);
-  const imagem = urlHttps(n.imageUrl);
+  const imagem = urlHttps(n.imageUrl) ?? '';
   const link = urlHttps(n.offerLink);
   const preco = centavosDeDecimal(n.priceMin);
-  if (!id || !titulo || !imagem || !link || preco === undefined) return null;
+  if (!id || !titulo || preco === undefined) return null;
 
   const taxa = numero(n.priceDiscountRate);
   const nota = numero(n.ratingStar);
@@ -119,13 +138,14 @@ export function normalizarNoShopee(n: Json): Offer | null {
     marketplace: 'shopee',
     externalId: id,
     title: titulo,
-    url: link,
+    url: link ?? `https://shopee.com.br/product/${id}`,
     affiliateUrl: link,
     imageUrl: imagem,
     price: preco,
     originalPrice: undefined,
-    // Número informado pela Shopee, NÃO calculado. Só para filtro; nunca para mostrar "De R$ X".
-    discountPct: taxa !== undefined && taxa > 0 && taxa < 100 ? Math.round(taxa) : undefined,
+    // Número informado pela Shopee, NÃO calculado (a loja só informa em parte dos produtos). Só para filtro;
+    // nunca para mostrar "De R$ X". Valor entre 0 e 1 é fração (0,48 → 48).
+    discountPct: normalizarDescontoLoja(taxa),
     coupon: undefined,
     rating: nota !== undefined && nota > 0 && nota <= 5 ? nota : undefined,
     sales: vendas !== undefined && vendas >= 0 ? Math.floor(vendas) : undefined,
@@ -151,8 +171,8 @@ export function separarProdutosShopee(resposta: unknown, httpStatus = 200): Offe
 export function criarAdaptadorShopee(o: { fetchFn?: FetchFn; agora?: () => number } = {}): MarketplaceAdapter<CredencialShopee> {
   const agora = o.agora ?? Date.now;
 
-  async function buscar(c: CredencialShopee, b: Busca) {
-    const payload = corpoBuscaShopee(b);
+  async function buscar(c: CredencialShopee, b: Busca, legado = false) {
+    const payload = corpoBuscaShopee(b, legado);
     // Reassina a cada tentativa (timestamp novo); o payload assinado é o mesmo que vai no body.
     return chamarJson(() => requisicaoShopee(c, payload, Math.floor(agora() / 1000)), { fetchFn: o.fetchFn, loja: 'Shopee' });
   }
@@ -171,7 +191,8 @@ export function criarAdaptadorShopee(o: { fetchFn?: FetchFn; agora?: () => numbe
 
     async testCredentials(c): Promise<ResultadoTeste> {
       try {
-        const r = await buscar(c, { keyword: 'fone', limite: 1 });
+        // Consulta já validada em produção (listType 0 + sortType 5): o teste de credencial não depende da ordenação nova.
+        const r = await buscar(c, { keyword: 'fone', limite: 1 }, true);
         dadosShopee(r.json, r.status);
         return { ok: true, mensagem: 'Credencial da Shopee confirmada.' };
       } catch (e) {
@@ -182,7 +203,12 @@ export function criarAdaptadorShopee(o: { fetchFn?: FetchFn; agora?: () => numbe
 
     async search(c, busca) {
       const r = await buscar(c, busca);
-      return separarProdutosShopee(r.json, r.status);
+      const ofertas = separarProdutosShopee(r.json, r.status);
+      if (ofertas.length > 0 || (busca.pagina ?? 1) > 1) return ofertas;
+      // Reserva: a consulta nova (sem listType, mais vendidos) voltou vazia na 1ª página. Tenta a da 3A uma vez
+      // (a vendas mínimas do grupo filtra depois o que tiver pouca venda).
+      const legado = await buscar(c, busca, true);
+      return separarProdutosShopee(legado.json, legado.status);
     },
 
     async affiliateLink(_c, offer) {

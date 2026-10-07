@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { FILTROS_PADRAO, aplicarFiltros, contemPalavra, filtrarOferta, removerDuplicados, separarKeywords, type FiltrosGrupo } from '../src';
+import {
+  FILTROS_PADRAO,
+  aplicarFiltros,
+  contemPalavra,
+  filtrarOferta,
+  normalizarDescontoLoja,
+  removerDuplicados,
+  separarKeywords,
+  type FiltrosGrupo,
+} from '../src';
 import { oferta } from './fixtures';
 
 const f = (extra: Partial<FiltrosGrupo> = {}): FiltrosGrupo => ({ ...FILTROS_PADRAO, ...extra });
@@ -21,7 +30,7 @@ describe('regra de palavra', () => {
 
 describe('filtrarOferta', () => {
   it('aprova a oferta da fixture com os padrões', () => {
-    expect(filtrarOferta(oferta(), f())).toEqual({ aprovada: true, desconto: 46 });
+    expect(filtrarOferta(oferta(), f())).toEqual({ aprovada: true, desconto: 46, origemDesconto: 'calculado' });
   });
 
   it('desconto: mínimo, máximo e limites exatos', () => {
@@ -31,20 +40,49 @@ describe('filtrarOferta', () => {
     expect(filtrarOferta(oferta({ price: 1900, originalPrice: 10000 }), f())).toMatchObject({ motivo: 'desconto_acima_do_maximo' }); // 81%
   });
 
-  it('sem preço antigo, opção desligada (padrão): descarta, mesmo sem desconto mínimo e com "Sem filtros"', () => {
+  it('sem desconto nenhum, opção desligada (padrão): descarta, mesmo sem desconto mínimo e com "Sem filtros"', () => {
     const semAncora = oferta({ marketplace: 'shopee', originalPrice: undefined });
-    expect(FILTROS_PADRAO.aceitarSemPrecoAntigo).toBe(false);
-    expect(filtrarOferta(semAncora, f())).toMatchObject({ aprovada: false, motivo: 'sem_preco_antigo' });
-    expect(filtrarOferta(semAncora, f({ descontoMin: 0 }))).toMatchObject({ motivo: 'sem_preco_antigo' });
-    expect(filtrarOferta(semAncora, f({ filtrosAtivos: false }))).toMatchObject({ motivo: 'sem_preco_antigo' });
+    expect(FILTROS_PADRAO.aceitarSemDesconto).toBe(false);
+    expect(filtrarOferta(semAncora, f())).toMatchObject({ aprovada: false, motivo: 'sem_desconto' });
+    expect(filtrarOferta(semAncora, f({ descontoMin: 0 }))).toMatchObject({ motivo: 'sem_desconto' });
+    expect(filtrarOferta(semAncora, f({ filtrosAtivos: false }))).toMatchObject({ motivo: 'sem_desconto' });
     // "de" menor ou igual ao "por" também não é âncora
-    expect(filtrarOferta(oferta({ originalPrice: 14990 }), f())).toMatchObject({ motivo: 'sem_preco_antigo' });
+    expect(filtrarOferta(oferta({ originalPrice: 14990 }), f())).toMatchObject({ motivo: 'sem_desconto' });
   });
 
-  it('sem preço antigo, opção ligada: passa pelo filtro de desconto, os outros filtros continuam valendo', () => {
-    const aceita = f({ aceitarSemPrecoAntigo: true }); // desconto mínimo 20% continua configurado
+  it('Shopee: sem preço original, usa o desconto informado pela loja e registra a origem', () => {
+    const shopee = (discountPct: number | undefined) => oferta({ marketplace: 'shopee', originalPrice: undefined, discountPct });
+    expect(filtrarOferta(shopee(48), f())).toEqual({ aprovada: true, desconto: 48, origemDesconto: 'informado_loja' });
+    // abaixo do mínimo do grupo (20%): descarta pelo desconto mínimo
+    expect(filtrarOferta(shopee(12), f())).toMatchObject({ aprovada: false, motivo: 'desconto_abaixo_do_minimo', detalhe: '12%' });
+    // anti-desconto-falso também vale para o número da loja
+    expect(filtrarOferta(shopee(90), f())).toMatchObject({ motivo: 'desconto_acima_do_maximo' });
+    // vazio ou zero = sem desconto nenhum
+    expect(filtrarOferta(shopee(undefined), f())).toMatchObject({ motivo: 'sem_desconto' });
+    expect(filtrarOferta(shopee(0), f())).toMatchObject({ motivo: 'sem_desconto' });
+  });
+
+  it('desconto informado entre 0 e 1 é fração: 0,48 vira 48%', () => {
+    expect(normalizarDescontoLoja(0.48)).toBe(48);
+    expect(normalizarDescontoLoja(48)).toBe(48);
+    expect(normalizarDescontoLoja(1)).toBe(1);
+    expect(normalizarDescontoLoja(0)).toBeUndefined();
+    expect(normalizarDescontoLoja(-5)).toBeUndefined();
+    expect(normalizarDescontoLoja(100)).toBeUndefined();
+    expect(normalizarDescontoLoja(NaN)).toBeUndefined();
+    const fracao = oferta({ marketplace: 'shopee', originalPrice: undefined, discountPct: 0.35 });
+    expect(filtrarOferta(fracao, f())).toMatchObject({ aprovada: true, desconto: 35, origemDesconto: 'informado_loja' });
+  });
+
+  it('preço antigo calculado tem prioridade sobre o número da loja', () => {
+    const o = oferta({ price: 7000, originalPrice: 10000, discountPct: 10 });
+    expect(filtrarOferta(o, f())).toEqual({ aprovada: true, desconto: 30, origemDesconto: 'calculado' });
+  });
+
+  it('sem desconto nenhum, opção ligada: passa pelo filtro de desconto, os outros filtros continuam valendo', () => {
+    const aceita = f({ aceitarSemDesconto: true }); // desconto mínimo 20% continua configurado
     const semAncora = oferta({ marketplace: 'shopee', originalPrice: undefined });
-    expect(filtrarOferta(semAncora, aceita)).toEqual({ aprovada: true, desconto: undefined });
+    expect(filtrarOferta(semAncora, aceita)).toEqual({ aprovada: true, desconto: undefined, origemDesconto: undefined });
     expect(filtrarOferta({ ...semAncora, rating: 3 }, aceita)).toMatchObject({ motivo: 'nota_abaixo_do_minimo' });
     expect(filtrarOferta(semAncora, { ...aceita, precoMaxCentavos: 10000 })).toMatchObject({ motivo: 'preco_acima_do_maximo' });
     // com preço antigo, o desconto continua sendo checado normalmente
