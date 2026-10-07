@@ -7,3 +7,4 @@ export * from './headline';
 export * from './template';
 export * from './grupo';
 export * from './fila';
+export * from './similaridade';

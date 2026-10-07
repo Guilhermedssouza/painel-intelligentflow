@@ -49,8 +49,14 @@ const num = (v: unknown): number | undefined => {
   return Number.isFinite(n) ? n : undefined;
 };
 
-/** Linha da fila → Offer (o mesmo que o motor de template recebe no preview e no envio). */
+/**
+ * Linha da fila → Offer (o mesmo que o motor de template recebe no preview e no envio).
+ * Desconto INFORMADO pela loja nunca chega ao post: sem preço antigo confiável o motor não tem âncora e
+ * {desconto}/{preco_completo}/{preco_de_por} saem sem % (a Shopee calcula contra o preço mais alto entre variantes).
+ * Por segurança, se a origem é 'informado_loja', o preço antigo e o % são zerados aqui também.
+ */
 export function ofertaDeLinhaFila(l: LinhaFila): Offer {
+  const informado = l.discount_source === 'informado_loja';
   return {
     marketplace: l.marketplace,
     externalId: l.external_id,
@@ -59,8 +65,8 @@ export function ofertaDeLinhaFila(l: LinhaFila): Offer {
     affiliateUrl: l.affiliate_url ?? undefined,
     imageUrl: l.image_url ?? '',
     price: l.price_cents,
-    originalPrice: l.original_price_cents ?? undefined,
-    discountPct: num(l.discount_pct),
+    originalPrice: informado ? undefined : (l.original_price_cents ?? undefined),
+    discountPct: informado ? undefined : num(l.discount_pct),
     coupon: l.coupon ?? undefined,
     installments: l.installments ?? undefined,
     unitPrice: l.unit_price ?? undefined,

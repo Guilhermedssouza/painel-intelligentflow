@@ -2,7 +2,7 @@
 // Puro: o painel usa para o formulário e o worker usa para validar de novo no servidor
 // (o painel nunca grava direto na tabela: migration 0006).
 
-import { FILTROS_PADRAO, separarKeywords, type FiltrosGrupo } from './filtros';
+import { DESCONTO_MAX_INFORMADO_PADRAO, FILTROS_PADRAO, separarKeywords, type FiltrosGrupo } from './filtros';
 import type { Offer } from './types';
 import { normalizarTexto } from './formatacao';
 import { MARKETPLACE_IDS, type Marketplace } from './types';
@@ -26,6 +26,8 @@ export interface DadosGrupo {
   filters_enabled: boolean;
   min_discount_pct: number | null;
   max_discount_pct: number | null;
+  /** Teto do desconto INFORMADO pela loja (Shopee sem preço antigo), padrão 70 (migration 0007). */
+  max_informed_discount_pct: number | null;
   min_sales: number | null;
   min_price_cents: number | null;
   max_price_cents: number | null;
@@ -70,6 +72,15 @@ export const AVALIACOES_MIN_PADRAO = 50;
 export const PLACEHOLDER_KEYWORDS_BLOQUEADAS = 'organizador, capa, cabo, suporte, película';
 
 export const temLojaComVendas = (marketplaces: readonly Marketplace[]) => marketplaces.some((m) => LOJAS_COM_VENDAS.includes(m));
+
+/**
+ * Grupo "geral" (sem nicho): keywords obrigatórias vazias. A loja escolhe os produtos (Shopee: mais vendidos sem
+ * palavra; AliExpress: rodízio de categorias amplas). Os filtros de qualidade continuam valendo.
+ */
+export const ehGrupoGeral = (g: Pick<DadosGrupo, 'keywords_required'>) =>
+  !(g.keywords_required ?? []).some((k) => normalizarTexto(k) !== '');
+
+export const SELO_GRUPO_GERAL = 'Geral — a loja escolhe os produtos';
 
 /**
  * Grupo novo que tenha Shopee ou AliExpress já vem com Vendas mínimas = 20 e Nota mínima 4.0 (editáveis).
@@ -123,6 +134,7 @@ export function grupoNovo(): DadosGrupo {
     filters_enabled: true,
     min_discount_pct: FILTROS_PADRAO.descontoMin,
     max_discount_pct: FILTROS_PADRAO.descontoMax,
+    max_informed_discount_pct: DESCONTO_MAX_INFORMADO_PADRAO,
     min_sales: null,
     min_price_cents: null,
     max_price_cents: null,
@@ -155,6 +167,7 @@ type ParaFiltros = Pick<
   | 'filters_enabled'
   | 'min_discount_pct'
   | 'max_discount_pct'
+  | 'max_informed_discount_pct'
   | 'min_sales'
   | 'min_price_cents'
   | 'max_price_cents'
@@ -184,6 +197,8 @@ export function filtrosDoGrupo(g: ParaFiltros): FiltrosGrupo {
     keywordsObrigatorias: separarKeywords(g.keywords_required ?? []),
     keywordsBloqueadas: separarKeywords(g.keywords_blocked ?? []),
     aceitarSemDesconto: g.accept_without_discount === true,
+    // Linha antiga (antes da 0007) não tem a coluna: vale o padrão de 70%.
+    descontoMaxInformado: g.max_informed_discount_pct === undefined ? DESCONTO_MAX_INFORMADO_PADRAO : n(g.max_informed_discount_pct),
   };
 }
 
@@ -282,6 +297,7 @@ export function validarGrupo(entrada: unknown, ctx: ContextoValidacaoGrupo): Res
   if (min_discount_pct !== null && max_discount_pct !== null && min_discount_pct > max_discount_pct) {
     erros.push('O desconto mínimo não pode ser maior que o máximo.');
   }
+  const max_informed_discount_pct = num('max_informed_discount_pct', 'Desconto máximo informado pela loja', 1, 100, false, base.max_informed_discount_pct);
   const vendasValidas = temLojaComVendas(marketplaces);
   const min_sales_bruto = num('min_sales', 'Vendas mínimas', 0, 10_000_000, true, null);
   // "Disponível exclusivamente para grupos de Shopee e/ou AliExpress": sem essas lojas o campo não vale.
@@ -393,6 +409,7 @@ export function validarGrupo(entrada: unknown, ctx: ContextoValidacaoGrupo): Res
       filters_enabled: filters_enabled as boolean,
       min_discount_pct,
       max_discount_pct,
+      max_informed_discount_pct,
       min_sales,
       min_price_cents,
       max_price_cents,
@@ -421,7 +438,7 @@ export function validarGrupo(entrada: unknown, ctx: ContextoValidacaoGrupo): Res
 
 /**
  * Oferta fictícia do preview do template (nenhum dado real). Cada loja mostra o que ela realmente informa:
- * a Shopee não tem preço original nem cupom (o post sai "Por R$ X"); a AliExpress mostra o aviso de imposto.
+ * a Shopee não tem preço original nem cupom (o post sai "Por R$ X"); a AliExpress tem preço antigo e cupom.
  */
 export function ofertaDePreview(marketplace: Marketplace): Offer {
   const base: Offer = {

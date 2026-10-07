@@ -8,11 +8,18 @@ import { A, B, DESTINO_A, DESTINO_B } from './cenario';
 export const LINK_CURTO = 'https://s.click.aliexpress.com/e/_oCurto';
 export const LINK_LONGO = 'https://s.click.aliexpress.com/s/' + 'x'.repeat(740); // ~750 caracteres, como o promotion_link real
 
+/** Código de modelo único por id: produtos falsos diferentes nunca têm "título parecido" (dedupe por título). */
+export function modeloDe(i: number | string): string {
+  let h = 2166136261;
+  for (const c of String(i)) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+  return `x${h % 1_000_000}`;
+}
+
 export function oferta(i: number | string, extra: Partial<Offer> = {}): Offer {
   return {
     marketplace: 'shopee',
     externalId: String(i),
-    title: `Fone Bluetooth TWS modelo ${i}`,
+    title: `Fone Bluetooth TWS modelo ${i} ${modeloDe(i)}`,
     url: `https://shopee.com.br/product/${i}`,
     affiliateUrl: `https://s.shopee.com.br/Link${i}`,
     imageUrl: `https://cf.shopee.com.br/file/${i}.jpg`,

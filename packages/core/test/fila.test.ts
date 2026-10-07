@@ -135,7 +135,10 @@ describe('filtros rápidos', () => {
 describe('triagem das candidatas e contagem de descartes por motivo', () => {
   const agora = new Date('2026-10-07T12:00:00Z');
   const dia = 86_400_000;
-  const o = (id: string, extra: Partial<Offer> = {}) => oferta({ externalId: id, marketplace: 'shopee', originalPrice: 30000, price: 14990, ...extra });
+  // Cada produto com um modelo diferente no título (título igual = mesmo produto para o dedupe).
+  let modelo = 100;
+  const o = (id: string, extra: Partial<Offer> = {}) =>
+    oferta({ externalId: id, marketplace: 'shopee', originalPrice: 30000, price: 14990, title: `Fone Bluetooth TWS X${modelo++}`, ...extra });
 
   it('conta cada descarte pelo motivo certo', () => {
     const candidatas: Offer[] = [
