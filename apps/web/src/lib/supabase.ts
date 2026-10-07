@@ -1,7 +1,9 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+// Chave pública do navegador. O Supabase trocou a "anon key" (JWT) pela "publishable key" (sb_publishable_...):
+// aceita o nome novo e, se não houver, o antigo (no Netlify a publishable está hoje em VITE_SUPABASE_ANON_KEY).
+const anonKey = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY) as string | undefined;
 
 /** true quando as variáveis do Supabase não foram definidas (ex.: Netlify sem env). */
 export const supabaseNaoConfigurado = !url || !anonKey;

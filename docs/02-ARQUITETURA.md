@@ -143,5 +143,5 @@ Portar `01-promocoes-afiliados/n8n/montar-html-do-card.code.js` para um template
 ## Ambiente
 
 Variáveis (worker, `deploy/vps/.env.example`): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `CREDENTIALS_KEY` (32 bytes base64), `PUBLIC_API_URL` (`https://api.intelligentflow.app.br`), `CORS_ORIGINS` (opcional). Entram depois: `DATABASE_URL` (pg-boss, Fase 4), `EVOLUTION_URL`, `EVOLUTION_API_KEY` (Fase 2 parte B), `PUBLIC_BASE_URL` (links, ex.: `https://go.intelligentflow.app.br`). `TZ=America/Sao_Paulo` fica no docker-compose.
-Painel: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_WORKER_URL`.
+Painel: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (chave `sb_publishable_...`; se vazia, o painel usa `VITE_SUPABASE_ANON_KEY`, que é onde ela está hoje no Netlify — decisão de 07/10/2026), `VITE_WORKER_URL`.
 Deploy na VPS: `docs/DEPLOY-VPS.md`.

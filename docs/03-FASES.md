@@ -13,13 +13,13 @@ A ordem foi pensada para ter algo **postando de verdade** o quanto antes (fase 3
 - [x] Todas as telas existem como página com título, subtítulo e estado vazio (19 do menu + Extensão + Planos + 404). (06/10/2026)
 - [x] Conta do Guilherme com `plan_id = 'owner'` — aplicado no banco pelo Guilherme (informado em 06/10/2026).
 - [x] Deploy do painel no Netlify — no ar (informado pelo Guilherme em 06/10/2026).
-- [ ] Worker "hello" no Docker da VPS com HTTPS — **adiado para a Fase 2** (06/10/2026: `deploy/vps/` agora usa o Nginx Proxy Manager da VPS, não o Caddy; passo a passo em `docs/DEPLOY-VPS.md`).
+- [x] Worker no Docker da VPS com HTTPS — feito na Fase 2 parte A, validado em produção em 07/10/2026 (06/10/2026: `deploy/vps/` agora usa o Nginx Proxy Manager da VPS, não o Caddy; passo a passo em `docs/DEPLOY-VPS.md`).
 
 Aceite:
 - [x] Cadastro cria conta + instância `if-xxxxxxxx` (trigger). — confirmado pelo Guilherme no Supabase real em 06/10/2026.
 - [ ] Usuário A não vê nada da conta do usuário B (testar com 2 contas). — **ainda não testado** (06/10/2026).
 - [ ] Todas as rotas do menu abrem sem erro, em celular e desktop. — verificado em 06/10/2026 com Playwright (390×844 e 1366×800, planos Teste e Dono, Supabase simulado): 22 rotas autenticadas + 4 públicas, sem erro de JS e sem rolagem horizontal. Falta repetir no celular, no Netlify com o Supabase real — **ainda não testado** (06/10/2026).
-- [ ] Worker responde `GET /health` via HTTPS na VPS. — `GET /health` testado local (Vitest + container Docker); falta a VPS. **Adiado para a Fase 2** por decisão do Guilherme em 06/10/2026 (a VPS sobe junto com a Evolution API).
+- [x] Worker responde `GET /health` via HTTPS na VPS. — validado em produção (`https://api.intelligentflow.app.br/health`), informado pelo Guilherme em 07/10/2026 (feito na Fase 2 parte A).
 
 Status informado pelo Guilherme em 06/10/2026: Fase 0 mergeada na `main` e painel no ar no Netlify; Fase 1 liberada. Atualizado em 06/10/2026: cadastro e plano owner confirmados no banco; teste com 2 contas e rotas no celular pendentes; worker na VPS adiado para a Fase 2.
 
@@ -65,14 +65,14 @@ Aceite:
 
 ## Fase 2 — Canais
 
-### Parte A — Telegram + worker em produção (código pronto em 06/10/2026)
+### Parte A — Telegram + worker em produção (código pronto em 06/10/2026, validado em produção em 07/10/2026)
 - [x] Worker com Hono: `GET /health` público; rotas do painel autenticadas pelo JWT do Supabase com middleware único de conta (`apps/worker/src/conta.ts`). (06/10/2026)
 - [x] Decisão "painel chama o worker direto" registrada em `02-ARQUITETURA.md` (substitui Painel → Edge Function → worker). CORS só para o Netlify e o localhost:5173; CSP do Netlify libera o worker. (06/10/2026)
 - [x] Criptografia AES-256-GCM com `CREDENTIALS_KEY` (`apps/worker/src/cripto.ts`). (06/10/2026)
 - [x] Telegram: conectar token (getMe → setWebhook com `secret_token` por conta e `allowed_updates: ["my_chat_member"]` → token cifrado), webhook `/tg/{account_id}` validando o header do segredo, descoberta por `my_chat_member`, adicionar por @canal/chat_id (getChat + getChatMember), envio com `migrate_to_chat_id` e 403, mensagem de teste (Padrão, 1 a cada 10 s por conta), desconectar. (06/10/2026)
 - [x] Tela Canais > Telegram e card do Dashboard com status e @ do bot. (06/10/2026)
 - [x] Migration `0004_security_advisor.sql` + teste SQL `supabase/tests/02_testes_rls.sql`. (06/10/2026) — **falta aplicar no Supabase** (Guilherme).
-- [x] `deploy/vps/docker-compose.yml` para o Nginx Proxy Manager (`if-worker`, rede `npm_default`, sem portas, 512 MB, healthcheck) e `docs/DEPLOY-VPS.md`. (06/10/2026) — **falta subir na VPS** (Guilherme).
+- [x] `deploy/vps/docker-compose.yml` para o Nginx Proxy Manager (`if-worker`, rede `npm_default`, sem portas, 512 MB, healthcheck) e `docs/DEPLOY-VPS.md`. (06/10/2026) — no ar na VPS (informado pelo Guilherme em 07/10/2026).
 
 ### Parte B — WhatsApp (próxima sessão)
 - WhatsApp: Evolution API no Docker da VPS; telas QR Code e Código por número; Atualizar grupos; adicionar por link de convite; Recriar instância; webhook de conexão.
@@ -80,9 +80,11 @@ Aceite:
 
 Aceite:
 - [ ] Conectou o número de disparo pelo QR e os grupos aparecem. — parte B.
-- [ ] Bot conectado e o grupo "Ofertas e Promoções BR" aparece sozinho. — **ainda não testado** (depende do deploy). Atenção: se o @OfertasPromocoesBR_bot já é admin desse grupo, ele **não** aparece sozinho (limitação do Telegram); para o aceite, remova o bot do grupo e adicione de novo como admin, ou use "Adicionar por @".
-- [ ] Mensagem de teste enviada para 1 grupo WA e 1 grupo TG pela tela. — TG **ainda não testado** (depende do deploy); WA na parte B.
-- [ ] Worker responde `GET /health` via HTTPS na VPS (pendência da Fase 0). — **ainda não testado**.
+- [x] Bot conectado e o grupo "Ofertas e Promoções BR" aparece sozinho. — validado em produção pelo Guilherme em 07/10/2026: bot conectado e o grupo apareceu sozinho pelo `my_chat_member`.
+- [ ] Mensagem de teste enviada para 1 grupo WA e 1 grupo TG pela tela. — **TG validado em produção** pelo Guilherme em 07/10/2026 (mensagem de teste enviada pela tela). WA **pendente** (parte B; depende do número de teste).
+- [x] Worker responde `GET /health` via HTTPS na VPS (pendência da Fase 0). — validado em produção pelo Guilherme em 07/10/2026.
+
+Validado em produção em 07/10/2026 (informado pelo Guilherme): `/health` respondendo pelo HTTPS; bot conectado; grupo "Ofertas e Promoções BR" apareceu sozinho pelo `my_chat_member`; mensagem de teste TG enviada pela tela. Chave do navegador: a `VITE_SUPABASE_ANON_KEY` do Netlify agora guarda a chave publishable (`sb_publishable_...`); o painel aceita `VITE_SUPABASE_PUBLISHABLE_KEY` com fallback para o nome antigo (nada a trocar no Netlify).
 
 O que foi verificado de verdade em 06/10/2026 (sem Telegram nem Supabase reais):
 - 87 testes Vitest no worker: middleware de conta (sem token, token inválido, usuário sem conta), isolamento A × B em todas as rotas e em cada função de `src/db.ts` com um banco em memória **sem RLS** (como a service_role), criptografia (ida e volta, chave errada, outra conta, byte alterado), parser do `my_chat_member` (adicionado, promovido, removido, rebaixado, canal sem permissão), segredo do webhook (sem header, errado, de outra conta), `migrate_to_chat_id`, 403, limite do teste, CORS. Conferido por mutação: tirar o filtro de `account_id` de qualquer função de `db.ts`, aceitar qualquer segredo, desligar a migração ou o limite derruba pelo menos um teste.

@@ -17,7 +17,7 @@ Status: Fases 0 e 1 concluídas; Fase 2 parte A (Telegram + worker em produção
 ```bash
 corepack enable            # usa o pnpm da versão fixada no package.json
 pnpm install
-cp apps/web/.env.example apps/web/.env.local   # preencher URL e anon key do Supabase
+cp apps/web/.env.example apps/web/.env.local   # preencher URL e chave publishable do Supabase
 pnpm dev                   # painel em http://localhost:5173
 cp apps/worker/.env.example apps/worker/.env       # preencher (ver o arquivo)
 pnpm dev:worker            # worker em http://localhost:3000/health
