@@ -400,14 +400,17 @@ export async function salvarCredencialMarketplace(
   );
 }
 
-/** Resultado de teste numa credencial que JÁ existe. Nunca cria linha nem mexe no segredo. */
+/**
+ * Resultado de teste numa credencial que JÁ existe. Nunca cria linha nem mexe no segredo.
+ * Não mexe em updated_at: ele marca quando o segredo foi salvo (o painel mostra "•••• salvo em {data}").
+ */
 export async function registrarTesteMarketplace(
   db: Db,
   contaId: string,
   marketplace: string,
   d: { ok: boolean; erro: string | null; testadoEm: string; status?: string },
 ): Promise<void> {
-  const campos: Record<string, unknown> = { last_test_at: d.testadoEm, last_test_ok: d.ok, last_error: d.erro, updated_at: d.testadoEm };
+  const campos: Record<string, unknown> = { last_test_at: d.testadoEm, last_test_ok: d.ok, last_error: d.erro };
   if (d.status) campos.status = d.status;
   checar(await db.from('marketplace_credentials').update(campos).eq('account_id', contaId).eq('marketplace', marketplace));
 }
