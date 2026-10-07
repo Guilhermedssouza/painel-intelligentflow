@@ -1,0 +1,5 @@
+{
+  "_sintetica": "Fixture SINTÉTICA: erro GraphQL da Open API Shopee (código 10020).",
+  "errors": [{ "message": "error [10020]: Invalid Signature", "extensions": { "code": 10020, "message": "Invalid Signature" } }],
+  "data": null
+}

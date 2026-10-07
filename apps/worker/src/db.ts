@@ -341,3 +341,77 @@ export async function criarAviso(
   if (r.error?.code === UNICO_VIOLADO) return;
   checar(r);
 }
+
+// ===== Credenciais de marketplace =====
+// A tabela marketplace_credentials é fechada para o navegador (0001): o painel lê a view marketplace_status.
+
+export interface CredencialSalva {
+  publicos: Record<string, string>;
+  segredo: Cifrado | null;
+  status: string;
+  last_test_at: string | null;
+}
+
+export async function credencialMarketplace(db: Db, contaId: string, marketplace: string): Promise<CredencialSalva | null> {
+  const linha = checar(
+    await db
+      .from('marketplace_credentials')
+      .select('public_fields, secret_ciphertext, secret_iv, secret_tag, status, last_test_at')
+      .eq('account_id', contaId)
+      .eq('marketplace', marketplace)
+      .maybeSingle(),
+  ) as Record<string, unknown> | null;
+  if (!linha) return null;
+  const temSegredo = linha.secret_ciphertext && linha.secret_iv && linha.secret_tag;
+  return {
+    publicos: (linha.public_fields as Record<string, string> | null) ?? {},
+    segredo: temSegredo
+      ? { ciphertext: deBytea(linha.secret_ciphertext), iv: deBytea(linha.secret_iv), tag: deBytea(linha.secret_tag) }
+      : null,
+    status: String(linha.status ?? 'nao_configurado'),
+    last_test_at: (linha.last_test_at as string | null) ?? null,
+  };
+}
+
+/** Teste passou: grava (ou troca) a credencial cifrada e marca conectado. */
+export async function salvarCredencialMarketplace(
+  db: Db,
+  contaId: string,
+  marketplace: string,
+  d: { publicos: Record<string, string>; segredo: Cifrado; testadoEm: string },
+): Promise<void> {
+  checar(
+    await db.from('marketplace_credentials').upsert(
+      {
+        account_id: contaId,
+        marketplace,
+        public_fields: d.publicos,
+        secret_ciphertext: paraBytea(d.segredo.ciphertext),
+        secret_iv: paraBytea(d.segredo.iv),
+        secret_tag: paraBytea(d.segredo.tag),
+        status: 'conectado',
+        last_test_at: d.testadoEm,
+        last_test_ok: true,
+        last_error: null,
+        updated_at: d.testadoEm,
+      },
+      { onConflict: 'account_id,marketplace' },
+    ),
+  );
+}
+
+/** Resultado de teste numa credencial que JÁ existe. Nunca cria linha nem mexe no segredo. */
+export async function registrarTesteMarketplace(
+  db: Db,
+  contaId: string,
+  marketplace: string,
+  d: { ok: boolean; erro: string | null; testadoEm: string; status?: string },
+): Promise<void> {
+  const campos: Record<string, unknown> = { last_test_at: d.testadoEm, last_test_ok: d.ok, last_error: d.erro, updated_at: d.testadoEm };
+  if (d.status) campos.status = d.status;
+  checar(await db.from('marketplace_credentials').update(campos).eq('account_id', contaId).eq('marketplace', marketplace));
+}
+
+export async function apagarCredencialMarketplace(db: Db, contaId: string, marketplace: string): Promise<void> {
+  checar(await db.from('marketplace_credentials').delete().eq('account_id', contaId).eq('marketplace', marketplace));
+}

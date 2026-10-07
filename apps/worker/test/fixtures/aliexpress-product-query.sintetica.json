@@ -1,0 +1,87 @@
+{
+  "_sintetica": "Fixture SINTÉTICA: estrutura da documentação de aliexpress.affiliate.product.query (sem chamada real; o proxy da sessão de 07/10/2026 bloqueou api-sg.aliexpress.com). Valores inventados, tracking fictício.",
+  "aliexpress_affiliate_product_query_response": {
+    "resp_result": {
+      "resp_code": 200,
+      "resp_msg": "Call succeeds",
+      "result": {
+        "current_page_no": 1,
+        "current_record_count": 6,
+        "total_record_count": 6,
+        "products": {
+          "product": [
+            {
+              "product_id": 1005006000000001,
+              "product_title": "Fone de Ouvido Bluetooth 5.3 TWS com Cancelamento de Ruído",
+              "product_main_image_url": "https://ae-pic-a1.aliexpress-media.com/kf/S0000000000000001.jpg",
+              "product_detail_url": "https://pt.aliexpress.com/item/1005006000000001.html",
+              "promotion_link": "https://s.click.aliexpress.com/e/_oFicticio1",
+              "target_sale_price": "149.9",
+              "target_sale_price_currency": "BRL",
+              "target_original_price": "279.9",
+              "target_original_price_currency": "BRL",
+              "sale_price": "27.5",
+              "sale_price_currency": "USD",
+              "original_price": "51.4",
+              "evaluate_rate": "92.1%",
+              "lastest_volume": 5321,
+              "discount": "50%",
+              "first_level_category_name": "Consumer Electronics",
+              "promo_code_info": { "promo_code": "BRAE10", "code_value": "R$10 off" }
+            },
+            {
+              "product_id": 1005006000000002,
+              "product_title": "Cabo USB-C 1m",
+              "product_main_image_url": "https://ae-pic-a1.aliexpress-media.com/kf/S0000000000000002.jpg",
+              "product_detail_url": "https://pt.aliexpress.com/item/1005006000000002.html",
+              "promotion_link": "https://s.click.aliexpress.com/e/_oFicticio2",
+              "target_sale_price": "0.99",
+              "target_sale_price_currency": "BRL",
+              "target_original_price": "0.99",
+              "target_original_price_currency": "BRL",
+              "evaluate_rate": "88.0%",
+              "lastest_volume": 120
+            },
+            {
+              "product_id": 1005006000000003,
+              "product_title": "Smartwatch sem link de afiliado",
+              "product_main_image_url": "https://ae-pic-a1.aliexpress-media.com/kf/S0000000000000003.jpg",
+              "product_detail_url": "https://pt.aliexpress.com/item/1005006000000003.html",
+              "target_sale_price": "1234.5",
+              "target_sale_price_currency": "BRL",
+              "target_original_price": "1999",
+              "target_original_price_currency": "BRL",
+              "evaluate_rate": "97%",
+              "lastest_volume": 80
+            },
+            {
+              "product_id": 1005006000000004,
+              "product_title": "Produto sem imagem",
+              "product_detail_url": "https://pt.aliexpress.com/item/1005006000000004.html",
+              "promotion_link": "https://s.click.aliexpress.com/e/_oFicticio4",
+              "target_sale_price": "10.00",
+              "target_sale_price_currency": "BRL"
+            },
+            {
+              "product_id": 1005006000000005,
+              "product_title": "Produto só com preço em dólar",
+              "product_main_image_url": "https://ae-pic-a1.aliexpress-media.com/kf/S0000000000000005.jpg",
+              "promotion_link": "https://s.click.aliexpress.com/e/_oFicticio5",
+              "sale_price": "5.00",
+              "sale_price_currency": "USD"
+            },
+            {
+              "product_id": 1005006000000006,
+              "product_title": "Produto com moeda alvo errada",
+              "product_main_image_url": "https://ae-pic-a1.aliexpress-media.com/kf/S0000000000000006.jpg",
+              "promotion_link": "https://s.click.aliexpress.com/e/_oFicticio6",
+              "target_sale_price": "5.00",
+              "target_sale_price_currency": "USD"
+            }
+          ]
+        }
+      }
+    },
+    "request_id": "2101000000000000000000"
+  }
+}

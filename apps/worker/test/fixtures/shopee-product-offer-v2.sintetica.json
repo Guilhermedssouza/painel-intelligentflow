@@ -1,0 +1,85 @@
+{
+  "_sintetica": "Fixture SINTÉTICA: estrutura de productOfferV2 da Open API de afiliados Shopee BR (sem chamada real; o proxy da sessão de 07/10/2026 bloqueou open-api.affiliate.shopee.com.br). Valores inventados.",
+  "data": {
+    "productOfferV2": {
+      "nodes": [
+        {
+          "itemId": 22000000001,
+          "productName": "Fone Bluetooth i12 TWS Branco",
+          "imageUrl": "https://cf.shopee.com.br/file/br-11134207-00000000000001",
+          "priceMin": "149.9",
+          "priceMax": "159.9",
+          "priceDiscountRate": 46,
+          "ratingStar": "4.8",
+          "sales": 1520,
+          "commissionRate": "0.08",
+          "offerLink": "https://s.shopee.com.br/Ficticio1",
+          "shopName": "Loja Fictícia",
+          "periodStartTime": 1759000000,
+          "periodEndTime": 1760000000
+        },
+        {
+          "itemId": 22000000002,
+          "productName": "Capinha de Celular",
+          "imageUrl": "https://cf.shopee.com.br/file/br-11134207-00000000000002",
+          "priceMin": "0.99",
+          "priceMax": "0.99",
+          "priceDiscountRate": 0,
+          "ratingStar": "4.5",
+          "sales": 30000,
+          "commissionRate": "0.1",
+          "offerLink": "https://s.shopee.com.br/Ficticio2",
+          "shopName": "Loja Fictícia 2",
+          "periodStartTime": 0,
+          "periodEndTime": 0
+        },
+        {
+          "itemId": 22000000003,
+          "productName": "Air Fryer 5L",
+          "imageUrl": "https://cf.shopee.com.br/file/br-11134207-00000000000003",
+          "priceMin": "1234.5",
+          "priceMax": "1300",
+          "priceDiscountRate": 20,
+          "ratingStar": "4.9",
+          "sales": 800,
+          "commissionRate": "0.05",
+          "offerLink": "https://s.shopee.com.br/Ficticio3",
+          "shopName": "Loja Fictícia 3",
+          "periodStartTime": 0,
+          "periodEndTime": 0
+        },
+        {
+          "itemId": 22000000004,
+          "productName": "Produto sem imagem",
+          "imageUrl": "",
+          "priceMin": "10",
+          "priceMax": "10",
+          "priceDiscountRate": 10,
+          "ratingStar": "4.1",
+          "sales": 5,
+          "commissionRate": "0.05",
+          "offerLink": "https://s.shopee.com.br/Ficticio4",
+          "shopName": "Loja Fictícia 4",
+          "periodStartTime": 0,
+          "periodEndTime": 0
+        },
+        {
+          "itemId": 22000000005,
+          "productName": "Produto sem link de afiliado",
+          "imageUrl": "https://cf.shopee.com.br/file/br-11134207-00000000000005",
+          "priceMin": "10",
+          "priceMax": "10",
+          "priceDiscountRate": 10,
+          "ratingStar": "4.1",
+          "sales": 5,
+          "commissionRate": "0.05",
+          "offerLink": null,
+          "shopName": "Loja Fictícia 5",
+          "periodStartTime": 0,
+          "periodEndTime": 0
+        }
+      ],
+      "pageInfo": { "hasNextPage": true }
+    }
+  }
+}
