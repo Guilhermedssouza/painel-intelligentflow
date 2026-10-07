@@ -32,7 +32,17 @@ export class BancoFalso {
     return new Consulta(this, tabela);
   }
 
+  /** Índices únicos PARCIAIS (where …), como automation_runs_uma_por_vez da 0007. */
+  unicasParciais: Record<string, { cols: string[]; onde: (l: Linha) => boolean }[]> = {
+    automation_runs: [{ cols: ['automation_id'], onde: (l) => l.status === 'rodando' }],
+    alerts: [{ cols: ['account_id', 'code'], onde: (l) => l.resolved_at == null }],
+  };
+
   violaUnica(tabela: string, linha: Linha, ignorar?: Linha): boolean {
+    const parcial = (this.unicasParciais[tabela] ?? []).some(
+      (u) => u.onde(linha) && this.linhas(tabela).some((o) => o !== ignorar && u.onde(o) && u.cols.every((c) => o[c] === linha[c])),
+    );
+    if (parcial) return true;
     return (this.unicas[tabela] ?? []).some((cols) =>
       this.linhas(tabela).some((o) => o !== ignorar && cols.every((c) => o[c] === linha[c])),
     );

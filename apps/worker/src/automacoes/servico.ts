@@ -1,0 +1,40 @@
+// Liga as peças das automações: executor da rodada, agendador (tick) e relógio (pg-boss ou memória).
+// O relógio é plugado depois (index.ts), para o app e os testes funcionarem sem banco Postgres direto.
+
+import type { DepsEnvio } from '../envio/enviarItem';
+import { log } from '../log';
+import type { Adaptadores } from '../marketplaces/registro';
+import { recuperarRodadas, tick, type PedidoRodada } from './agendador';
+import { executarRodada, type GatilhoRodada, type ResultadoRodada } from './rodada';
+import { esperarComParada, Paradas } from './paradas';
+
+export interface ServicoAutomacoes {
+  paradas: Paradas;
+  rodar(contaId: string, automacaoId: string, gatilho: GatilhoRodada, programada?: number | null): Promise<ResultadoRodada>;
+  tick(): Promise<{ enfileiradas: PedidoRodada[] }>;
+  recuperar(): Promise<number>;
+  /** Troca o destino das rodadas vencidas (pg-boss em produção). Padrão: roda direto em segundo plano. */
+  usarFila(enfileirar: (p: PedidoRodada) => Promise<void>): void;
+}
+
+export function criarServicoAutomacoes(
+  deps: DepsEnvio & { adaptadores: Adaptadores; esperarRodada?: (ms: number, sinal: AbortSignal) => Promise<void>; segundoPlano?: (p: Promise<unknown>) => void },
+): ServicoAutomacoes {
+  const paradas = new Paradas();
+  const depsRodada = { ...deps, paradas, esperarRodada: deps.esperarRodada ?? esperarComParada };
+  const rodar = (contaId: string, automacaoId: string, gatilho: GatilhoRodada, programada: number | null = null) =>
+    executarRodada(depsRodada, contaId, automacaoId, gatilho, programada);
+  let enfileirar = async (p: PedidoRodada) => {
+    const promessa = rodar(p.contaId, p.automacaoId, 'agenda', p.programada).catch((e) => log.erro(`[automacao] ${(e as Error).message}`));
+    (deps.segundoPlano ?? ((x) => void x))(promessa);
+  };
+  return {
+    paradas,
+    rodar,
+    tick: () => tick({ db: deps.db, agora: deps.agora, enfileirarRodada: (p) => enfileirar(p) }),
+    recuperar: () => recuperarRodadas(deps.db, deps.agora()),
+    usarFila: (f) => {
+      enfileirar = f;
+    },
+  };
+}

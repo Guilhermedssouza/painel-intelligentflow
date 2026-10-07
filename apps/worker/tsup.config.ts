@@ -5,7 +5,7 @@ import { defineConfig } from 'tsup';
 export default defineConfig({
   entry: ['src/index.ts'],
   format: ['esm'],
-  target: 'node20',
+  target: 'node22', // pg-boss 12 exige Node >= 22.12 (a imagem é node:22-slim)
   platform: 'node',
   noExternal: [/.*/],
   // Alguns pacotes CommonJS chamam require(); no ESM empacotado ele precisa existir.

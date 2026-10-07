@@ -1,7 +1,7 @@
 // Duas contas (A e B) com bot conectado, instância de WhatsApp e destinos, prontas para os testes.
 
 import { randomBytes } from 'node:crypto';
-import { criarApp } from '../src/app';
+import { criarApp, criarServicoDoApp, type Deps } from '../src/app';
 import { cifrar, paraBytea } from '../src/cripto';
 import { contextoToken } from '../src/telegram/rotas';
 import { hashSegredo } from '../src/telegram/segredo';
@@ -37,6 +37,8 @@ export function cenario(
     adaptadores?: Adaptadores;
     imagem?: FerramentasImagem;
     aleatorio?: () => number;
+    /** Espera entre posts da rodada (o teste avança o relógio). */
+    esperarRodada?: (ms: number, sinal: AbortSignal) => Promise<void>;
   } = {},
 ) {
   const chave = randomBytes(32);
@@ -85,7 +87,7 @@ export function cenario(
   const esperas: number[] = [];
 
   const usuarios: Record<string, string> = { [A.jwt]: A.user, [B.jwt]: B.user };
-  const app = criarApp({
+  const depsApp: Deps = {
     db: banco,
     validarToken: async (jwt) => usuarios[jwt] ?? null,
     chamarTelegram: tg.chamar,
@@ -100,7 +102,10 @@ export function cenario(
     segundoPlano: (p) => void emSegundoPlano.push(p),
     esperarEnvio: async (ms) => void esperas.push(ms),
     aleatorio: opcoes.aleatorio ?? (() => 0.5),
-  });
+    esperarRodada: opcoes.esperarRodada,
+  };
+  const automacoes = criarServicoDoApp(depsApp);
+  const app = criarApp({ ...depsApp, automacoes });
   const aguardarEnvios = async () => {
     while (emSegundoPlano.length) await emSegundoPlano.shift();
   };
@@ -122,5 +127,5 @@ export function cenario(
 
   const canalWa = (conta: string) => banco.linhas('channel_whatsapp').find((l) => l.account_id === conta);
 
-  return { app, banco, tg, evo, chave, pedir, canal, canalWa, destino, aguardarEnvios, esperas };
+  return { app, banco, tg, evo, chave, pedir, canal, canalWa, destino, aguardarEnvios, esperas, automacoes };
 }

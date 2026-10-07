@@ -1,0 +1,511 @@
+// Rodada de uma automação (Fase 4A):
+//   buscar fresco → filtrar → dedupe (grupo e DESTINO) → enfileirar → reservar itens → rebusca dos velhos →
+//   variedade → enviar por canal (Telegram e WhatsApp em paralelo, cada um com seus itens por rodada e seu
+//   intervalo aleatório entre posts) → registrar dispatches → fechar a rodada.
+//
+// Garantias:
+// - uma rodada por automação por vez (índice único parcial em automation_runs);
+// - tetos POR DESTINO (hora/dia, somando todas as automações e o manual) e por instância do WhatsApp, conferidos no
+//   banco ANTES DE CADA POST (duas automações no mesmo canal não estouram o teto);
+// - dedupe por destino conferido de novo antes de cada post (outra automação pode ter mandado o produto agora);
+// - WhatsApp desconectado: a rodada segue só no Telegram, sem erro e sem esperar;
+// - "Pausar todas", desligar a automação, fim da janela e 3 falhas seguidas num destino param a rodada no ponto;
+// - o que não saiu volta para a fila ('pendente'); a rodada registra quantos saíram e por quê parou.
+
+import {
+  FALHAS_SEGUIDAS_PAUSA,
+  ROTULO_TETO,
+  contarDescartes,
+  deveriaPausar,
+  ehGrupoGeral,
+  janelaAtual,
+  marketplaceInfo,
+  ordenarComVariedade,
+  podeReceber,
+  proximaCategoria,
+  sortearIntervaloMs,
+  tetosDeConfig,
+  totalDescartados,
+  type CanalEnvio,
+  type ContagemDescarte,
+  type LinhaFila,
+  type LinhaGrupo,
+  type Marketplace,
+} from '@intelligentflow/core';
+import { abrirAlerta } from '../alertas';
+import { itemDaBusca } from '../busca/rotas';
+import { executarBusca } from '../busca/pipeline';
+import type { Destino } from '../db';
+import {
+  anterioresDoGrupo,
+  anterioresDosDestinos,
+  enviadosNoCanal,
+  enviadosNoDestino,
+  finalizarItem,
+  inserirItens,
+  itensEnviadosDoGrupo,
+} from '../dbFila';
+import { destinosDoGrupo, grupoDaConta, marketplacesConectados } from '../dbGrupos';
+import {
+  conferirItemVelho,
+  destinosRepetidos,
+  enviarAoDestino,
+  gravarResultado,
+  lerContextoCanais,
+  renderPorCanal,
+  whatsappConectado,
+  INTERVALO_WA_MAX_MS,
+  INTERVALO_WA_MIN_MS,
+  type DepsEnvio,
+} from '../envio/enviarItem';
+import { log } from '../log';
+import { lojaPronta, type LojaPronta } from '../marketplaces/lojaPronta';
+import type { Adaptadores } from '../marketplaces/registro';
+import { inicioDoDiaBrasilia } from '../tempo';
+import {
+  automacaoDaConta,
+  configuracoes,
+  finalizarRodada,
+  idsGruposDaAutomacao,
+  iniciarRodada,
+  itensDaRodada,
+  liberarItem,
+  reservarItens,
+  marcarUltimoDisparo,
+  pausarAutomacao,
+  salvarEstadoAutomacao,
+  ultimosStatusNoDestino,
+  type EstadoAutomacao,
+  type LinhaAutomacao,
+  type LinhaRodada,
+} from './db';
+import type { Paradas } from './paradas';
+
+export interface DepsRodada extends DepsEnvio {
+  adaptadores: Adaptadores;
+  paradas: Paradas;
+  /** Espera entre posts do mesmo canal; termina antes se a rodada for parada (o teste avança o relógio). */
+  esperarRodada: (ms: number, sinal: AbortSignal) => Promise<void>;
+}
+
+export type GatilhoRodada = 'agenda' | 'manual';
+
+export type ResultadoRodada =
+  | { iniciada: false; motivo: string }
+  | { iniciada: true; runId: string; status: LinhaRodada['status']; enviadosTg: number; enviadosWa: number; motivo: string | null };
+
+const MS_HORA = 3_600_000;
+
+interface Contexto {
+  deps: DepsRodada;
+  contaId: string;
+  auto: LinhaAutomacao;
+  runId: string;
+  gatilho: GatilhoRodada;
+  sinal: AbortSignal;
+  fimJanelaMs: number | null;
+  parada: { status: LinhaRodada['status']; motivo: string } | null;
+  notas: string[];
+  descartes: ContagemDescarte[];
+  origens: Set<string>;
+  lojas: Set<Marketplace>;
+  buscados: number;
+  enfileirados: number;
+  enviadosTg: number;
+  enviadosWa: number;
+}
+
+const nota = (ctx: Contexto, t: string) => {
+  if (!ctx.notas.includes(t)) ctx.notas.push(t);
+};
+
+function somarDescartes(ctx: Contexto, novos: readonly ContagemDescarte[]) {
+  for (const d of novos) {
+    const atual = ctx.descartes.find((x) => x.chave === d.chave);
+    if (atual) atual.total += d.total;
+    else ctx.descartes.push({ ...d });
+  }
+}
+
+/** A rodada deve parar agora? (Pausar todas, automação desligada, fim da janela, parada pedida.) Grava o motivo. */
+async function deveParar(ctx: Contexto): Promise<boolean> {
+  if (ctx.parada) return true;
+  if (ctx.sinal.aborted) {
+    ctx.parada = { status: 'pausada', motivo: String(ctx.sinal.reason ?? 'Rodada parada') };
+    return true;
+  }
+  if (ctx.fimJanelaMs !== null && ctx.deps.agora() >= ctx.fimJanelaMs) {
+    ctx.parada = { status: 'fim_da_janela', motivo: 'A janela de horário terminou: a rodada parou no ponto e o resto fica para a próxima.' };
+    return true;
+  }
+  const cfg = await configuracoes(ctx.deps.db, ctx.contaId);
+  if (cfg.paused_all) {
+    ctx.parada = { status: 'pausada', motivo: 'Todas as automações foram pausadas.' };
+    return true;
+  }
+  if (ctx.gatilho === 'agenda') {
+    const auto = await automacaoDaConta(ctx.deps.db, ctx.contaId, ctx.auto.id);
+    if (!auto?.dispatch_enabled) {
+      ctx.parada = { status: 'pausada', motivo: auto?.paused_reason ?? 'A automação foi desligada.' };
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Loja da vez no Mix: sorteada entre as do Mix (vazio = todas as conectadas com adaptador), sem repetir a anterior. */
+export function sortearLojaMix(opcoes: readonly Marketplace[], anterior: Marketplace | undefined, aleatorio: () => number): Marketplace | null {
+  if (!opcoes.length) return null;
+  const pool = opcoes.length > 1 && anterior ? opcoes.filter((m) => m !== anterior) : [...opcoes];
+  return pool[Math.min(pool.length - 1, Math.floor(aleatorio() * pool.length))]!;
+}
+
+interface Pronto {
+  item: LinhaFila;
+  repetidos: Set<string>;
+  enviados: number;
+  falhas: string[];
+  tentou: boolean;
+}
+
+/** Envia os itens da rodada num canal, em ordem, com o intervalo aleatório do canal entre posts. */
+async function loopDoCanal(
+  ctx: Contexto,
+  grupo: LinhaGrupo,
+  canal: CanalEnvio,
+  destinos: Destino[],
+  itens: Pronto[],
+  limite: number,
+  canais: Awaited<ReturnType<typeof lerContextoCanais>>,
+): Promise<void> {
+  const { deps, contaId, auto } = ctx;
+  const cfg = await configuracoes(deps.db, contaId);
+  const tetos = tetosDeConfig(cfg);
+  const porRodada = { telegram: auto.items_per_round_tg, whatsapp: auto.items_per_round_wa };
+  const usoNaRodada = new Map<string, number>();
+  const cheios = new Set<string>();
+  const [gapMin, gapMax] = canal === 'telegram' ? [auto.gap_tg_min_s, auto.gap_tg_max_s] : [auto.gap_wa_min_s, auto.gap_wa_max_s];
+  let postsNoCanal = 0;
+
+  for (const p of itens.slice(0, limite)) {
+    if (await deveParar(ctx)) break;
+    const alvo = destinos.filter((d) => !p.repetidos.has(d.id) && !cheios.has(d.id));
+    if (!alvo.length) {
+      if (destinos.every((d) => cheios.has(d.id))) break;
+      continue;
+    }
+    if (postsNoCanal > 0) {
+      await deps.esperarRodada(sortearIntervaloMs(gapMin, gapMax, deps.aleatorio), ctx.sinal);
+      if (await deveParar(ctx)) break;
+    }
+    const render = renderPorCanal(p.item, grupo);
+    let saiuNoCanal = false;
+    let primeiroWa = true;
+    for (const d of alvo) {
+      // (i) outro grupo/automação pode ter mandado o mesmo produto neste destino agora há pouco.
+      if ((await destinosRepetidos(deps, contaId, p.item, grupo, [d])).has(d.id)) {
+        nota(ctx, 'Item pulado num destino: o produto já tinha saído lá (dedupe por destino).');
+        continue;
+      }
+      // Tetos (somando todas as automações e o manual), conferidos no banco antes de cada post.
+      const agora = deps.agora();
+      const uso = {
+        canal,
+        nestaRodada: usoNaRodada.get(d.id) ?? 0,
+        ultimaHora: await enviadosNoDestino(deps.db, contaId, d.id, new Date(agora - MS_HORA).toISOString()),
+        hoje: await enviadosNoDestino(deps.db, contaId, d.id, inicioDoDiaBrasilia(agora)),
+      };
+      const instancia = canal === 'whatsapp' ? await enviadosNoCanal(deps.db, contaId, 'whatsapp', new Date(agora - MS_HORA).toISOString()) : 0;
+      const pode = podeReceber(uso, porRodada, tetos, instancia);
+      if (!pode.ok) {
+        cheios.add(d.id);
+        nota(ctx, `${d.name ?? d.external_id}: ${ROTULO_TETO[pode.motivo]} atingido; o resto fica para a próxima rodada.`);
+        continue;
+      }
+      if (canal === 'whatsapp') {
+        if (!primeiroWa) await deps.esperar(Math.round(INTERVALO_WA_MIN_MS + deps.aleatorio() * (INTERVALO_WA_MAX_MS - INTERVALO_WA_MIN_MS)));
+        primeiroWa = false;
+      }
+      p.tentou = true;
+      const r = await enviarAoDestino(deps, canais, contaId, p.item, grupo, d, render);
+      await gravarResultado(deps, contaId, p.item, grupo, d, r, { automationId: auto.id, runId: ctx.runId });
+      if (r.ok) {
+        p.enviados++;
+        saiuNoCanal = true;
+        usoNaRodada.set(d.id, (usoNaRodada.get(d.id) ?? 0) + 1);
+        continue;
+      }
+      p.falhas.push(`${canal === 'telegram' ? 'Telegram' : 'WhatsApp'} (${d.name ?? d.external_id}): ${r.motivo}`);
+      // Pausa automática após 3 falhas seguidas no mesmo destino + aviso crítico.
+      const ultimos = await ultimosStatusNoDestino(deps.db, contaId, auto.id, d.id, FALHAS_SEGUIDAS_PAUSA);
+      if (deveriaPausar(ultimos)) {
+        const motivo = `Pausada sozinha: ${FALHAS_SEGUIDAS_PAUSA} falhas seguidas em "${d.name ?? d.external_id}" (último erro: ${r.motivo}).`;
+        const iso = new Date(deps.agora()).toISOString();
+        await pausarAutomacao(deps.db, contaId, auto.id, motivo, iso);
+        await abrirAlerta(
+          deps.db,
+          contaId,
+          { level: 'critico', code: `automacao_pausada:${auto.id}`, message: `Automação "${grupo.name}" pausada: ${FALHAS_SEGUIDAS_PAUSA} falhas seguidas em "${d.name ?? d.external_id}". Último erro: ${r.motivo}`, action_label: 'Ver automações', action_href: '/automacoes' },
+          iso,
+        );
+        log.aviso(`[automacao] pausada por falhas: conta=${contaId} automacao=${auto.id} destino=${d.id}`);
+        ctx.parada = { status: 'pausada', motivo };
+        break;
+      }
+    }
+    if (saiuNoCanal) {
+      postsNoCanal++;
+      if (canal === 'telegram') ctx.enviadosTg++;
+      else ctx.enviadosWa++;
+    }
+    if (ctx.parada) break;
+  }
+}
+
+/** Uma rodada de UM grupo de disparo (a automação de grupo tem um; o Mix, vários). */
+async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Marketplace[]): Promise<void> {
+  const { deps, contaId, auto } = ctx;
+  const agora = deps.agora();
+  const agoraIso = new Date(agora).toISOString();
+
+  const destinos = (await destinosDoGrupo(deps.db, contaId, grupo.id)).filter((d) => d.active);
+  const canais = await lerContextoCanais(deps, contaId);
+  const tg = destinos.filter((d) => d.channel === 'telegram');
+  let wa = auto.send_whatsapp ? destinos.filter((d) => d.channel === 'whatsapp') : [];
+  if (wa.length && (!whatsappConectado(canais) || !deps.evolution)) {
+    nota(ctx, 'WhatsApp desconectado: a rodada seguiu só no Telegram.');
+    wa = [];
+  }
+  const limTg = tg.length ? auto.items_per_round_tg : 0;
+  const limWa = wa.length ? auto.items_per_round_wa : 0;
+  if (!limTg && !limWa) {
+    nota(ctx, `"${grupo.name}": nenhum destino ativo para esta rodada.`);
+    return;
+  }
+
+  // Máx./dia do grupo vale na automação (o manual só avisa).
+  const hoje = await itensEnviadosDoGrupo(deps.db, contaId, grupo.id, inicioDoDiaBrasilia(agora));
+  const restante = grupo.max_offers_day - hoje;
+  if (restante <= 0) {
+    nota(ctx, `"${grupo.name}": máx./dia do grupo atingido (${grupo.max_offers_day}).`);
+    return;
+  }
+  const meta = Math.min(Math.max(limTg, limWa), restante);
+
+  // 1) Buscar fresco.
+  const lojas: LojaPronta[] = [];
+  for (const m of lojasDoGrupo.filter((x) => grupo.marketplaces.includes(x))) {
+    const l = await lojaPronta(deps.db, deps.chave, deps.adaptadores, contaId, m);
+    if (l) lojas.push(l);
+  }
+  const frescos: string[] = [];
+  if (lojas.length) {
+    const estado: EstadoAutomacao = { ...(auto.state ?? {}) };
+    let categoriaAliExpress: string | undefined;
+    if (ehGrupoGeral(grupo) && lojas.some((l) => l.marketplace === 'aliexpress')) {
+      categoriaAliExpress = proximaCategoria(estado.categoria_aliexpress ?? null);
+      estado.categoria_aliexpress = categoriaAliExpress;
+      auto.state = estado;
+      await salvarEstadoAutomacao(deps.db, contaId, auto.id, estado);
+    }
+    const desde = new Date(agora - grupo.dedupe_days * 86_400_000).toISOString();
+    const anteriores = await anterioresDoGrupo(deps.db, contaId, grupo.id, desde);
+    const porDestino = await anterioresDosDestinos(deps.db, contaId, [...tg, ...wa].map((d) => d.id), desde);
+    try {
+      const r = await executarBusca({
+        grupo,
+        lojas,
+        quantidade: meta,
+        filtroRapido: 'sem',
+        anteriores,
+        anterioresDestinos: [...porDestino.values()].flat(),
+        categoriaAliExpress,
+        agora: new Date(agora),
+      });
+      const aceitas = r.lojas.flatMap((l) => l.aceitas);
+      const novos = await inserirItens(deps.db, contaId, grupo.id, aceitas.map(itemDaBusca), agoraIso, 'automacao');
+      frescos.push(...novos.map((n) => n.id));
+      ctx.buscados += r.vieram;
+      ctx.enfileirados += novos.length;
+      somarDescartes(ctx, r.descartes);
+      for (const l of r.lojas) {
+        ctx.lojas.add(l.marketplace);
+        if (l.erro) nota(ctx, `${marketplaceInfo(l.marketplace).nome}: ${l.erro}`);
+      }
+      for (const a of aceitas) if (a.origem) ctx.origens.add(a.origem);
+      if (categoriaAliExpress) ctx.origens.add(categoriaAliExpress);
+    } catch (e) {
+      log.erro(`[automacao] busca falhou: conta=${contaId} grupo=${grupo.id}: ${(e as Error).message}`);
+      nota(ctx, `"${grupo.name}": a busca falhou; a rodada usou só o que já estava na fila.`);
+    }
+  } else {
+    nota(ctx, `"${grupo.name}": nenhuma loja pronta para buscar (confira em Marketplaces); a rodada usou só a fila.`);
+  }
+
+  // 2) Reservar itens (frescos primeiro, depois os pendentes mais antigos).
+  const reservados = await reservarItens(deps.db, contaId, grupo.id, ctx.runId, {
+    primeiro: frescos,
+    limite: meta * 2 + 4,
+    soAprovados: grupo.require_approval,
+    agoraIso,
+  });
+
+  // 3) Rebusca dos velhos e dedupe por destino.
+  const prontos: Pronto[] = [];
+  const todos = [...tg, ...wa];
+  for (const item of reservados) {
+    if (prontos.length >= meta || (await deveParar(ctx))) {
+      await liberarItem(deps.db, contaId, item.id);
+      continue;
+    }
+    const conf = await conferirItemVelho(deps, contaId, item, grupo);
+    if (conf.acao === 'descartar') {
+      await finalizarItem(deps.db, contaId, item.id, { status: 'pulado', erro: conf.motivo, agoraIso: new Date(deps.agora()).toISOString() });
+      somarDescartes(ctx, [{ chave: 'rebusca', rotulo: 'Rebusca antes de enviar (sumiu ou mudou de preço)', total: 1 }]);
+      continue;
+    }
+    if (conf.acao === 'adiar') {
+      await liberarItem(deps.db, contaId, item.id, conf.motivo);
+      nota(ctx, conf.motivo);
+      continue;
+    }
+    const repetidos = await destinosRepetidos(deps, contaId, conf.item, grupo, todos);
+    if (todos.every((d) => repetidos.has(d.id))) {
+      await finalizarItem(deps.db, contaId, item.id, {
+        status: 'pulado',
+        erro: 'Repetido: esse produto já saiu em todos os destinos do grupo dentro do período sem repetir.',
+        agoraIso: new Date(deps.agora()).toISOString(),
+      });
+      somarDescartes(ctx, contarDescartes(['repetido_destino']));
+      continue;
+    }
+    prontos.push({ item: conf.item, repetidos, enviados: 0, falhas: [], tentou: false });
+  }
+
+  // 4) Variedade: no máximo 2 seguidos da mesma origem; lojas intercaladas.
+  const ordenados = ordenarComVariedade(prontos.map((p) => ({ ...p, origem: p.item.origin ?? p.item.marketplace, marketplace: p.item.marketplace }))).map(
+    ({ item, repetidos, enviados, falhas, tentou }) => ({ item, repetidos, enviados, falhas, tentou }),
+  );
+
+  // 5) Envio: Telegram e WhatsApp em paralelo, cada um no seu ritmo.
+  await Promise.all([loopDoCanal(ctx, grupo, 'telegram', tg, ordenados, limTg, canais), loopDoCanal(ctx, grupo, 'whatsapp', wa, ordenados, limWa, canais)]);
+
+  // 6) Status final de cada item.
+  const fimIso = new Date(deps.agora()).toISOString();
+  for (const p of ordenados) {
+    if (p.enviados > 0) await finalizarItem(deps.db, contaId, p.item.id, { status: 'enviado', erro: p.falhas.join(' | ').slice(0, 500) || null, agoraIso: fimIso });
+    else if (p.tentou) await finalizarItem(deps.db, contaId, p.item.id, { status: 'falhou', erro: p.falhas.join(' | ').slice(0, 500) || 'Falhou', agoraIso: fimIso });
+    else await liberarItem(deps.db, contaId, p.item.id);
+  }
+}
+
+/**
+ * Executa UMA rodada. Não lança: erro inesperado fecha a rodada como 'erro' e devolve os itens à fila.
+ * gatilho 'manual' = "Rodar agora" (respeita tetos e "Pausar todas"; a janela não corta).
+ */
+export async function executarRodada(
+  deps: DepsRodada,
+  contaId: string,
+  automacaoId: string,
+  gatilho: GatilhoRodada,
+  programadaMs: number | null = null,
+): Promise<ResultadoRodada> {
+  const auto = await automacaoDaConta(deps.db, contaId, automacaoId);
+  if (!auto) return { iniciada: false, motivo: 'Automação não encontrada.' };
+  const cfg = await configuracoes(deps.db, contaId);
+  if (cfg.paused_all) return { iniciada: false, motivo: 'Todas as automações estão pausadas. Retome no topo da tela Automações.' };
+  if (gatilho === 'agenda' && !auto.dispatch_enabled) return { iniciada: false, motivo: 'A automação está desligada.' };
+
+  const agora = deps.agora();
+  const runId = await iniciarRodada(deps.db, contaId, auto.id, {
+    trigger: gatilho,
+    programadaIso: programadaMs !== null ? new Date(programadaMs).toISOString() : null,
+    agoraIso: new Date(agora).toISOString(),
+  });
+  if (!runId) return { iniciada: false, motivo: 'Já há uma rodada desta automação em andamento.' };
+
+  const sinal = deps.paradas.registrar(contaId, auto.id);
+  const config = { intervaloMin: auto.interval_min, janelaInicio: auto.window_start, janelaFim: auto.window_end };
+  const ctx: Contexto = {
+    deps,
+    contaId,
+    auto,
+    runId,
+    gatilho,
+    sinal,
+    fimJanelaMs: gatilho === 'agenda' ? (janelaAtual(config, agora)?.fimMs ?? agora) : null,
+    parada: null,
+    notas: [],
+    descartes: [],
+    origens: new Set(),
+    lojas: new Set(),
+    buscados: 0,
+    enfileirados: 0,
+    enviadosTg: 0,
+    enviadosWa: 0,
+  };
+
+  let status: LinhaRodada['status'] = 'concluida';
+  let motivo: string | null = null;
+  try {
+    const grupos: LinhaGrupo[] = [];
+    for (const id of await idsGruposDaAutomacao(deps.db, contaId, auto.id)) {
+      const g = await grupoDaConta(deps.db, contaId, id);
+      if (g?.active) grupos.push(g);
+    }
+    if (!grupos.length) nota(ctx, 'Nenhum grupo de disparo ativo nesta automação.');
+
+    if (auto.kind === 'mix') {
+      const conectadas = (await marketplacesConectados(deps.db, contaId)).filter((m) => deps.adaptadores[m]);
+      const opcoes = auto.mix_marketplaces.length ? auto.mix_marketplaces.filter((m) => conectadas.includes(m)) : conectadas;
+      const loja = sortearLojaMix(opcoes, auto.state?.ultima_loja_mix, deps.aleatorio);
+      if (!loja) nota(ctx, 'Mix: nenhuma loja conectada para sortear.');
+      else {
+        const estado = { ...(auto.state ?? {}), ultima_loja_mix: loja };
+        auto.state = estado;
+        await salvarEstadoAutomacao(deps.db, contaId, auto.id, estado);
+        nota(ctx, `Mix: loja sorteada nesta rodada: ${marketplaceInfo(loja).nome}.`);
+        for (const g of grupos.filter((x) => x.marketplaces.includes(loja))) {
+          if (await deveParar(ctx)) break;
+          await rodadaDoGrupo(ctx, g, [loja]);
+        }
+      }
+    } else {
+      for (const g of grupos) {
+        if (await deveParar(ctx)) break;
+        await rodadaDoGrupo(ctx, g, g.marketplaces);
+      }
+    }
+    if (ctx.parada) {
+      status = ctx.parada.status;
+      motivo = ctx.parada.motivo;
+    }
+  } catch (e) {
+    status = 'erro';
+    motivo = 'Erro inesperado na rodada (veja os logs do worker).';
+    log.erro(`[automacao] rodada falhou: conta=${contaId} automacao=${auto.id} run=${runId}: ${(e as Error).name}: ${(e as Error).message}`);
+    // Nada fica preso em 'enviando'.
+    for (const i of await itensDaRodada(deps.db, contaId, runId).catch(() => [])) await liberarItem(deps.db, contaId, i.id).catch(() => undefined);
+  } finally {
+    deps.paradas.remover(contaId, auto.id, sinal);
+  }
+
+  const fimIso = new Date(deps.agora()).toISOString();
+  await finalizarRodada(deps.db, contaId, runId, {
+    status,
+    reason: motivo,
+    finished_at: fimIso,
+    marketplaces: [...ctx.lojas],
+    origins: [...ctx.origens],
+    fetched: ctx.buscados,
+    queued: ctx.enfileirados,
+    sent_tg: ctx.enviadosTg,
+    sent_wa: ctx.enviadosWa,
+    discarded: totalDescartados(ctx.descartes),
+    discards: ctx.descartes,
+    notes: ctx.notas,
+  }).catch((e) => log.erro(`[automacao] não gravei o fim da rodada ${runId}: ${(e as Error).message}`));
+  if (ctx.enviadosTg + ctx.enviadosWa > 0) await marcarUltimoDisparo(deps.db, contaId, auto.id, fimIso).catch(() => undefined);
+  log.info(`[automacao] rodada ${status}: conta=${contaId} automacao=${auto.id} tg=${ctx.enviadosTg} wa=${ctx.enviadosWa} buscados=${ctx.buscados} fila=${ctx.enfileirados}`);
+  return { iniciada: true, runId, status, enviadosTg: ctx.enviadosTg, enviadosWa: ctx.enviadosWa, motivo };
+}
