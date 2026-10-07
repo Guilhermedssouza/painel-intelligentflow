@@ -9,3 +9,5 @@ export * from './grupo';
 export * from './fila';
 export * from './similaridade';
 export * from './geral';
+export * from './agenda';
+export * from './rodada';
