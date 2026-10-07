@@ -1,10 +1,9 @@
-import { AlertTriangle, MessageCircle } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 import { useAuth } from '@/auth/AuthProvider';
 import { PageHeader } from '@/components/PageHeader';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { CartaoTelegram } from './canais/CartaoTelegram';
+import { CartaoWhatsApp } from './canais/CartaoWhatsApp';
 
 const BOAS_PRATICAS = [
   'Use um número dedicado para disparos, não seu WhatsApp pessoal.',
@@ -20,36 +19,7 @@ export function Canais() {
     <>
       <PageHeader titulo="Canais de Disparo" subtitulo="Conecte o WhatsApp e o Telegram que vão enviar as ofertas." />
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between gap-2">
-              <CardTitle className="flex items-center gap-2">
-                <MessageCircle className="size-5 text-success" /> WhatsApp
-              </CardTitle>
-              <Badge variant="secondary">Não conectado</Badge>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <p className="rounded-lg border bg-muted px-3 py-2 text-xs text-muted-foreground">
-              O WhatsApp chega na próxima etapa da Fase 2. Por enquanto, só o Telegram funciona.
-            </p>
-            <div className="flex gap-1 rounded-lg bg-muted p-1 text-sm">
-              <span className="flex-1 rounded-md bg-card px-3 py-1.5 text-center font-medium shadow-sm">QR Code</span>
-              <span className="flex-1 px-3 py-1.5 text-center text-muted-foreground">Código por número</span>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="brand" disabled>
-                Gerar QR Code
-              </Button>
-              <Button variant="outline" disabled>
-                Recriar instância
-              </Button>
-              <Button variant="ghost" disabled>
-                Desconectar
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+        <CartaoWhatsApp />
 
         <CartaoTelegram />
       </div>

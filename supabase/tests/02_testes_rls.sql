@@ -1,6 +1,6 @@
--- Testes de isolamento entre contas e dos privilégios da migration 0004.
+-- Testes de isolamento entre contas e dos privilégios das migrations 0004 e 0005.
 -- Roda tudo dentro de uma transação e desfaz no fim (rollback): não deixa dado para trás.
--- Pode ser colado no SQL Editor do Supabase (depois da 0004) ou rodado local (supabase/tests/README.md).
+-- Pode ser colado no SQL Editor do Supabase (depois da 0005) ou rodado local (supabase/tests/README.md).
 -- Se algo estiver errado, para com "FALHOU: ..."; se tudo passar, termina com o aviso "RLS OK".
 begin;
 
@@ -23,6 +23,9 @@ insert into marketplace_credentials (account_id, marketplace, secret_ciphertext,
   select account_id, 'aliexpress', '\x01'::bytea, 'conectado' from t_contas where user_id = '00000000-0000-4000-a000-00000000000a';
 insert into destinations (account_id, channel, external_id, name)
   select account_id, 'telegram', '-1001', 'Grupo da A' from t_contas where user_id = '00000000-0000-4000-a000-00000000000a';
+insert into channel_whatsapp (account_id, instance_name, status, phone, webhook_secret_ciphertext, webhook_secret_iv, webhook_secret_tag)
+  select account_id, 'if-testea00', 'conectado', '5511999999999', '\x01'::bytea, '\x02'::bytea, '\x03'::bytea
+  from t_contas where user_id = '00000000-0000-4000-a000-00000000000a';
 
 -- ===== Privilégios (0004) =====
 do $$ begin
@@ -35,6 +38,11 @@ do $$ begin
                and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))) then
     raise exception 'FALHOU: rls_auto_enable ainda executável por anon/authenticated';
   end if;
+  -- 0005: o segredo do webhook da Evolution nunca vai para o navegador.
+  if has_column_privilege('authenticated', 'public.channel_whatsapp', 'webhook_secret_ciphertext', 'select') then raise exception 'FALHOU: navegador lê o segredo do webhook WA'; end if;
+  if has_column_privilege('authenticated', 'public.channel_whatsapp', 'webhook_secret_iv', 'select') then raise exception 'FALHOU: navegador lê o iv do segredo WA'; end if;
+  if not has_column_privilege('authenticated', 'public.channel_whatsapp', 'status', 'select') then raise exception 'FALHOU: navegador não lê o status do WhatsApp (card do Dashboard)'; end if;
+  if has_table_privilege('authenticated', 'public.channel_whatsapp', 'update') or has_table_privilege('authenticated', 'public.channel_whatsapp', 'insert') then raise exception 'FALHOU: navegador escreve em channel_whatsapp'; end if;
 end $$;
 
 -- ===== Usuário B logado =====
@@ -46,6 +54,7 @@ declare n int;
 begin
   if (select count(*) from marketplace_status) <> 0 then raise exception 'FALHOU: conta B vê a credencial da conta A em marketplace_status'; end if;
   if (select count(*) from destinations) <> 0 then raise exception 'FALHOU: conta B vê destino da conta A'; end if;
+  if (select count(status) from channel_whatsapp) <> 0 then raise exception 'FALHOU: conta B vê o WhatsApp da conta A'; end if;
   if (select count(*) from accounts) <> 1 then raise exception 'FALHOU: conta B vê % contas', (select count(*) from accounts); end if;
 
   update destinations set name = 'invadido' where external_id = '-1001';
@@ -64,6 +73,12 @@ begin
     raise exception 'FALHOU: navegador lê marketplace_credentials';
   exception when insufficient_privilege then null;
   end;
+
+  begin
+    perform webhook_secret_ciphertext from channel_whatsapp;
+    raise exception 'FALHOU: navegador lê o segredo do webhook WA';
+  exception when insufficient_privilege then null;
+  end;
 end $$;
 
 -- ===== Usuário A logado =====
@@ -71,6 +86,7 @@ select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-0000000
 do $$ begin
   if (select count(*) from marketplace_status where configured) <> 1 then raise exception 'FALHOU: conta A não vê a própria credencial'; end if;
   if (select count(*) from destinations) <> 1 then raise exception 'FALHOU: conta A não vê o próprio destino'; end if;
+  if (select count(status) from channel_whatsapp where status = 'conectado') <> 1 then raise exception 'FALHOU: conta A não vê o próprio WhatsApp'; end if;
   if (select count(*) from account_members) <> 1 then raise exception 'FALHOU: account_members da conta A'; end if;
   if (select count(*) from profiles) <> 1 then raise exception 'FALHOU: profiles da conta A'; end if;
 end $$;

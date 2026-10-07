@@ -1,5 +1,6 @@
 # Painel (apps/web) no Netlify. Base = raiz do repo, para o pnpm enxergar o workspace (packages/core).
-# Variáveis obrigatórias no Netlify: VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY e VITE_WORKER_URL.
+# Variáveis obrigatórias no Netlify: VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY (ou o nome antigo
+# VITE_SUPABASE_ANON_KEY, com a mesma chave sb_publishable_...) e VITE_WORKER_URL.
 # Se o endereço do worker mudar, troque também o connect-src da Content-Security-Policy abaixo.
 
 [build]

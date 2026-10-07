@@ -8,6 +8,8 @@
         │ HTTPS + access_token do Supabase        pg-boss (fila) │  │ service_role
         ▼                                                        ▼  │
 [Nginx Proxy Manager na VPS] ──rede npm_default──> [Worker Node "if-worker" (Docker), api.intelligentflow.app.br]
+                                   │  rede if_internal (sem porta no host, sem domínio)
+                                   └──> [if-evolution :8080] ── [if-evolution-postgres] [if-evolution-redis]
                                    ├─ rotas do painel (JWT → conta): Telegram, credenciais, envio manual…
                                    ├─ adaptadores de marketplace (busca + link afiliado)
                                    ├─ motor de filtros e template (packages/core)
@@ -27,7 +29,7 @@ Substitui o desenho antigo "Painel → Edge Function → worker".
 - O worker valida o JWT no próprio Supabase Auth (`auth.getUser`: assinatura, validade e sessão não revogada), acha a conta em `account_members` e só então age. Middleware único: `exigirConta` em `apps/worker/src/conta.ts`.
 - **Motivo**: Edge Function exige deploy manual pelo Supabase CLI a cada mudança e não traz segurança extra aqui (o worker teria que validar a chamada do mesmo jeito).
 - **Regra de ouro**: o worker usa `service_role`, que **ignora o RLS**. Toda rota autenticada pega a conta de `contaDaRequisicao(c)` (vinda do JWT), **nunca do corpo nem da query**, e toda função de `apps/worker/src/db.ts` recebe `contaId` e filtra por `account_id`. Testes em `apps/worker/test/conta.test.ts` e `db.test.ts` (banco em memória **sem** RLS, como o worker de verdade) provam que a conta A não lê nem altera nada da conta B.
-- Única rota pública com conta na URL: o webhook do Telegram `POST /tg/:accountId`, autenticado pelo segredo daquela conta (ver Telegram).
+- Rotas públicas com conta na URL: os webhooks `POST /tg/:accountId` (Telegram) e `POST /wa/webhook/:accountId` (Evolution), cada um autenticado pelo segredo daquela conta (ver Telegram e WhatsApp).
 - Com mais de uma conta por usuário (ainda não existe), vale a de menor `account_id` — no worker e no painel.
 - CORS só para `https://painel-intelligentflow.netlify.app` e `http://localhost:5173` (`CORS_ORIGINS` sobrescreve). A CSP do Netlify libera o worker em `connect-src`.
 - Leituras simples continuam direto no Supabase pelo painel (RLS). O worker é para ações com segredo ou com serviço externo.
@@ -109,13 +111,50 @@ Regra: o adaptador nunca derruba o ciclo. Erro → registra, gera aviso, segue p
 
 Portar `01-promocoes-afiliados/n8n/montar-html-do-card.code.js` para um template HTML no worker, renderizado com Playwright em 1080×1350, salvo no Supabase Storage (bucket `cards`, URL pública assinada). Respeitar `docs/PADRAO-MARCA.md` (ler a seção do card antes de mexer; tem um bug histórico documentado no CONTEXTO.md).
 
-## WhatsApp (Evolution API)
+## WhatsApp (Evolution API) — implementado na Fase 2, parte B (07/10/2026)
 
-- Uma instância por conta: nome `if-<8 hex do account_id>`.
-- Painel → worker (JWT, ver "Painel → worker") → Evolution API (a chave da Evolution nunca vai para o navegador).
-- Endpoints usados: criar instância, conectar (QR), código de pareamento, estado da conexão, buscar grupos, informações do convite / entrar por convite, enviar texto, enviar mídia (imagem + legenda), código de convite do grupo (para Convite Automático), logout, apagar instância. Conferir nomes exatos na versão da Evolution instalada.
-- Webhooks para o worker: `CONNECTION_UPDATE`, `QRCODE_UPDATED`, `GROUP_PARTICIPANTS_UPDATE` (monitoramento).
-- Anti-ban: só grupos; intervalo aleatório entre envios; teto por hora por instância; pausa automática após 3 falhas seguidas.
+**Versão fixa: Evolution API v2.3.7** (última estável em 07/10/2026, publicada em 05/12/2025; 2.4.0-rc1/rc2 ignoradas). Imagem `evoapicloud/evolution-api:v2.3.7@sha256:1bd8afc4…` no `deploy/vps/docker-compose.yml`. Nunca `latest`: em 07/10/2026 a tag `latest` apontava para uma build da linha 2.4.0-rc. Trocar de versão = reler o `env.example` e as rotas da tag nova e registrar aqui.
+
+**Infra** (`deploy/vps/docker-compose.yml`): `evolution` + `evolution-postgres` (banco só dela) + `evolution-redis` (cache), todos **só** na rede `if_internal` (bridge criada pela stack), sem porta no host, sem domínio, Manager e docs desligados (`SERVER_DISABLE_MANAGER`, `SERVER_DISABLE_DOCS`). O `if-worker` fica em `npm_default` (Proxy Manager) **e** `if_internal`, e chama `http://evolution:8080` (porta padrão `SERVER_PORT` da tag) com o header `apikey` = `EVOLUTION_API_KEY` (= `AUTHENTICATION_API_KEY` da Evolution).
+- Banco da Evolution grava só a instância e a sessão (`DATABASE_SAVE_DATA_INSTANCE=true`); mensagens, updates, contatos, chats, histórico, etiquetas e "is on WhatsApp" desligados. Motivo: o número fica em muitos grupos e o Postgres encheria com mensagens que não usamos.
+- Sessão no Postgres, não no Redis (`CACHE_REDIS_SAVE_INSTANCES=false`): no Redis ela teria TTL. Redis só como cache, sem persistência em disco, `maxmemory 96mb`.
+- Webhook global, RabbitMQ, SQS, NATS, Kafka, Pusher, Websocket, S3, Chatwoot, Typebot e bots desligados. Telemetria desligada.
+- `CORS_ORIGIN=*` é **obrigatório**: a 2.3.7 recusa ("Not allowed by CORS") toda requisição sem header `Origin` quando a variável é uma lista, e o worker chama servidor→servidor. Descoberto subindo a imagem real em 07/10/2026. A proteção é a rede interna + a chave.
+- Sem `EVOLUTION_API_KEY` o worker sobe igual: as rotas `/wa` respondem 503 e o Telegram segue normal.
+
+**Instância por conta**: nome `if-<8 hex do account_id>`, gravado pelo cadastro em `accounts.whatsapp_instance`. **Correção de 07/10/2026**: o gatilho `handle_new_user` **não** cria a linha em `channel_whatsapp`; a migration `0005_whatsapp.sql` cria para as contas existentes e o worker cria sob demanda (`canalWhatsapp` em `src/db.ts`). A instância **não** existe na Evolution até o primeiro "Conectar": `instance/create` com `integration: WHATSAPP-BAILEYS`, `qrcode: true`, `syncFullHistory/readMessages/readStatus/alwaysOnline: false`. Resposta 403 "already in use" = já existe = sucesso (reconfigura o webhook e conecta).
+- `groupsIgnore` fica **false**: com true o Baileys também ignora os pedidos de reenvio vindos dos grupos e membro pode ficar com "Aguardando mensagem" nos posts.
+- Webhook da instância: `http://if-worker:3000/wa/webhook/{account_id}` (porta do worker: `PORT=3000`), `byEvents: false`, `base64: false`, eventos **só** `CONNECTION_UPDATE` e `QRCODE_UPDATED` (nada de `MESSAGES_UPSERT`).
+- **Autenticação do webhook por header**: a 2.3.7 manda os `webhook.headers` configurados em todo evento (confirmado com a imagem real). Header `x-if-webhook-secret` com segredo aleatório (32 bytes hex) por conta, guardado **cifrado** (AES-256-GCM, contexto `channel_whatsapp.webhook_secret:<conta>` como AAD) em `channel_whatsapp.webhook_secret_*`; o navegador não lê essas colunas (0005). Cifrado e não só hash (diferente do Telegram) porque o worker precisa reenviar o mesmo segredo à Evolution quando a instância já existe. Comparação dos SHA-256 em tempo constante. Recusa: 401 sem header / segredo errado / conta inexistente (mesma resposta); 403 se o `instance` do evento não é o nome da instância da conta da URL. A Evolution não reenvia 401/403 (`WEBHOOK_RETRY_NON_RETRYABLE_STATUS_CODES`). "Recriar" gera segredo novo.
+- Status (`src/whatsapp/eventos.ts`): `open` → `conectado`, `connecting` → `conectando`, `close`/`refused` (limite de QR) → `desconectado`. Ao conectar grava número (do `wuid`), nome e foto (`https` só). Sem acesso ao WhatsApp a 2.3.7 reconecta em loop e manda dezenas de `connecting` por segundo: o webhook só grava quando o status muda.
+- QR/código de pareamento ficam **em memória** no worker por 60 s (`src/whatsapp/qr.ts`), vindos do webhook e das respostas de create/connect; o painel lê por `POST /wa/estado` a cada 3 s. Só aceita QR em `data:image/png;base64,`.
+- **Isolamento**: toda rota `/wa` usa a conta do JWT (`exigirConta`) e a instância da linha `channel_whatsapp` dessa conta; nada do corpo escolhe instância (`test/isolamentoWa.test.ts`).
+
+**Rotas do worker** (todas `POST`, JWT): `/wa/estado`, `/wa/conectar` (`{modo: 'qr'}` ou `{modo: 'codigo', numero}` com DDI 55), `/wa/desconectar` (logout, mantém a instância), `/wa/recriar` (logout + delete + create, tenta de novo enquanto a Evolution ainda responde "em uso" após o delete — corrida confirmada na imagem real), `/wa/grupos/atualizar`, `/wa/convite/consultar`, `/wa/convite/entrar` (1 a cada 60 s por conta), `/wa/destinos/:id/teste` (limite de 10 s **compartilhado** com o teste do Telegram).
+- Código por número com a instância já em `connecting` (gerando QR): a Evolution só pede o código ao iniciar a sessão, então o worker apaga e recria a instância com `number`.
+- Atualizar grupos: `fetchAllGroups?getParticipants=false`; grava nome, JID e tamanho em `destinations` (`channel = 'whatsapp'`); grupo que sumiu → `active = false` (não apaga); comunidade "mãe" (`isCommunity`) fica de fora. **Atenção**: mesmo sem participantes na resposta, a Evolution busca todos os grupos com participantes e uma foto por grupo; com muitos grupos demora (timeout de 3 min).
+- Convite: código de 22 caracteres (regra da própria Evolution); consulta (`inviteInfo`) → painel confirma → `acceptInviteCode`.
+
+**Endpoints da Evolution usados** (conferidos no código-fonte da tag 2.3.7; a doc v2 confere):
+
+| Uso | Rota | Doc | Código (tag 2.3.7) |
+|---|---|---|---|
+| Criar instância | `POST /instance/create` | [doc](https://doc.evolution-api.com/v2/api-reference/instance-controller/create-instance-basic) | [instance.router.ts](https://github.com/EvolutionAPI/evolution-api/blob/2.3.7/src/api/routes/instance.router.ts) |
+| QR / código | `GET /instance/connect/{instance}?number=` | [doc](https://doc.evolution-api.com/v2/api-reference/instance-controller/instance-connect) | idem |
+| Estado | `GET /instance/connectionState/{instance}` | [doc](https://doc.evolution-api.com/v2/api-reference/instance-controller/connection-state) | idem |
+| Desconectar | `DELETE /instance/logout/{instance}` | [doc](https://doc.evolution-api.com/v2/api-reference/instance-controller/logout-instance) | idem |
+| Apagar | `DELETE /instance/delete/{instance}` | [doc](https://doc.evolution-api.com/v2/api-reference/instance-controller/delete-instance) | idem |
+| Webhook | `POST /webhook/set/{instance}` | [doc](https://doc.evolution-api.com/v2/api-reference/webhook/set) | [webhook.router.ts](https://github.com/EvolutionAPI/evolution-api/blob/2.3.7/src/api/integrations/event/webhook/webhook.router.ts) |
+| Grupos | `GET /group/fetchAllGroups/{instance}?getParticipants=false` | [doc](https://doc.evolution-api.com/v2/api-reference/group-controller/fetch-all-groups) | [group.router.ts](https://github.com/EvolutionAPI/evolution-api/blob/2.3.7/src/api/routes/group.router.ts) |
+| Info do convite | `GET /group/inviteInfo/{instance}?inviteCode=` | [doc](https://doc.evolution-api.com/v2/api-reference/group-controller/find-group-by-invite-code) | idem |
+| Entrar por convite | `GET /group/acceptInviteCode/{instance}?inviteCode=` | [doc](https://doc.evolution-api.com/v2/api-reference/group-controller/accept-invite-code) | idem |
+| Enviar texto | `POST /message/sendText/{instance}` | [doc](https://doc.evolution-api.com/v2/api-reference/message-controller/send-text) | [sendMessage.router.ts](https://github.com/EvolutionAPI/evolution-api/blob/2.3.7/src/api/routes/sendMessage.router.ts) |
+
+Formato dos eventos: [webhook.controller.ts](https://github.com/EvolutionAPI/evolution-api/blob/2.3.7/src/api/integrations/event/webhook/webhook.controller.ts) e `connectionUpdate` em [whatsapp.baileys.service.ts](https://github.com/EvolutionAPI/evolution-api/blob/2.3.7/src/api/integrations/channel/whatsapp/whatsapp.baileys.service.ts).
+
+**Divergência doc × código (vale o código)**: a doc de variáveis e a issue [#2437](https://github.com/EvolutionAPI/evolution-api/issues/2437) ainda citam `CONFIG_SESSION_PHONE_VERSION`, mas a 2.3.7 **não lê** essa variável (removida segundo o CHANGELOG): a versão do WhatsApp Web é buscada a cada conexão em `web.whatsapp.com/sw.js`, com a do Baileys como reserva (`src/utils/fetchLatestWaWebVersion.ts`). Correções de QR em `docs/DEPLOY-VPS.md`.
+
+**Fica para depois**: enviar mídia (`sendMedia`, Fase 3), código de convite do grupo (Convite Automático, Fase 5), `GROUP_PARTICIPANTS_UPDATE` (Monitoramento, Fase 8), anti-ban do envio automático (Fase 4: intervalo aleatório, teto por hora, pausa após 3 falhas) e aviso crítico de WhatsApp desconectado (Fase 4).
 
 ## Telegram (implementado na Fase 2, parte A)
 
@@ -136,12 +175,13 @@ Portar `01-promocoes-afiliados/n8n/montar-html-do-card.code.js` para um template
 - RLS em todas as tabelas por `account_id` via `account_members`.
 - Credenciais: o painel manda o segredo ao worker (JWT), que testa e só grava (cifrado AES-256-GCM, `iv` + `tag` + `ciphertext`) se o teste passar. O painel só lê `configured`, `last_test_at`, `last_test_ok`, `last_error`.
 - Cifragem (`apps/worker/src/cripto.ts`): IV de 12 bytes novo a cada gravação; o contexto (ex.: `channel_telegram.token:<account_id>`) entra como AAD, então um segredo copiado para a linha de outra conta não decifra. Trocar ou perder a `CREDENTIALS_KEY` invalida todos os segredos salvos (reconectar).
+- Evolution API sem porta no host nem domínio: só o worker a alcança, pela rede `if_internal`. Chave da Evolution e segredo do webhook WA nunca vão para o navegador.
 - Worker exposto só via HTTPS pelo **Nginx Proxy Manager** da VPS (contêiner `npm`, rede `npm_default`); o contêiner `if-worker` não publica porta no host. Rotas do painel exigem o JWT do Supabase; `WORKER_TOKEN` deixou de existir.
 - Funções `handle_new_user()` e `rls_auto_enable()` sem `execute` para `anon`/`authenticated`; `is_member` sem `execute` para `anon` (migration 0004).
 - Cookies de ML/Amazon são dados sensíveis do usuário: mesma criptografia, nunca em log.
 
 ## Ambiente
 
-Variáveis (worker, `deploy/vps/.env.example`): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `CREDENTIALS_KEY` (32 bytes base64), `PUBLIC_API_URL` (`https://api.intelligentflow.app.br`), `CORS_ORIGINS` (opcional). Entram depois: `DATABASE_URL` (pg-boss, Fase 4), `EVOLUTION_URL`, `EVOLUTION_API_KEY` (Fase 2 parte B), `PUBLIC_BASE_URL` (links, ex.: `https://go.intelligentflow.app.br`). `TZ=America/Sao_Paulo` fica no docker-compose.
-Painel: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_WORKER_URL`.
+Variáveis (worker, `deploy/vps/.env.example`): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `CREDENTIALS_KEY` (32 bytes base64), `PUBLIC_API_URL` (`https://api.intelligentflow.app.br`), `CORS_ORIGINS` (opcional), `EVOLUTION_API_KEY` e `EVOLUTION_DB_PASSWORD` (Fase 2B, `openssl rand -hex 32` na VPS; a mesma `EVOLUTION_API_KEY` vira a `AUTHENTICATION_API_KEY` da Evolution). `EVOLUTION_URL` (`http://evolution:8080`) e `WA_WEBHOOK_URL` (`http://if-worker:3000`) ficam no docker-compose. Entram depois: `DATABASE_URL` (pg-boss, Fase 4), `PUBLIC_BASE_URL` (links, ex.: `https://go.intelligentflow.app.br`). `TZ=America/Sao_Paulo` fica no docker-compose.
+Painel: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (chave `sb_publishable_...`; se vazia, o painel usa `VITE_SUPABASE_ANON_KEY`, que é onde ela está hoje no Netlify — decisão de 07/10/2026), `VITE_WORKER_URL`.
 Deploy na VPS: `docs/DEPLOY-VPS.md`.

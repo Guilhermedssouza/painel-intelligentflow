@@ -1,8 +1,9 @@
 // Acesso ao banco pelo worker. O cliente usa a service_role, que IGNORA o RLS.
 // Por isso TODA função aqui recebe `contaId` (vindo do JWT pelo middleware de src/conta.ts,
 // nunca do corpo da requisição) e filtra por account_id. Não crie consulta sem esse filtro.
-// Única exceção: telegramPorConta, usada pelo webhook /tg/:accountId, que é autenticado
-// pelo segredo do webhook daquela conta (ver src/telegram/webhook.ts).
+// Exceções: telegramPorConta e whatsappPorConta, usadas pelos webhooks /tg/:accountId e
+// /wa/webhook/:accountId, autenticados pelo segredo do webhook daquela conta
+// (ver src/telegram/webhook.ts e src/whatsapp/webhook.ts).
 
 import { deBytea, paraBytea, type Cifrado } from './cripto';
 
@@ -116,6 +117,90 @@ export async function botEmOutraConta(db: Db, contaId: string, botUsername: stri
   return (checar(r) as unknown[]).length > 0;
 }
 
+// ===== WhatsApp: canal =====
+
+export interface CanalWhatsapp {
+  instancia: string;
+  status: string;
+  telefone: string | null;
+  nome: string | null;
+  foto: string | null;
+  segredo: Cifrado | null;
+}
+
+const COLUNAS_WA =
+  'instance_name, status, phone, profile_name, profile_picture_url, webhook_secret_ciphertext, webhook_secret_iv, webhook_secret_tag';
+
+function lerCanalWa(linha: Record<string, unknown> | null): CanalWhatsapp | null {
+  if (!linha) return null;
+  const temSegredo = linha.webhook_secret_ciphertext && linha.webhook_secret_iv && linha.webhook_secret_tag;
+  return {
+    instancia: String(linha.instance_name),
+    status: String(linha.status ?? 'desconectado'),
+    telefone: (linha.phone as string | null) ?? null,
+    nome: (linha.profile_name as string | null) ?? null,
+    foto: (linha.profile_picture_url as string | null) ?? null,
+    segredo: temSegredo
+      ? {
+          ciphertext: deBytea(linha.webhook_secret_ciphertext),
+          iv: deBytea(linha.webhook_secret_iv),
+          tag: deBytea(linha.webhook_secret_tag),
+        }
+      : null,
+  };
+}
+
+/** Só para o webhook: a conta vem da URL e é conferida pelo segredo logo em seguida. Não cria linha. */
+export async function whatsappPorConta(db: Db, contaId: string): Promise<CanalWhatsapp | null> {
+  return lerCanalWa(checar(await db.from('channel_whatsapp').select(COLUNAS_WA).eq('account_id', contaId).maybeSingle()));
+}
+
+/**
+ * Canal WhatsApp da conta. Se a linha ainda não existe (o cadastro grava o nome só em
+ * accounts.whatsapp_instance), cria com esse nome. Conta sem nome de instância → null.
+ */
+export async function canalWhatsapp(db: Db, contaId: string): Promise<CanalWhatsapp | null> {
+  const atual = await whatsappPorConta(db, contaId);
+  if (atual) return atual;
+  const conta = checar(await db.from('accounts').select('whatsapp_instance').eq('id', contaId).maybeSingle()) as {
+    whatsapp_instance: string | null;
+  } | null;
+  if (!conta?.whatsapp_instance) return null;
+  const r = await db.from('channel_whatsapp').insert({ account_id: contaId, instance_name: conta.whatsapp_instance, status: 'desconectado' });
+  if (r.error?.code !== UNICO_VIOLADO) checar(r); // corrida com outra requisição: a linha já existe
+  return whatsappPorConta(db, contaId);
+}
+
+export async function salvarSegredoWa(db: Db, contaId: string, segredo: Cifrado): Promise<void> {
+  checar(
+    await db
+      .from('channel_whatsapp')
+      .update({
+        webhook_secret_ciphertext: paraBytea(segredo.ciphertext),
+        webhook_secret_iv: paraBytea(segredo.iv),
+        webhook_secret_tag: paraBytea(segredo.tag),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('account_id', contaId),
+  );
+}
+
+/** Atualiza status (e, quando conectado, número, nome e foto). */
+export async function atualizarStatusWa(
+  db: Db,
+  contaId: string,
+  d: { status: string; telefone?: string | null; nome?: string | null; foto?: string | null },
+): Promise<void> {
+  const campos: Record<string, unknown> = { status: d.status, updated_at: new Date().toISOString() };
+  if (d.status === 'conectado') {
+    if (d.telefone) campos.phone = d.telefone;
+    if (d.nome !== undefined && d.nome !== null) campos.profile_name = d.nome;
+    if (d.foto !== undefined) campos.profile_picture_url = d.foto;
+    if (d.telefone) campos.connected_at = new Date().toISOString();
+  }
+  checar(await db.from('channel_whatsapp').update(campos).eq('account_id', contaId));
+}
+
 // ===== Destinos =====
 
 export interface Destino {
@@ -150,6 +235,35 @@ export async function salvarDestinoTelegram(
         external_id: d.chatId,
         name: d.nome,
         is_admin: d.admin,
+        active: true,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'account_id,channel,external_id' },
+    )
+    .select('id, channel, external_id, name, active')
+    .single();
+  return checar(r) as Destino;
+}
+
+export async function destinosWhatsapp(db: Db, contaId: string): Promise<Destino[]> {
+  const r = await db.from('destinations').select('id, channel, external_id, name, active').eq('account_id', contaId).eq('channel', 'whatsapp');
+  return checar(r) as Destino[];
+}
+
+export async function salvarDestinoWhatsapp(
+  db: Db,
+  contaId: string,
+  d: { jid: string; nome: string; participantes: number | null },
+): Promise<Destino> {
+  const r = await db
+    .from('destinations')
+    .upsert(
+      {
+        account_id: contaId,
+        channel: 'whatsapp',
+        external_id: d.jid,
+        name: d.nome,
+        participants: d.participantes,
         active: true,
         updated_at: new Date().toISOString(),
       },

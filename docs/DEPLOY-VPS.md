@@ -6,6 +6,7 @@ Um comando por passo. Copie e cole **uma linha de cada vez** no terminal da VPS 
 Como fica:
 - O worker roda num contêiner Docker chamado **`if-worker`**, na porta 3000, **sem abrir porta nenhuma no servidor**.
 - Quem recebe o tráfego da internet é o **Nginx Proxy Manager** que já existe na VPS (contêiner `npm`, portas 80/443/81). Ele encaminha `api.intelligentflow.app.br` para `if-worker:3000` pela rede Docker `npm_default` e cuida do HTTPS (Let's Encrypt).
+- WhatsApp (Fase 2 parte B): a Evolution API (`if-evolution`) com Postgres (`if-evolution-postgres`) e Redis (`if-evolution-redis`) próprios, numa rede só deles com o worker (`if_internal`). **Sem porta, sem domínio, sem Proxy Host**: só o worker fala com ela. Passo a passo na seção 10.
 - Nada aqui mexe nos outros contêineres (n8n-principal, n8n-jose-roberto, n8n-cheirodemata, browserless, portainer, n8n-sandbox-*).
 
 ---
@@ -218,7 +219,7 @@ Mostra as últimas 100 linhas e continua mostrando as novas (para sair: `Ctrl+C`
 docker logs -f --tail 100 if-worker
 ```
 
-Uso de memória (limite: 512 MB):
+Uso de memória (limite do worker: 512 MB; Evolution na seção 10.12):
 
 ```bash
 docker stats if-worker --no-stream
@@ -260,6 +261,137 @@ docker image prune -f
 
 ---
 
+## 10. Ligar o WhatsApp (Evolution API v2.3.7) — Fase 2 parte B
+
+Faça **depois** que o PR da parte B for mergeado na `main`. O número de WhatsApp não é necessário para estes passos; ele só entra no fim (seção 11). Durante o passo 10.7 o worker reinicia (alguns segundos sem Telegram).
+
+**10.1** Entra na pasta:
+
+```bash
+cd /opt/intelligentflow
+```
+
+**10.2** Anota o commit que está no ar agora (é para onde você volta se o Telegram quebrar). Guarda num arquivo e mostra na tela; copie também para algum lugar fora da VPS:
+
+```bash
+git rev-parse --short HEAD | tee ~/if-commit-antes-whatsapp.txt
+```
+
+**10.3** Confere a memória livre. A Evolution, o Postgres e o Redis somam até ~1,3 GB (limites 768 + 384 + 128 MB). A coluna `available` da linha `Mem:` deve ter pelo menos **1,5G**; se tiver menos, me avise antes de seguir:
+
+```bash
+free -h
+```
+
+**10.4** No Supabase → **SQL Editor**: cole e rode o conteúdo de `supabase/migrations/0005_whatsapp.sql` (do GitHub). Depois cole e rode `supabase/tests/02_testes_rls.sql`: deve terminar com `RLS OK`. Se a 0005 não for aplicada, o Telegram continua funcionando, mas o WhatsApp dá erro.
+
+**10.5** Baixa o código novo:
+
+```bash
+git pull
+```
+
+**10.6** Gera a chave da Evolution e a senha do banco dela, direto no `.env` (cada comando acrescenta uma linha com um valor aleatório; rode **uma vez só** cada um):
+
+```bash
+echo "EVOLUTION_API_KEY=$(openssl rand -hex 32)" >> deploy/vps/.env
+```
+
+```bash
+echo "EVOLUTION_DB_PASSWORD=$(openssl rand -hex 32)" >> deploy/vps/.env
+```
+
+Confere que cada nome aparece **uma** vez (deve mostrar 2 linhas, com valores):
+
+```bash
+grep -E '^EVOLUTION_(API_KEY|DB_PASSWORD)=' deploy/vps/.env
+```
+
+Guarde os dois valores no gerenciador de senhas. **Não troque a `EVOLUTION_DB_PASSWORD` depois** do primeiro "up": o Postgres já criado continua com a senha antiga e a Evolution para de subir (para trocar de verdade, tem que trocar dentro do banco antes).
+
+**10.7** Sobe tudo (worker novo + Evolution + Postgres + Redis). A primeira vez baixa ~600 MB de imagens:
+
+```bash
+APP_VERSION=$(git rev-parse --short HEAD) docker compose -f deploy/vps/docker-compose.yml up -d --build
+```
+
+**10.8** Espera 1–2 minutos e confere: os 4 contêineres com `(healthy)`. A coluna PORTS **não** pode ter `0.0.0.0` em nenhum deles:
+
+```bash
+docker compose -f deploy/vps/docker-compose.yml ps
+```
+
+**10.9** O Telegram continua no ar? `/health` deve mostrar a versão nova (o commit do `git pull`):
+
+```bash
+curl https://api.intelligentflow.app.br/health
+```
+
+E no painel: **Canais → Telegram → Enviar mensagem de teste**. Tem que chegar no grupo.
+
+**10.10** O worker alcança a Evolution? Deve mostrar `{"status":404,...,"The \"if-teste\" instance does not exist"}` (404 é o certo aqui: prova que a chave bateu e a Evolution respondeu):
+
+```bash
+docker exec if-worker node -e "fetch('http://evolution:8080/instance/connectionState/if-teste',{headers:{apikey:process.env.EVOLUTION_API_KEY}}).then(r=>r.text()).then(console.log)"
+```
+
+**10.11** A Evolution alcança o WhatsApp? Deve mostrar `200`:
+
+```bash
+docker exec if-evolution node -e "fetch('https://web.whatsapp.com/sw.js').then(r=>console.log(r.status)).catch(e=>console.log('SEM ACESSO:',e.message))"
+```
+
+**10.12** Uso de memória dos 4:
+
+```bash
+docker stats --no-stream if-worker if-evolution if-evolution-postgres if-evolution-redis
+```
+
+### Se o Telegram quebrar: voltar para o commit anotado
+
+Volta o código para o commit do passo 10.2 e sobe o worker antigo; o `--remove-orphans` para a Evolution, o Postgres e o Redis (os dados deles ficam nos volumes):
+
+```bash
+cd /opt/intelligentflow && git checkout $(cat ~/if-commit-antes-whatsapp.txt) && APP_VERSION=$(git rev-parse --short HEAD) docker compose -f deploy/vps/docker-compose.yml up -d --build --remove-orphans
+```
+
+Confere: `curl https://api.intelligentflow.app.br/health` mostra o commit antigo. O repositório fica "parado" nesse commit; para voltar à `main` depois (quando eu corrigir):
+
+```bash
+git checkout main && git pull
+```
+
+### WhatsApp: problemas conhecidos de QR / pareamento na 2.3.x (pesquisado em 07/10/2026)
+
+Issues abertas/fechadas da Evolution sobre isso: [#2437](https://github.com/EvolutionAPI/evolution-api/issues/2437) (guarda-chuva de QR/pareamento), [#2378](https://github.com/EvolutionAPI/evolution-api/issues/2378) ("Erro ao tentar gerar QRCode versão 2.3.7"), [#2335](https://github.com/EvolutionAPI/evolution-api/issues/2335) e [#2463](https://github.com/EvolutionAPI/evolution-api/issues/2463) (QR em loop, erros 515/408), [#2696](https://github.com/EvolutionAPI/evolution-api/issues/2696) (código de pareamento gerado mas o celular não vincula, aberta).
+
+- **`CONFIG_SESSION_PHONE_VERSION` NÃO funciona na 2.3.7.** A doc e a #2437 ainda mandam usar, mas o código da 2.3.7 não lê essa variável (foi removida): a versão do WhatsApp Web é buscada sozinha a cada conexão em `https://web.whatsapp.com/sw.js`, e se falhar usa a versão embutida do Baileys. Não adianta colocar no `.env`. O que importa é o passo 10.11 dar `200`. A versão usada aparece no log:
+
+  ```bash
+  docker logs if-evolution 2>&1 | grep "Baileys version" | tail -1
+  ```
+
+- **Causa mais comum segundo a #2437**: falta de CPU/RAM quando o WhatsApp manda o histórico logo depois de ler o QR (erros 408/515, aparelho desconectado sozinho). O compose já desliga o que pesa: histórico, chats, contatos, etiquetas e mensagens não são gravados, e a instância é criada com `syncFullHistory: false`. Confira `docker stats` (passo 10.12) durante a leitura do QR.
+- **Se o QR não aparecer ou ficar em loop** (nesta ordem):
+  1. Passo 10.11 deu `200`? Se não, a VPS está sem saída para o WhatsApp (firewall/DNS).
+  2. No painel: **Recriar instância** e leia o QR em até ~20 s.
+  3. Contorno da #2437: tirar o Redis do caminho. No `deploy/vps/docker-compose.yml`, serviço `evolution`, troque `CACHE_REDIS_ENABLED: "true"` por `"false"` e `CACHE_LOCAL_ENABLED: "false"` por `"true"`, rode o comando do passo 10.7 e **Recriar instância** no painel. (Me avise se precisar: vira commit.)
+- **Código por número gerado mas o celular não vincula** (#2696, aberta): use o **QR Code**.
+- **"QR Code expirou" no painel**: a Evolution desiste depois de 30 QRs sem leitura (`QRCODE_LIMIT`). Gere outro.
+- **Logs da Evolution** (só erros e avisos; o log nunca mostra a chave):
+
+  ```bash
+  docker logs --tail 100 if-evolution
+  ```
+
+## 11. No celular (quando o número de teste chegar)
+
+1. Chip dedicado no celular, WhatsApp (ou WhatsApp Business) instalado e ativado com esse número.
+2. No painel: **Canais → WhatsApp → aba QR Code → Gerar QR Code**.
+3. No celular: WhatsApp → **⋮ / Configurações → Aparelhos conectados → Conectar aparelho** → aponte para o QR. (Alternativa: aba **Código por número** no painel, número com 55 + DDD, e no celular "Conectar com número de telefone".)
+4. O painel muda sozinho para **CONECTADO** com o número. Clique em **Atualizar grupos**.
+5. **Enviar mensagem de teste** em 1 grupo. Confira no WhatsApp.
+
 ## Outros comandos úteis
 
 Reiniciar o worker sem reconstruir:
@@ -289,3 +421,8 @@ docker compose -f /opt/intelligentflow/deploy/vps/docker-compose.yml up -d --for
 | Erro de certificado no Proxy Manager | DNS do `api` ainda não aponta para a VPS, ou Cloudflare com nuvem laranja |
 | Painel diz "Não consegui falar com o worker" | worker parado, ou `VITE_WORKER_URL` errado no Netlify |
 | Grupos não aparecem sozinhos no painel | o bot já era admin antes de conectar: remova e adicione de novo, ou use "Adicionar por @canal ou chat_id" |
+| `docker compose` para com "defina EVOLUTION_API_KEY no deploy/vps/.env" | falta o passo 10.6. Nada foi alterado: o worker antigo segue no ar |
+| `if-evolution` em `Restarting` | senha do Postgres trocada depois do primeiro "up", ou Postgres sem memória: veja `docker logs --tail 50 if-evolution` |
+| Painel: "O WhatsApp ainda não foi configurado no worker" | `EVOLUTION_API_KEY` vazia no `.env` (passo 10.6) ou worker não recriado (passo 10.7) |
+| Painel: "A Evolution API recusou a chave do worker" | `.env` editado depois de subir: rode o passo 10.7 de novo para os dois contêineres lerem a mesma chave |
+| QR não aparece / em loop | ver "problemas conhecidos de QR" na seção 10 |

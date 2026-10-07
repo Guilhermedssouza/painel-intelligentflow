@@ -1,4 +1,4 @@
-// Duas contas (A e B) com bot conectado e um destino cada, prontas para os testes.
+// Duas contas (A e B) com bot conectado, instância de WhatsApp e destinos, prontas para os testes.
 
 import { randomBytes } from 'node:crypto';
 import { criarApp } from '../src/app';
@@ -7,6 +7,8 @@ import { contextoToken } from '../src/telegram/rotas';
 import { hashSegredo } from '../src/telegram/segredo';
 import { BancoFalso } from './bancoFalso';
 import { telegramFalso, type Resposta } from './telegramFalso';
+import { criarApiEvolution } from '../src/whatsapp/evolution';
+import { CHAVE_EVOLUTION, evolutionFalsa, type OpcoesEvolutionFalsa } from './evolutionFalsa';
 
 export const A = { user: '0a000000-0000-4000-a000-000000000001', conta: 'aaaaaaaa-0000-4000-a000-000000000001', jwt: 'jwt-da-a' };
 export const B = { user: '0b000000-0000-4000-a000-000000000002', conta: 'bbbbbbbb-0000-4000-a000-000000000002', jwt: 'jwt-da-b' };
@@ -16,11 +18,21 @@ export const TOKEN_A = '1111111:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_a';
 export const TOKEN_B = '2222222:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB_b';
 export const SEGREDO_A = 'segredo-webhook-da-conta-a';
 export const SEGREDO_B = 'segredo-webhook-da-conta-b';
+export const INSTANCIA_A = 'if-aaaaaaaa';
+export const INSTANCIA_B = 'if-bbbbbbbb';
+export const GRUPO_WA_A = 'dc000000-0000-4000-a000-000000000001';
+export const GRUPO_WA_B = 'dd000000-0000-4000-a000-000000000002';
+export const JID_A = '120363000000000001@g.us';
+export const JID_B = '120363000000000002@g.us';
 
-export function cenario(respostas: Record<string, Resposta | Resposta[]> = {}, opcoes: { agora?: () => number } = {}) {
+export function cenario(
+  respostas: Record<string, Resposta | Resposta[]> = {},
+  opcoes: { agora?: () => number; evolution?: OpcoesEvolutionFalsa; semEvolution?: boolean; gruposWa?: boolean } = {},
+) {
   const chave = randomBytes(32);
   const banco = new BancoFalso();
   const tg = telegramFalso(respostas);
+  const evo = evolutionFalsa(opcoes.evolution);
 
   banco.linhas('account_members').push(
     { account_id: A.conta, user_id: A.user, role: 'owner' },
@@ -46,6 +58,18 @@ export function cenario(respostas: Record<string, Resposta | Resposta[]> = {}, o
     { id: DESTINO_B, account_id: B.conta, channel: 'telegram', external_id: '-100222', name: 'Grupo da B', active: true, is_admin: true },
   );
 
+  // WhatsApp: nome da instância só em accounts (como o gatilho de cadastro faz); a linha de
+  // channel_whatsapp da A já existe (migration 0005), a da B o worker cria sob demanda.
+  banco.linhas('accounts').push({ id: A.conta, whatsapp_instance: INSTANCIA_A }, { id: B.conta, whatsapp_instance: INSTANCIA_B });
+  banco.linhas('channel_whatsapp').push({ account_id: A.conta, instance_name: INSTANCIA_A, status: 'desconectado' });
+  // Grupos WA (um por conta) só quando o teste pede: os testes do Telegram contam os destinos.
+  if (opcoes.gruposWa) {
+    banco.linhas('destinations').push(
+      { id: GRUPO_WA_A, account_id: A.conta, channel: 'whatsapp', external_id: JID_A, name: 'Ofertas WA da A', active: true },
+      { id: GRUPO_WA_B, account_id: B.conta, channel: 'whatsapp', external_id: JID_B, name: 'Ofertas WA da B', active: true },
+    );
+  }
+
   const usuarios: Record<string, string> = { [A.jwt]: A.user, [B.jwt]: B.user };
   const app = criarApp({
     db: banco,
@@ -55,6 +79,8 @@ export function cenario(respostas: Record<string, Resposta | Resposta[]> = {}, o
     urlPublica: 'https://api.exemplo.invalid',
     versao: 'teste',
     agora: opcoes.agora,
+    evolution: opcoes.semEvolution ? undefined : criarApiEvolution({ url: 'http://evolution:8080', apiKey: CHAVE_EVOLUTION, fetchFn: evo.fetchFn }),
+    esperar: async () => undefined,
   });
 
   /** Requisição autenticada como `quem` (A ou B). */
@@ -72,5 +98,7 @@ export function cenario(respostas: Record<string, Resposta | Resposta[]> = {}, o
   const canal = (conta: string) => banco.linhas('channel_telegram').find((l) => l.account_id === conta)!;
   const destino = (id: string) => banco.linhas('destinations').find((l) => l.id === id)!;
 
-  return { app, banco, tg, chave, pedir, canal, destino };
+  const canalWa = (conta: string) => banco.linhas('channel_whatsapp').find((l) => l.account_id === conta);
+
+  return { app, banco, tg, evo, chave, pedir, canal, canalWa, destino };
 }
