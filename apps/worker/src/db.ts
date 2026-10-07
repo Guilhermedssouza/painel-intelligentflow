@@ -3,7 +3,9 @@
 // nunca do corpo da requisição) e filtra por account_id. Não crie consulta sem esse filtro.
 // Exceções: telegramPorConta e whatsappPorConta, usadas pelos webhooks /tg/:accountId e
 // /wa/webhook/:accountId, autenticados pelo segredo do webhook daquela conta
-// (ver src/telegram/webhook.ts e src/whatsapp/webhook.ts).
+// (ver src/telegram/webhook.ts e src/whatsapp/webhook.ts); e recuperarEnviandoPreso (src/dbFila.ts),
+// que roda no boot do worker, antes de haver conta, sobre os itens de TODAS as contas.
+// Grupos, fila e histórico: src/dbGrupos.ts e src/dbFila.ts (mesma regra).
 
 import { deBytea, paraBytea, type Cifrado } from './cripto';
 
@@ -26,12 +28,12 @@ export class ErroBanco extends Error {
   }
 }
 
-function checar<T>(r: Resposta<T>): T {
+export function checar<T>(r: Resposta<T>): T {
   if (r.error) throw new ErroBanco(r.error.message, r.error.code);
   return r.data;
 }
 
-const UNICO_VIOLADO = '23505';
+export const UNICO_VIOLADO = '23505';
 
 // ===== Contas =====
 

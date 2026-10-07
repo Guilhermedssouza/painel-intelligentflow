@@ -4,6 +4,11 @@ import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
 import { exigirConta, type ComConta, type ValidarToken } from './conta';
 import { redigirTexto } from './log';
+import { rotasBusca } from './busca/rotas';
+import { rotasFila } from './fila/rotas';
+import { rotasGrupos } from './grupos/rotas';
+import { rotasHistorico } from './historico/rotas';
+import type { FerramentasImagem } from './telegram/envio';
 import { criarAdaptadores, type Adaptadores } from './marketplaces/registro';
 import { rotasMarketplaces } from './marketplaces/rotas';
 import type { Db } from './db';
@@ -36,9 +41,18 @@ export interface Deps {
   esperar?: (ms: number) => Promise<void>;
   /** Adaptadores de marketplace (o teste troca por versões com fetch falso). */
   adaptadores?: Adaptadores;
+  /** Plano B da foto no Telegram (baixar a imagem e subir como arquivo). Sem ele, só texto. */
+  imagem?: FerramentasImagem;
+  /** Onde o "Enviar agora" em segundo plano é registrado (o teste espera por ele). */
+  segundoPlano?: (p: Promise<unknown>) => void;
+  /** Espera entre destinos de WhatsApp no envio (o teste troca por uma que não espera). */
+  esperarEnvio?: (ms: number) => Promise<void>;
+  /** [0, 1): sorteio do intervalo de 8–20 s (o teste fixa). */
+  aleatorio?: () => number;
 }
 
 const iniciadoEm = Date.now();
+const esperarPadrao = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export function criarApp(deps: Deps): Hono {
   const app = new Hono();
@@ -102,7 +116,25 @@ export function criarApp(deps: Deps): Hono {
       esperar: deps.esperar,
     }),
   );
-  painel.route('/', rotasMarketplaces({ db: deps.db, chave: deps.chave, adaptadores: deps.adaptadores ?? criarAdaptadores(), agora }));
+  const adaptadores = deps.adaptadores ?? criarAdaptadores();
+  painel.route('/', rotasMarketplaces({ db: deps.db, chave: deps.chave, adaptadores, agora }));
+  painel.route('/', rotasGrupos({ db: deps.db, agora }));
+  painel.route('/', rotasBusca({ db: deps.db, chave: deps.chave, adaptadores, agora }));
+  painel.route(
+    '/',
+    rotasFila({
+      db: deps.db,
+      chave: deps.chave,
+      chamarTelegram: deps.chamarTelegram,
+      imagem: deps.imagem,
+      evolution: deps.evolution,
+      esperar: deps.esperarEnvio ?? esperarPadrao,
+      aleatorio: deps.aleatorio ?? Math.random,
+      agora,
+      segundoPlano: deps.segundoPlano ?? ((p) => void p.catch(() => undefined)),
+    }),
+  );
+  painel.route('/', rotasHistorico({ db: deps.db }));
   app.route('/', painel);
 
   app.notFound((c) => c.json({ ok: false, erro: 'rota não encontrada' }, 404));

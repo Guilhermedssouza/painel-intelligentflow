@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 
 type Linha = Record<string, unknown>;
-type Filtro = { col: string; op: 'eq' | 'neq'; valor: unknown };
+type Filtro = { col: string; op: 'eq' | 'neq' | 'in' | 'gte' | 'gt' | 'lt' | 'lte'; valor: unknown };
 type Erro = { code?: string; message: string } | null;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -39,7 +39,7 @@ export class BancoFalso {
   }
 }
 
-type Resultado = { data: unknown; error: Erro };
+type Resultado = { data: unknown; error: Erro; count?: number | null };
 
 class Consulta implements PromiseLike<Resultado> {
   private op: 'select' | 'insert' | 'update' | 'upsert' | 'delete' = 'select';
@@ -47,7 +47,10 @@ class Consulta implements PromiseLike<Resultado> {
   private payload: Linha | Linha[] | null = null;
   private onConflict: string[] = [];
   private ordem: string | null = null;
+  private ordemAsc = true;
   private limite: number | null = null;
+  private faixa: [number, number] | null = null;
+  private contar = false;
   private modo: 'lista' | 'single' | 'maybeSingle' = 'lista';
   private retornar = false;
 
@@ -56,8 +59,9 @@ class Consulta implements PromiseLike<Resultado> {
     private readonly tabela: string,
   ) {}
 
-  select(_cols?: string) {
+  select(_cols?: string, opcoes?: { count?: string; head?: boolean }) {
     if (this.op !== 'select') this.retornar = true;
+    if (opcoes?.count) this.contar = true;
     return this;
   }
   insert(p: Linha | Linha[]) {
@@ -88,8 +92,33 @@ class Consulta implements PromiseLike<Resultado> {
     this.filtros.push({ col, op: 'neq', valor });
     return this;
   }
-  order(col: string) {
+  in(col: string, valores: unknown[]) {
+    this.filtros.push({ col, op: 'in', valor: valores });
+    return this;
+  }
+  gte(col: string, valor: unknown) {
+    this.filtros.push({ col, op: 'gte', valor });
+    return this;
+  }
+  gt(col: string, valor: unknown) {
+    this.filtros.push({ col, op: 'gt', valor });
+    return this;
+  }
+  lt(col: string, valor: unknown) {
+    this.filtros.push({ col, op: 'lt', valor });
+    return this;
+  }
+  lte(col: string, valor: unknown) {
+    this.filtros.push({ col, op: 'lte', valor });
+    return this;
+  }
+  range(de: number, ate: number) {
+    this.faixa = [de, ate];
+    return this;
+  }
+  order(col: string, opcoes?: { ascending?: boolean }) {
     this.ordem = col;
+    this.ordemAsc = opcoes?.ascending ?? true;
     return this;
   }
   limit(n: number) {
@@ -114,7 +143,27 @@ class Consulta implements PromiseLike<Resultado> {
       .then(ok, falha);
   }
 
-  private casa = (l: Linha) => this.filtros.every((f) => (f.op === 'eq' ? l[f.col] === f.valor : l[f.col] !== f.valor));
+  private casa = (l: Linha) =>
+    this.filtros.every((f) => {
+      const v = l[f.col];
+      switch (f.op) {
+        case 'eq':
+          return v === f.valor;
+        case 'neq':
+          return v !== f.valor;
+        case 'in':
+          return (f.valor as unknown[]).includes(v);
+        // timestamps ISO comparam como texto; números como número
+        case 'gte':
+          return v != null && (v as string | number) >= (f.valor as string | number);
+        case 'gt':
+          return v != null && (v as string | number) > (f.valor as string | number);
+        case 'lt':
+          return v != null && (v as string | number) < (f.valor as string | number);
+        case 'lte':
+          return v != null && (v as string | number) <= (f.valor as string | number);
+      }
+    });
 
   private executar(): Resultado {
     this.banco.consultas.push({ tabela: this.tabela, op: this.op, filtros: [...this.filtros] });
@@ -125,10 +174,16 @@ class Consulta implements PromiseLike<Resultado> {
     }
     const tabela = this.banco.linhas(this.tabela);
     let afetadas: Linha[] = [];
+    let totalSemFaixa: number | null = null;
 
     if (this.op === 'select') {
       afetadas = tabela.filter(this.casa);
-      if (this.ordem) afetadas.sort((a, b) => String(a[this.ordem!]).localeCompare(String(b[this.ordem!])));
+      if (this.ordem) {
+        const sinal = this.ordemAsc ? 1 : -1;
+        afetadas.sort((a, b) => sinal * String(a[this.ordem!]).localeCompare(String(b[this.ordem!])));
+      }
+      totalSemFaixa = afetadas.length;
+      if (this.faixa) afetadas = afetadas.slice(this.faixa[0], this.faixa[1] + 1);
       if (this.limite !== null) afetadas = afetadas.slice(0, this.limite);
     } else if (this.op === 'insert') {
       for (const p of [this.payload].flat() as Linha[]) {
@@ -157,7 +212,7 @@ class Consulta implements PromiseLike<Resultado> {
 
     const devolve = this.op === 'select' || this.retornar;
     const dados = afetadas.map((l) => ({ ...l }));
-    if (this.modo === 'lista') return { data: devolve ? dados : null, error: null };
+    if (this.modo === 'lista') return { data: devolve ? dados : null, error: null, count: this.contar ? totalSemFaixa : null };
     if (dados.length > 1) return { data: null, error: { code: 'PGRST116', message: 'mais de uma linha' } };
     if (dados.length === 0 && this.modo === 'single') return { data: null, error: { code: 'PGRST116', message: 'nenhuma linha' } };
     return { data: dados[0] ?? null, error: null };

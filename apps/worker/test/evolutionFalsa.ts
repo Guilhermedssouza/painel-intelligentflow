@@ -119,6 +119,9 @@ export function evolutionFalsa(opcoes: OpcoesEvolutionFalsa = {}) {
       }
       case 'POST /message/sendText':
         return ok({ key: { remoteJid: corpo.number, fromMe: true, id: 'MSG1' }, status: 'PENDING' }, 201);
+      case 'POST /message/sendMedia':
+        if (!corpo.media || !corpo.mediatype || !corpo.number) return erro(400, ['media, mediatype e number são obrigatórios']);
+        return ok({ key: { remoteJid: corpo.number, fromMe: true, id: 'MEDIA1' }, status: 'PENDING', messageType: 'imageMessage' }, 201);
     }
     return erro(404, [`Cannot ${metodo} ${url.pathname}`]);
   }) as typeof fetch;

@@ -9,6 +9,7 @@ import { BancoFalso } from './bancoFalso';
 import { telegramFalso, type Resposta } from './telegramFalso';
 import { criarApiEvolution } from '../src/whatsapp/evolution';
 import type { Adaptadores } from '../src/marketplaces/registro';
+import type { FerramentasImagem } from '../src/telegram/envio';
 import { CHAVE_EVOLUTION, evolutionFalsa, type OpcoesEvolutionFalsa } from './evolutionFalsa';
 
 export const A = { user: '0a000000-0000-4000-a000-000000000001', conta: 'aaaaaaaa-0000-4000-a000-000000000001', jwt: 'jwt-da-a' };
@@ -34,6 +35,8 @@ export function cenario(
     semEvolution?: boolean;
     gruposWa?: boolean;
     adaptadores?: Adaptadores;
+    imagem?: FerramentasImagem;
+    aleatorio?: () => number;
   } = {},
 ) {
   const chave = randomBytes(32);
@@ -77,6 +80,10 @@ export function cenario(
     );
   }
 
+  // "Enviar agora" roda em segundo plano: o teste espera por ele com aguardarEnvios().
+  const emSegundoPlano: Promise<unknown>[] = [];
+  const esperas: number[] = [];
+
   const usuarios: Record<string, string> = { [A.jwt]: A.user, [B.jwt]: B.user };
   const app = criarApp({
     db: banco,
@@ -89,7 +96,14 @@ export function cenario(
     evolution: opcoes.semEvolution ? undefined : criarApiEvolution({ url: 'http://evolution:8080', apiKey: CHAVE_EVOLUTION, fetchFn: evo.fetchFn }),
     esperar: async () => undefined,
     adaptadores: opcoes.adaptadores ?? {},
+    imagem: opcoes.imagem,
+    segundoPlano: (p) => void emSegundoPlano.push(p),
+    esperarEnvio: async (ms) => void esperas.push(ms),
+    aleatorio: opcoes.aleatorio ?? (() => 0.5),
   });
+  const aguardarEnvios = async () => {
+    while (emSegundoPlano.length) await emSegundoPlano.shift();
+  };
 
   /** Requisição autenticada como `quem` (A ou B). */
   const pedir = (quem: { jwt: string } | null, metodo: string, caminho: string, corpo?: unknown, headers: Record<string, string> = {}) =>
@@ -108,5 +122,5 @@ export function cenario(
 
   const canalWa = (conta: string) => banco.linhas('channel_whatsapp').find((l) => l.account_id === conta);
 
-  return { app, banco, tg, evo, chave, pedir, canal, canalWa, destino };
+  return { app, banco, tg, evo, chave, pedir, canal, canalWa, destino, aguardarEnvios, esperas };
 }
