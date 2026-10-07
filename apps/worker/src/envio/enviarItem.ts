@@ -217,7 +217,7 @@ export type ResultadoConferencia =
  */
 export async function conferirItemVelho(deps: DepsEnvio, contaId: string, item: LinhaFila, grupo: LinhaGrupo): Promise<ResultadoConferencia> {
   const agoraMs = deps.agora();
-  if (!deps.rebuscar || !precisaRebuscar(item as LinhaFila & { refreshed_at?: string | null }, agoraMs)) return { acao: 'enviar', item };
+  if (!deps.rebuscar || !precisaRebuscar(item, agoraMs)) return { acao: 'enviar', item };
   let nova: Awaited<ReturnType<Rebuscar>>;
   try {
     nova = await deps.rebuscar(contaId, item.marketplace, item.external_id);

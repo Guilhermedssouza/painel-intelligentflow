@@ -41,6 +41,10 @@ export interface LinhaFila {
   created_at: string;
   sent_at: string | null;
   sending_started_at?: string | null;
+  /** 0007: palavra/categoria que trouxe o item, rodada que o reservou e quando foi rebuscado na loja. */
+  origin?: string | null;
+  run_id?: string | null;
+  refreshed_at?: string | null;
 }
 
 const num = (v: unknown): number | undefined => {
