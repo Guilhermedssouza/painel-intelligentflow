@@ -10,6 +10,9 @@ import { rotasGrupos } from './grupos/rotas';
 import { rotasHistorico } from './historico/rotas';
 import type { FerramentasImagem } from './telegram/envio';
 import { criarAdaptadores, type Adaptadores } from './marketplaces/registro';
+import { criarRebuscador } from './marketplaces/lojaPronta';
+import { rotasAutomacoes } from './automacoes/rotas';
+import { criarServicoAutomacoes, type ServicoAutomacoes } from './automacoes/servico';
 import { rotasMarketplaces } from './marketplaces/rotas';
 import type { Db } from './db';
 import type { ChamarTelegram } from './telegram/api';
@@ -49,9 +52,35 @@ export interface Deps {
   esperarEnvio?: (ms: number) => Promise<void>;
   /** [0, 1): sorteio do intervalo de 8–20 s (o teste fixa). */
   aleatorio?: () => number;
+  /** Automações (rodadas, agendador). Sem ele o app cria um (o index.ts pluga o pg-boss nele). */
+  automacoes?: ServicoAutomacoes;
+  /** Espera entre posts da rodada (o teste avança o relógio em vez de esperar). */
+  esperarRodada?: (ms: number, sinal: AbortSignal) => Promise<void>;
+}
+
+/** Peças do envio compartilhadas pelo "Enviar agora" e pelas rodadas da automação. */
+export function depsDeEnvio(deps: Deps, adaptadores: Adaptadores) {
+  const agora = deps.agora ?? Date.now;
+  return {
+    db: deps.db,
+    chave: deps.chave,
+    chamarTelegram: deps.chamarTelegram,
+    imagem: deps.imagem,
+    evolution: deps.evolution,
+    esperar: deps.esperarEnvio ?? esperarPadrao,
+    aleatorio: deps.aleatorio ?? Math.random,
+    agora,
+    rebuscar: criarRebuscador(deps.db, deps.chave, adaptadores),
+  };
+}
+
+export function criarServicoDoApp(deps: Deps): ServicoAutomacoes {
+  const adaptadores = deps.adaptadores ?? criarAdaptadores();
+  return criarServicoAutomacoes({ ...depsDeEnvio(deps, adaptadores), adaptadores, esperarRodada: deps.esperarRodada, segundoPlano: deps.segundoPlano });
 }
 
 const iniciadoEm = Date.now();
+export type { ServicoAutomacoes };
 const esperarPadrao = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export function criarApp(deps: Deps): Hono {
@@ -120,20 +149,10 @@ export function criarApp(deps: Deps): Hono {
   painel.route('/', rotasMarketplaces({ db: deps.db, chave: deps.chave, adaptadores, agora }));
   painel.route('/', rotasGrupos({ db: deps.db, agora }));
   painel.route('/', rotasBusca({ db: deps.db, chave: deps.chave, adaptadores, agora }));
-  painel.route(
-    '/',
-    rotasFila({
-      db: deps.db,
-      chave: deps.chave,
-      chamarTelegram: deps.chamarTelegram,
-      imagem: deps.imagem,
-      evolution: deps.evolution,
-      esperar: deps.esperarEnvio ?? esperarPadrao,
-      aleatorio: deps.aleatorio ?? Math.random,
-      agora,
-      segundoPlano: deps.segundoPlano ?? ((p) => void p.catch(() => undefined)),
-    }),
-  );
+  const segundoPlano = deps.segundoPlano ?? ((p: Promise<unknown>) => void p.catch(() => undefined));
+  painel.route('/', rotasFila({ ...depsDeEnvio({ ...deps, adaptadores }, adaptadores), segundoPlano }));
+  const servico = deps.automacoes ?? criarServicoDoApp({ ...deps, adaptadores });
+  painel.route('/', rotasAutomacoes({ db: deps.db, agora, servico, segundoPlano }));
   painel.route('/', rotasHistorico({ db: deps.db }));
   app.route('/', painel);
 

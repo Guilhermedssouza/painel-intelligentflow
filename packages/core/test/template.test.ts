@@ -193,7 +193,6 @@ describe('templates prontos', () => {
         '✅ Fone Bluetooth TWS com Cancelamento de Ruído',
         '',
         '🔥 <b>DE R$ 279,90 | POR R$ 149,90</b>',
-        '🧾 + impostos de importação no checkout',
         '',
         '🎟️ Cupom: <code>ABC123</code>',
         '🪙 Use suas moedas no checkout para baixar mais o preço',
@@ -208,19 +207,18 @@ describe('templates prontos', () => {
   describe('{imposto_line} (AliExpress: a API devolve o preço sem o imposto de importação)', () => {
     const AVISO = '🧾 + impostos de importação no checkout';
 
-    it('AliExpress: o aviso vem logo abaixo da linha de preço em TODOS os 7 templates prontos, nos dois canais', () => {
+    it('(j) decisão de 07/10/2026: nenhum dos 7 templates prontos traz {imposto_line}; a variável continua funcionando', () => {
       for (const t of TEMPLATES_PRONTOS) {
-        expect(t.template, t.id).toContain('{imposto_line}');
+        expect(t.template, t.id).not.toContain('{imposto_line}');
         for (const canal of ['whatsapp', 'telegram'] as const) {
           for (const s of renderizarTodas({ template: t.template, oferta: oferta({ marketplace: 'aliexpress' }), canal })) {
-            const linhas = s.texto.split('\n');
-            const i = linhas.findIndex((l) => l.includes(AVISO));
-            expect(i, `${t.id}/${canal}`).toBeGreaterThan(0);
-            // a linha de cima é a do preço (tem "R$")
-            expect(linhas[i - 1], `${t.id}/${canal}`).toContain('R$');
+            expect(s.texto, `${t.id}/${canal}`).not.toContain('impostos');
           }
         }
       }
+      // Quem quiser, escreve a variável no próprio template: na AliExpress ela vira a linha do aviso.
+      const r = renderizar({ template: '{preco_completo}{imposto_line}', oferta: oferta({ marketplace: 'aliexpress' }), canal: 'whatsapp', semente: 'x' });
+      expect(r.texto.split('\n')[1]).toBe(AVISO);
     });
 
     it('outras lojas: variável vazia, a linha some e não sobra linha em branco dupla', () => {

@@ -16,7 +16,7 @@ export interface TemplatePronto {
 
 const OFERTA_DIRETA = `🔥 *{titulo}*
 
-{preco_completo}{imposto_line}{parcelamento_line}{preco_por_unidade_line}{cupom_line}
+{preco_completo}{parcelamento_line}{preco_por_unidade_line}{cupom_line}
 
 🛒 {link}`;
 
@@ -24,7 +24,7 @@ const URGENCIA = `😱 *CORRE, ESSE PREÇO PODE NÃO DURAR!*
 
 {titulo}
 
-{preco_completo}{imposto_line}{cupom_line}
+{preco_completo}{cupom_line}
 
 ⏳ Preço e estoque podem mudar a qualquer momento
 👉 {link}`;
@@ -33,26 +33,26 @@ const CASUAL = `💡 Olha o que eu achei ({marketplace}):
 
 {titulo}
 
-Tá saindo por *{preco}*{imposto_line}{parcelamento_line}{cupom_line}
+Tá saindo por *{preco}*{parcelamento_line}{cupom_line}
 
 {link}`;
 
 const SIMPLES = `📦 {titulo}
 
-💰 {preco}{imposto_line}{cupom_line}
+💰 {preco}{cupom_line}
 
 {link}`;
 
 const MERCADO = `🛒 *{marketplace}* | {titulo}
 
-{preco_completo}{imposto_line}{parcelamento_line}{preco_por_unidade_line}{cupom_line}
+{preco_completo}{parcelamento_line}{preco_por_unidade_line}{cupom_line}
 {texto_extra}
 
 ➡️ {cta}: {link}`;
 
 const VARIANTES = `🔥 *{titulo}*
 
-{preco_completo}{imposto_line}{parcelamento_line}{cupom_line}
+{preco_completo}{parcelamento_line}{cupom_line}
 
 🛒 {link}
 ---
@@ -60,14 +60,14 @@ const VARIANTES = `🔥 *{titulo}*
 
 {titulo}
 
-{preco_completo}{imposto_line}{cupom_line}
+{preco_completo}{cupom_line}
 
 👉 {link}
 ---
 💡 Separei essa pra você:
 
 *{titulo}*
-{preco_completo}{imposto_line}{parcelamento_line}{cupom_line}
+{preco_completo}{parcelamento_line}{cupom_line}
 
 {link}`;
 
@@ -76,7 +76,7 @@ const PADRAO_IF = `*{headline}*
 
 ✅ {titulo}
 
-🔥 {preco_de_por}{imposto_line}
+🔥 {preco_de_por}
 
 🎟️ {bloco_cupom}
 {texto_extra}

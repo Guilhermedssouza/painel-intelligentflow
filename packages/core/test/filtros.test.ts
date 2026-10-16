@@ -142,7 +142,11 @@ describe('dedupe', () => {
       { marketplace: 'aliexpress' as const, externalId: '1', em: '2026-10-01T12:00:00Z' }, // 5 dias
       { marketplace: 'aliexpress' as const, externalId: '2', em: '2026-09-28T12:00:00Z' }, // 8 dias
     ];
-    const lote = [oferta({ externalId: '1' }), oferta({ externalId: '2' }), oferta({ externalId: '1', marketplace: 'shopee' })];
+    const lote = [
+      oferta({ externalId: '1', title: 'Fone TWS i12' }),
+      oferta({ externalId: '2', title: 'Smartwatch D20' }),
+      oferta({ externalId: '1', marketplace: 'shopee', title: 'Mouse Gamer M711' }),
+    ];
     const { novas, duplicadas } = removerDuplicados(lote, anteriores, 7, agora);
     expect(novas.map((o) => `${o.marketplace}:${o.externalId}`)).toEqual(['aliexpress:2', 'shopee:1']);
     expect(duplicadas).toHaveLength(1);
@@ -156,11 +160,11 @@ describe('dedupe', () => {
 describe('aplicarFiltros', () => {
   it('filtra, deduplica, ordena pelo maior desconto e corta no limite', () => {
     const lote = [
-      oferta({ externalId: 'a', price: 7000, originalPrice: 10000 }), // 30%
-      oferta({ externalId: 'b', price: 5000, originalPrice: 10000 }), // 50%
-      oferta({ externalId: 'c', price: 1000, originalPrice: 10000 }), // 90% → fora
-      oferta({ externalId: 'd', price: 6000, originalPrice: 10000 }), // 40%
-      oferta({ externalId: 'b', price: 5000, originalPrice: 10000 }), // repetido
+      oferta({ externalId: 'a', title: 'Fone A1', price: 7000, originalPrice: 10000 }), // 30%
+      oferta({ externalId: 'b', title: 'Fone B2', price: 5000, originalPrice: 10000 }), // 50%
+      oferta({ externalId: 'c', title: 'Fone C3', price: 1000, originalPrice: 10000 }), // 90% → fora
+      oferta({ externalId: 'd', title: 'Fone D4', price: 6000, originalPrice: 10000 }), // 40%
+      oferta({ externalId: 'b', title: 'Fone B2', price: 5000, originalPrice: 10000 }), // repetido
     ];
     const r = aplicarFiltros(lote, FILTROS_PADRAO, { limite: 2 });
     expect(r.aprovadas.map((a) => a.oferta.externalId)).toEqual(['b', 'd']);

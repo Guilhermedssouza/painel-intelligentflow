@@ -2,7 +2,7 @@
 // link curto só para quem entra na fila (nenhum item com link > 100), paginação, filtros rápidos,
 // isolamento conta A × B.
 
-import { MAX_CHARS_LINK } from '@intelligentflow/core';
+import { CATEGORIAS_GERAIS_ALIEXPRESS, MAX_CHARS_LINK } from '@intelligentflow/core';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { A, B, cenario } from './cenario';
 import { LINK_CURTO, LINK_LONGO, adaptadorFalso, conectarLoja, corpoGrupo, oferta, type AdaptadorFalso } from './ajudas';
@@ -132,15 +132,33 @@ describe('POST /search: grava na fila e conta os descartes por motivo', () => {
     expect(c.descartes).toEqual([{ chave: 'nota', rotulo: 'Nota baixa', total: 1 }]);
   });
 
-  it('sem palavras-chave obrigatórias a Shopee não busca e explica por quê', async () => {
+  it('grupo GERAL (sem keywords): Shopee busca sem palavra (mais vendidos), AliExpress pela palavra ampla da vez', async () => {
     const shopee = adaptadorFalso('shopee', [[oferta(1)]]);
+    const aliexpress = adaptadorFalso('aliexpress', (b) => [oferta(`ae-${b.keyword}`, { marketplace: 'aliexpress', affiliateUrl: LINK_CURTO })]);
+    const t = await preparar({ shopee, aliexpress });
+    const g = await t.criarGrupo({ keywords_required: [], marketplaces: ['shopee', 'aliexpress'] });
+    const c = await corpo(await t.buscar(g));
+    expect(c.ok).toBe(true);
+    expect(shopee.buscas[0]).toMatchObject({ keyword: '', pagina: 1 });
+    expect(CATEGORIAS_GERAIS_ALIEXPRESS).toContain(aliexpress.buscas[0]!.keyword);
+    const origens = t.fila().map((i) => `${i.marketplace}:${i.origin}`).sort();
+    expect(origens).toEqual([`aliexpress:${aliexpress.buscas[0]!.keyword}`, 'shopee:mais vendidos']);
+  });
+
+  it('(g) fallback de ordenação da Shopee entra no resumo como motivo (sem contar como descarte)', async () => {
+    const shopee = adaptadorFalso('shopee', [[oferta(1), oferta(2)]]);
+    const buscaOriginal = shopee.search;
+    shopee.search = async (cred, b) => {
+      b.aoUsarReserva?.('fallback_ordenacao');
+      return buscaOriginal(cred, b);
+    };
     const t = await preparar({ shopee });
-    const g = await t.criarGrupo({ keywords_required: [] });
-    const r = await t.buscar(g);
-    expect(r.status).toBe(502);
-    expect((await corpo(r)).erro).toMatch(/palavras-chave obrigatórias/);
-    expect(shopee.buscas).toHaveLength(0);
-    expect(t.fila()).toHaveLength(0);
+    const g = await t.criarGrupo();
+    const c = await corpo(await t.buscar(g));
+    expect(porMotivo(c).fallback_ordenacao).toBeGreaterThanOrEqual(1);
+    expect(c.descartes!.find((d) => d.chave === 'fallback_ordenacao')!.rotulo).toMatch(/Fallback de ordenação/);
+    expect(c.resumo!.descartados).toBe(0);
+    expect(c.resumo!.entraram).toBe(2);
   });
 });
 
@@ -188,6 +206,30 @@ describe('dedupe', () => {
     // dispatch que FALHOU não impede de tentar de novo
     t.banco.tabelas.dispatches![0]!.status = 'falhou';
     expect((await corpo(await t.buscar(g))).resumo!.entraram).toBe(1);
+  });
+
+  it('(i) por DESTINO: já saiu no canal por OUTRO grupo (mesmo id ou título parecido) → não entra; em outro destino entra', async () => {
+    const outroDestino = 'da000000-0000-4000-a000-0000000000f2';
+    const shopee = adaptadorFalso('shopee', () => [
+      oferta('mesmo-id'),
+      oferta('outro-id', { title: 'Fones Bluetooth i12 TWS sem fio' }),
+      oferta('novo'),
+    ]);
+    const t = await preparar({ shopee });
+    t.banco.linhas('destinations').push({ id: outroDestino, account_id: A.conta, channel: 'telegram', external_id: '-100999', name: 'Outro canal', active: true, is_admin: true });
+    const tecnologia = await t.criarGrupo({ name: 'Tecnologia' });
+    const achados = await t.criarGrupo({ name: 'Achados do dia' }); // mesmo destino (DESTINO_A)
+    const outro = await t.criarGrupo({ name: 'Outro canal', destination_ids: [outroDestino] });
+    const dispatch = (external_id: string, title: string) =>
+      t.banco.linhas('dispatches').push({ id: crypto.randomUUID(), account_id: A.conta, group_id: tecnologia, destination_id: 'da000000-0000-4000-a000-000000000001', marketplace: 'aliexpress', external_id, title, status: 'enviado', created_at: new Date(T0 - DIA).toISOString() });
+    dispatch('x', 'Fone Bluetooth TWS i12 Sem Fio'); // mesmo produto, outra loja
+    t.banco.linhas('dispatches').push({ id: crypto.randomUUID(), account_id: A.conta, group_id: tecnologia, destination_id: 'da000000-0000-4000-a000-000000000001', marketplace: 'shopee', external_id: 'mesmo-id', title: 'qualquer', status: 'enviado', created_at: new Date(T0 - DIA).toISOString() });
+
+    const c = await corpo(await t.buscar(achados));
+    expect(t.fila().filter((i) => i.group_id === achados).map((i) => i.external_id)).toEqual(['novo']);
+    expect(porMotivo(c)).toEqual({ repetido_destino: 2 });
+    // outro destino: os três entram
+    expect((await corpo(await t.buscar(outro))).resumo!.entraram).toBe(3);
   });
 
   it('dedupe da conta A não enxerga a fila nem os envios da conta B', async () => {

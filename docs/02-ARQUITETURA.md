@@ -35,9 +35,17 @@ Substitui o desenho antigo "Painel → Edge Function → worker".
 - Leituras simples continuam direto no Supabase pelo painel (RLS). O worker é para ações com segredo ou com serviço externo.
 - Worker: Hono + `@hono/node-server`, Node 22 (mínimo 20), tudo empacotado pelo tsup num arquivo só.
 
+## Decisões do dono para a Fase 4 (07/10/2026)
+
+- **O n8n é desligado no deploy da Fase 4A.** O painel passa a ser a ÚNICA fonte de posts no "Ofertas e Promoções BR" (dois robôs no mesmo canal = post duplicado e teto estourado).
+- **Formato de envio = RODADAS.** Cada automação tem: intervalo entre rodadas (15, 20, 30, 45 min, 1h, 2h, 3h, 4h, 5h; **mínimo 15 min**), janela BRT (início/fim), itens por rodada **por canal** (Telegram e WhatsApp separados) e intervalo aleatório entre posts (Telegram 60–180 s, WhatsApp 120–300 s).
+- **Padrões**: intervalo 3h, janela 08:00–22:00, Telegram 10 por rodada, WhatsApp 3 por rodada (número novo; o dono sobe para 5 depois de uma semana), "Enviar no WhatsApp" **desligado** até o número ser conectado.
+- **Várias automações ao mesmo tempo** (ex.: "Tecnologia" a cada 30 min e "Achados do dia" a cada 3h, no mesmo canal): por isso **tetos e dedupe são POR DESTINO**, não por grupo.
+- Tetos por destino (somam todas as automações e o envio manual): Telegram 15/h e 60/dia, WhatsApp 6/h e 25/dia (decisão: 30 a 60 posts/dia no Telegram para não cansar quem segue); instância do WhatsApp 20 mensagens/h somando os grupos.
+
 ## Fluxo de uma oferta
 
-1. **Agendador** (a cada minuto) verifica quais automações têm ciclo vencido dentro da janela de horário.
+1. **Agendador** (a cada minuto) verifica quais automações têm rodada vencida dentro da janela de horário (detalhes em "Automações por rodadas").
 2. **Busca**: para a loja sorteada (Mix) ou para cada loja com busca automática, chama o adaptador com os filtros do(s) grupo(s) → lista normalizada de `Offer`.
 3. **Filtro** (`packages/core/filters`): desconto mín./máx., preço, vendas, nota, avaliações, keywords (palavra inteira, sem acento), deduplicação (mesmo produto não volta ao **mesmo grupo** em X dias, padrão 7: vale a fila e os `dispatches` enviados). Desconto: calculado pelos preços; sem preço antigo, vale o % **informado pela loja** (Shopee), registrado como origem `informado_loja`; sem desconto nenhum a oferta só passa se o grupo tiver "Aceitar ofertas sem desconto informado" ligado (`accept_without_discount`).
 4. **Link de afiliado**: **só para quem vai entrar na fila** (em lote), o adaptador gera o link curto (meli.la, amzn.to, s.shopee, s.click.aliexpress.com/e/_...). Link com mais de 100 caracteres (`MAX_CHARS_LINK`) = a oferta não entra ("link longo").
@@ -144,6 +152,8 @@ Confirmado no n8n em 05/09/2026 e igual ao que fazem os SDKs públicos (npm `n8n
 
 - Entrada: texto do template, `Offer`, texto extra da loja, canal (`whatsapp`|`telegram`).
 - Separa variantes por linha contendo só `---`; sorteia uma (aleatório com semente por item, para o preview e o envio baterem).
+- **Templates prontos sem `{imposto_line}`** (decisão do dono, 07/10/2026): saiu dos 7 prontos e do template de grupo novo; a variável continua existindo para quem quiser escrever. Grupos já salvos com ela continuam com ela até alguém editar o template.
+- **Keyword aceita plural simples** (07/10/2026): "fone" casa "fones" e vice-versa, por palavra (inclusive bloqueadas); continua palavra inteira, sem acento e sem caixa.
 - Variáveis: `{titulo} {preco} {preco_antigo} {desconto} {preco_completo} {link} {marketplace} {preco_por_unidade} {cupom} {texto_extra} {nota} {avaliacoes} {cta}` + `{headline}`, `{bloco_cupom}` e `{preco_de_por}` (acrescentadas na Fase 1 para o Padrão IntelligentFlow) + `{imposto_line}` (3B: `🧾 + impostos de importação no checkout` só na AliExpress; vazia nas outras lojas e a linha some). `{desconto}` sai como `46%`; `{cupom}` em caixa alta.
 - Linha formada só por variáveis que ficaram vazias some inteira (vale para `{texto_extra}`, `{cupom}` etc.), não só as `_line`.
 - Variáveis de linha (`{cupom_line}`, `{parcelamento_line}`, `{preco_por_unidade_line}`): viram `\n🏷️ Cupom: X`, `\n💳 Em 5x de R$ 29,98 sem juros`, `\n📏 R$ 7,99 / L` quando há dado, ou string vazia (e a linha some, sem deixar linha em branco dupla).
@@ -200,7 +210,7 @@ Formato dos eventos: [webhook.controller.ts](https://github.com/EvolutionAPI/evo
 
 **Divergência doc × código (vale o código)**: a doc de variáveis e a issue [#2437](https://github.com/EvolutionAPI/evolution-api/issues/2437) ainda citam `CONFIG_SESSION_PHONE_VERSION`, mas a 2.3.7 **não lê** essa variável (removida segundo o CHANGELOG): a versão do WhatsApp Web é buscada a cada conexão em `web.whatsapp.com/sw.js`, com a do Baileys como reserva (`src/utils/fetchLatestWaWebVersion.ts`). Correções de QR em `docs/DEPLOY-VPS.md`.
 
-**Fica para depois**: código de convite do grupo (Convite Automático, Fase 5), `GROUP_PARTICIPANTS_UPDATE` (Monitoramento, Fase 8), anti-ban do envio automático (Fase 4: intervalo aleatório, teto por hora, pausa após 3 falhas) e aviso crítico de WhatsApp desconectado (Fase 4).
+**Fica para depois**: código de convite do grupo (Convite Automático, Fase 5) e `GROUP_PARTICIPANTS_UPDATE` (Monitoramento, Fase 8). O anti-ban do envio automático e o aviso de WhatsApp desconectado entraram na Fase 4A (seção "Automações por rodadas").
 
 ## Telegram (implementado na Fase 2, parte A)
 
@@ -240,6 +250,39 @@ Id de rota que não é uuid responde 404 (`src/uuid.ts`), não 500 do Postgres.
 
 **Template**: `{imposto_line}` novo (AliExpress); `packages/core/src/grupo.ts` (colunas, padrões, `validarGrupo`, `filtrosDoGrupo`, `ofertaDePreview`) e `fila.ts` (`renderizarItemFila`, filtros rápidos, motivos de descarte, `triarCandidatas`).
 
+## Automações por rodadas (Fase 4, parte A — 07/10/2026)
+
+**Agendador** (`apps/worker/src/automacoes/`): pg-boss **12.33.5** no Postgres do Supabase, schema próprio **`pgboss`** (criado pela 0007, sem acesso de anon/authenticated; o worker liga RLS em todas as tabelas dele a cada boot). Conexão por `DATABASE_URL` (pooler do Supabase em **modo sessão**, porta 5432; o modo transação não serve). Sem `DATABASE_URL` o worker sobe com um relógio em memória (só desenvolvimento; aviso no log). pg-boss 12 exige **Node ≥ 22.12** (a imagem é `node:22-slim`; tsup com `target: node22`).
+- Fila `if-tick`: `schedule('* * * * *', tz America/Sao_Paulo)` gravado no banco (sobrevive a reinício; reiniciar não duplica — testado contra Postgres 16 real).
+- Fila `if-rodada`: uma tarefa por rodada vencida (`singletonKey` = automação, **sem nova tentativa**: repetir rodada pela metade duplicaria post), até 4 rodadas simultâneas por processo, expira em 4 h.
+- **Trava**: índice único parcial `automation_runs (automation_id) where status = 'rodando'` — uma rodada por automação por vez, mesmo com dois processos.
+
+**Agenda** (`packages/core/src/agenda.ts`, puro e testado): horários **ancorados no início da janela** (08:00, 08:00 + intervalo…). O tick grava a próxima rodada **antes** de rodar, a partir do horário programado: atraso não desloca a agenda e rodadas perdidas (worker parado) não acumulam — roda uma vez e segue. Janela [início, fim) em Brasília (UTC−3 fixo), vira o dia (22:00–02:00) e início = fim = dia todo. Vencida fora da janela → pula e reagenda.
+- **Horários do grupo (`peak_hours`)**: marcados, viram os horários das rodadas da automação do grupo (início de cada hora marcada dentro da janela) e o intervalo é ignorado. Nenhuma hora marcada dentro da janela → volta ao intervalo (nunca zero rodadas) e a tela avisa. **No Mix os horários de cada grupo não valem** (o Mix segue o intervalo) — decisão nossa para não haver combinação com zero rodadas.
+
+**Rodada** (`automacoes/rodada.ts`): buscar fresco (pipeline da busca manual, `source = 'automacao'`, origem de cada item) → filtros do grupo → dedupe por grupo **e por destino** → enfileirar → reservar itens (`status = 'enviando'`, `run_id`; frescos primeiro, depois os pendentes mais antigos; grupo com "exigir aprovação" só usa `aprovado`) → **rebusca** dos que têm mais de 2 h → regra de **variedade** → envio **Telegram e WhatsApp em paralelo**, cada canal com seus itens por rodada e seu intervalo aleatório entre posts (o 4º item vai só para o Telegram quando o WhatsApp tem 3) → um `dispatch` por destino (com `automation_id` e `run_id`) → item `enviado` / `falhou`, e o que não saiu volta para `pendente`.
+- **Antes de CADA post, no banco**: dedupe por destino de novo (outra automação pode ter mandado o produto), teto por hora e por dia **do destino** (somando todas as automações e o manual), teto por hora **da instância** do WhatsApp, "Pausar todas" e automação ainda ligada. Teto batido → aquele destino não recebe mais nesta rodada ("o resto fica para a próxima"), anotado na rodada.
+- **Máx./dia do grupo** vale na automação (itens distintos do grupo no dia, pelos dispatches); o envio manual continua só avisando.
+- **Pausa automática**: 3 envios seguidos com falha no mesmo destino (nesta automação) → automação desligada com `paused_reason`, aviso crítico `automacao_pausada:<id>` e a rodada para.
+- **WhatsApp desconectado**: a rodada segue só no Telegram, sem dispatch de falha e sem esperar; o monitor do tick abre o aviso crítico `wa_desconectado` (até 1 min; a regra pede 5) para conta com automação ligada e "Enviar no WhatsApp", e resolve quando volta.
+- **Parar no ponto**: "Pausar todas" (`automation_settings.paused_all` + sinal em memória que acorda a espera), automação desligada, fim da janela (`fim_da_janela`) e pausa por falhas. "Rodar agora" (`manual`) respeita tetos e "Pausar todas"; a janela não corta.
+- **Boot**: rodada `rodando` vira `interrompida` com motivo; item dela que já saiu em algum destino → `enviado`, o resto → `pendente`. A recuperação de `enviando` preso da 3B ignora itens reservados por rodada (`run_id`).
+- **Mix**: sorteia uma loja por rodada entre as do Mix (vazio = todas as conectadas com adaptador), sem repetir a anterior quando há mais de uma, e roda nos grupos do Mix que têm essa loja. A tela avisa quando um Mix e uma automação de grupo mandam a mesma loja para o mesmo destino.
+
+**Variedade** (`packages/core/src/rodada.ts`): no máximo 2 itens seguidos da mesma origem (palavra-chave ou categoria que trouxe o item) e lojas intercaladas quando o grupo tem mais de uma. Quando não há como intercalar (nicho de uma palavra só, ou a única categoria da rodada), os itens seguem na ordem: a regra não corta posts.
+
+**Modo geral** (grupo sem keywords obrigatórias; selo "Geral — a loja escolhe os produtos"): Shopee `productOfferV2` **sem keyword**, `sortType: 2` (mais vendidos), até 3 páginas; AliExpress com **lista fixa** de palavras amplas (fone, smartwatch, carregador, cozinha, organização casa, maquiagem, ferramenta, brinquedo, pet, academia), **uma por rodada, em rodízio sem repetir a anterior** (estado em `automations.state`). Não usamos `aliexpress.affiliate.category.get`: o método existe no SDK `ae_sdk` 0.6.0, mas não deu para confirmar com chamada real (proxy). A troca para `hotproduct.query` continua sendo a constante `METODO_BUSCA_ALIEXPRESS`. Filtros de qualidade continuam valendo.
+
+**Dedupe por título** (`packages/core/src/similaridade.ts`): além do `externalId`, título parecido = mesmo produto. Normaliza (sem acento/caixa, plural no singular), tira palavras vazias e de marketing; tokens com dígito ("modelo": i12, 2m, 128gb) que cada lado tem e o outro não → produtos diferentes; senão Jaccard ≥ 0,7 ou o menor (≥ 4 tokens) 85% contido no maior. Vale no dedupe por grupo e no **por destino** (dispatches enviados ao destino dentro de `dedupe_days` do grupo, venham de qual grupo vierem).
+
+**Rebusca de item velho** (`conferirItemVelho`, manual e automação): item há mais de 2 h na fila (desde a entrada ou a última rebusca) é buscado de novo pelo id: AliExpress `aliexpress.affiliate.productdetail.get` (`product_ids`, BRL, `country=BR`), Shopee `productOfferV2(itemId: N)`. **Formatos tirados dos SDKs públicos `ae_sdk` 0.6.0 e `n8n-nodes-shopee-affiliate` 0.0.6, não confirmados com chamada real.** Sumiu → `pulado` "sumiu da loja"; os filtros do grupo valem de novo sobre o produto atual (não passou → `pulado` com o antes/depois do preço quando mudou mais de 5%); passou → atualiza preço/imagem/desconto e envia com o preço novo; erro temporário da loja → não envia com preço velho.
+
+**Shopee: fallback de ordenação**: a reserva da 3B (1ª página vazia em "mais vendidos" → consulta antiga por comissão) continua, agora com log e contada no resumo como "Fallback de ordenação" (não entra no total de descartados).
+
+**Desconto informado pela loja**: teto próprio (`max_informed_discount_pct`, padrão 70%) e **nunca aparece no post** — o motor só mostra % calculado por preços, e a conversão da linha da fila zera preço antigo e % quando a origem é `informado_loja`. Motivo: a Shopee calcula contra o preço original mais alto entre variantes (API −69% × página −63% em 07/10/2026).
+
+**Rotas** (JWT; nada do corpo escolhe conta): `POST /automations/painel` (tudo o que a tela mostra: automações com prévia das próximas rodadas, última rodada, conflitos; uso por destino "x / teto hoje"; cards), `POST /automations`, `POST /automations/:id`, `POST /automations/:id/active`, `DELETE /automations/:id`, `POST /automations/:id/run` (202), `POST /automations/pause-all`, `POST /automations/caps`. Tabelas `automations`, `automation_groups`, `automation_settings` e `automation_runs`: navegador só lê (0007).
+
 ## Segurança
 
 - RLS em todas as tabelas por `account_id` via `account_members`. Grupos, ligações grupo × destino, fila e `dispatches` só o worker escreve (migrations 0002 e 0006); o teste `supabase/tests/02_testes_rls.sql` falha se o navegador voltar a escrever neles.
@@ -252,6 +295,6 @@ Id de rota que não é uuid responde 404 (`src/uuid.ts`), não 500 do Postgres.
 
 ## Ambiente
 
-Variáveis (worker, `deploy/vps/.env.example`): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `CREDENTIALS_KEY` (32 bytes base64), `PUBLIC_API_URL` (`https://api.intelligentflow.app.br`), `CORS_ORIGINS` (opcional), `EVOLUTION_API_KEY` e `EVOLUTION_DB_PASSWORD` (Fase 2B, `openssl rand -hex 32` na VPS; a mesma `EVOLUTION_API_KEY` vira a `AUTHENTICATION_API_KEY` da Evolution). `EVOLUTION_URL` (`http://evolution:8080`) e `WA_WEBHOOK_URL` (`http://if-worker:3000`) ficam no docker-compose. Entram depois: `DATABASE_URL` (pg-boss, Fase 4), `PUBLIC_BASE_URL` (links, ex.: `https://go.intelligentflow.app.br`). `TZ=America/Sao_Paulo` fica no docker-compose.
+Variáveis (worker, `deploy/vps/.env.example`): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `CREDENTIALS_KEY` (32 bytes base64), `PUBLIC_API_URL` (`https://api.intelligentflow.app.br`), `CORS_ORIGINS` (opcional), `EVOLUTION_API_KEY` e `EVOLUTION_DB_PASSWORD` (Fase 2B, `openssl rand -hex 32` na VPS; a mesma `EVOLUTION_API_KEY` vira a `AUTHENTICATION_API_KEY` da Evolution). `EVOLUTION_URL` (`http://evolution:8080`) e `WA_WEBHOOK_URL` (`http://if-worker:3000`) ficam no docker-compose. `DATABASE_URL` (Fase 4: pg-boss; pooler do Supabase em modo sessão, porta 5432, `?sslmode=no-verify`). Entra depois: `PUBLIC_BASE_URL` (links, ex.: `https://go.intelligentflow.app.br`). `TZ=America/Sao_Paulo` fica no docker-compose.
 Painel: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (chave `sb_publishable_...`; se vazia, o painel usa `VITE_SUPABASE_ANON_KEY`, que é onde ela está hoje no Netlify — decisão de 07/10/2026), `VITE_WORKER_URL`.
 Deploy na VPS: `docs/DEPLOY-VPS.md`.

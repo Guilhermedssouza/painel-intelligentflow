@@ -1,3 +1,4 @@
+import { contarItensEnviados } from '@intelligentflow/core';
 import { AlertTriangle, BarChart3, CalendarDays, CheckCircle2, Clock, Package, PieChart, Send } from 'lucide-react';
 import { Link } from 'react-router';
 import { nomeDoUsuario, useAuth } from '@/auth/AuthProvider';
@@ -12,6 +13,18 @@ import { formatarTelefone } from '@/lib/telefone';
 import { supabase } from '@/lib/supabase';
 import { useConsulta } from '@/lib/useConsulta';
 
+/** "Enviados hoje" = itens enviados (um item com 2 destinos conta 1), não dispatches (correção f da Fase 4). */
+async function itensEnviadosDesde(desde: string): Promise<number> {
+  const { data, error } = await supabase
+    .from('dispatches')
+    .select('queue_item_id, marketplace, external_id')
+    .eq('status', 'enviado')
+    .gte('created_at', desde)
+    .limit(5000);
+  if (error) throw error;
+  return contarItensEnviados(data ?? []);
+}
+
 async function carregarNumeros() {
   const hoje = inicioDoDiaBrasilia();
   const semana = inicioDoDiaBrasilia(6);
@@ -19,7 +32,7 @@ async function carregarNumeros() {
     await Promise.all([
       contar('queue_items'),
       contar('queue_items', (q) => q.eq('status', 'pendente')),
-      contar('dispatches', (q) => q.eq('status', 'enviado').gte('created_at', hoje)),
+      itensEnviadosDesde(hoje),
       contar('dispatches', (q) => q.eq('status', 'enviado').gte('created_at', semana)),
       contar('dispatches', (q) => q.eq('status', 'falhou').gte('created_at', hoje)),
       contar('dispatch_groups', (q) => q.eq('active', true)),

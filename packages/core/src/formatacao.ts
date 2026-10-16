@@ -96,3 +96,28 @@ export function limparCupom(cupom: string | null | undefined): string | undefine
   if (!c || CUPOM_VAZIO.test(c)) return undefined;
   return c.toUpperCase();
 }
+
+/**
+ * Forma singular de uma palavra JÁ normalizada (sem acento, minúscula), pelas regras simples do plural em português:
+ * fones → fone, carregadores → carregador, luzes → luz, botoes/paes/maos → botao/pao/mao, aneis → anel, jornais → jornal,
+ * lencois → lencol, azuis → azul, itens → item. Palavras com até 3 letras ficam como estão ("gas", "tv", "usb").
+ * Só serve para COMPARAR duas palavras (as duas passam pela mesma regra); não é para mostrar.
+ */
+export function singular(p: string): string {
+  if (p.length <= 3 || !p.endsWith('s') || /\d/.test(p)) return p;
+  for (const [fim, troca] of [
+    ['oes', 'ao'],
+    ['aes', 'ao'],
+    ['aos', 'ao'],
+    ['eis', 'el'],
+    ['ais', 'al'],
+    ['ois', 'ol'],
+    ['uis', 'ul'],
+    ['res', 'r'],
+    ['zes', 'z'],
+    ['ns', 'm'],
+  ] as const) {
+    if (p.endsWith(fim) && p.length > fim.length) return p.slice(0, -fim.length) + troca;
+  }
+  return p.slice(0, -1);
+}

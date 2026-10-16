@@ -11,6 +11,7 @@ import {
   separarVariantes,
   tamanhoTelegram,
   type LinhaFila,
+  type Offer,
 } from '@intelligentflow/core';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { recuperarEnviando } from '../src/fila/recuperar';
@@ -54,6 +55,8 @@ interface Montagem {
   wa?: 'conectado' | 'desconectado';
   gruposWa?: number; // quantos grupos de WA na lista de destinos (1 ou 2)
   grupo?: Record<string, unknown>;
+  /** Rebusca falsa da loja (item > 2 h na fila). */
+  buscarPorId?: (id: string) => Promise<Offer | null>;
   evolution?: Parameters<typeof cenario>[1] extends infer O ? (O extends { evolution?: infer E } ? E : never) : never;
 }
 
@@ -65,7 +68,7 @@ async function montar(m: Montagem = {}) {
       gruposWa: true,
       imagem: imagem.ferramentas,
       aleatorio: m.aleatorio,
-      adaptadores: { shopee: adaptadorFalso('shopee', []) },
+      adaptadores: { shopee: Object.assign(adaptadorFalso('shopee', []), m.buscarPorId ? { buscarPorId: (_c: unknown, id: string) => m.buscarPorId!(id) } : {}) },
       evolution: m.evolution,
     },
   );
@@ -689,5 +692,112 @@ describe('isolamento conta A × conta B (fila e envio)', () => {
     for (const [m, p] of [['POST', `/queue/${itemA.id}/send`], ['POST', `/queue/${itemA.id}/texto`], ['DELETE', `/queue/${itemA.id}`], ['POST', '/queue/limpar'], ['POST', '/history'], ['POST', '/search'], ['POST', '/groups']] as const) {
       expect((await t.pedir(null, m, p, {})).status, `${m} ${p}`).toBe(401);
     }
+  });
+});
+
+describe('(h) rebusca do item com mais de 2 h na fila, antes de enviar', () => {
+  const velho = () => ({ created_at: new Date(Date.now() - 3 * 60 * MIN).toISOString() });
+  const ofertaAtual = (extra: Partial<Offer> = {}): Offer => ({
+    marketplace: 'shopee',
+    externalId: 'x',
+    title: 'Fone',
+    url: 'https://shopee.com.br/product/x',
+    imageUrl: 'https://cf.shopee.com.br/file/nova.jpg',
+    price: 14990,
+    discountPct: 48,
+    rating: 4.8,
+    sales: 500,
+    ...extra,
+  });
+
+  it('item novo (< 2 h) não é rebuscado', async () => {
+    const chamadas: string[] = [];
+    const t = await montar({ buscarPorId: async (id) => (chamadas.push(id), ofertaAtual()) });
+    const item = t.novoItem();
+    await t.enviar(item.id);
+    await t.aguardarEnvios();
+    expect(chamadas).toEqual([]);
+    expect(t.linha(item.id).status).toBe('enviado');
+  });
+
+  it('sumiu da loja → não envia nada e o item vira "pulado" com o motivo', async () => {
+    const t = await montar({ buscarPorId: async () => null });
+    const item = t.novoItem(velho());
+    await t.enviar(item.id);
+    await t.aguardarEnvios();
+    expect(t.linha(item.id)).toMatchObject({ status: 'pulado', error: 'O produto sumiu da loja (indisponível)' });
+    expect(t.tgEnviadas()).toHaveLength(0);
+    expect(t.dispatches(item.id)).toHaveLength(0);
+  });
+
+  it('preço mudou mais de 5% e ainda passa → atualiza preço e imagem, e o post sai com o preço NOVO', async () => {
+    const t = await montar({ buscarPorId: async (id) => ofertaAtual({ externalId: id, price: 12990 }) });
+    const item = t.novoItem(velho());
+    await t.enviar(item.id);
+    await t.aguardarEnvios();
+    expect(t.linha(item.id)).toMatchObject({ status: 'enviado', price_cents: 12990, image_url: 'https://cf.shopee.com.br/file/nova.jpg' });
+    expect(t.linha(item.id).refreshed_at).toBeTruthy();
+    const legenda = String((t.tgEnviadas()[0]!.params as Record<string, unknown>).caption ?? (t.tgEnviadas()[0]!.params as Record<string, unknown>).text);
+    expect(legenda).toContain('R$ 129,90');
+    expect(legenda).not.toContain('R$ 149,90');
+  });
+
+  it('preço mudou e o desconto informado passou do teto → descarta com o antes/depois', async () => {
+    const t = await montar({ buscarPorId: async (id) => ofertaAtual({ externalId: id, price: 9000, discountPct: 75 }) });
+    const item = t.novoItem(velho());
+    await t.enviar(item.id);
+    await t.aguardarEnvios();
+    expect(t.linha(item.id).status).toBe('pulado');
+    expect(t.linha(item.id).error).toMatch(/R\$ 149,90 → R\$ 90,00 \(-40%\).*desconto suspeito/i);
+    expect(t.tgEnviadas()).toHaveLength(0);
+  });
+
+  it('loja fora do ar na rebusca → não envia com preço velho; item fica "falhou" para tentar de novo', async () => {
+    const { ErroMarketplace } = await import('../src/marketplaces/tipos');
+    const t = await montar({ buscarPorId: async () => { throw new ErroMarketplace('A Shopee não respondeu em 15 s.', 'temporario', 'timeout'); } });
+    const item = t.novoItem(velho());
+    await t.enviar(item.id);
+    await t.aguardarEnvios();
+    expect(t.linha(item.id).status).toBe('falhou');
+    expect(t.linha(item.id).error).toMatch(/Não consegui conferir o preço/);
+    expect(t.tgEnviadas()).toHaveLength(0);
+  });
+});
+
+describe('(i) dedupe por destino no "Enviar agora"', () => {
+  it('produto que já saiu no canal por OUTRO grupo (título parecido) pula esse destino e segue nos outros', async () => {
+    const t = await montar({ wa: 'conectado' });
+    const item = t.novoItem({ title: 'Fone Bluetooth i12 TWS Sem Fio' });
+    // outro grupo de disparo já mandou o mesmo produto (outra loja) no canal do Telegram ontem
+    t.banco.linhas('dispatches').push({ id: crypto.randomUUID(), account_id: A.conta, group_id: null, destination_id: DESTINO_A, marketplace: 'aliexpress', external_id: 'ae-1', title: 'Fones de Ouvido Bluetooth TWS i12 sem fio', status: 'enviado', channel: 'telegram', created_at: new Date(Date.now() - 86_400_000).toISOString() });
+    await t.enviar(item.id);
+    await t.aguardarEnvios();
+    expect(t.tgEnviadas()).toHaveLength(0);
+    expect(t.evoMidia()).toHaveLength(1);
+    expect(t.dispatches(item.id).map((d) => d.destination_id)).toEqual([GRUPO_WA_A]);
+    expect(t.linha(item.id).status).toBe('enviado');
+  });
+
+  it('repetido em TODOS os destinos → item "pulado", nada enviado', async () => {
+    const t = await montar({ wa: 'conectado' });
+    const item = t.novoItem();
+    for (const destino of [DESTINO_A, GRUPO_WA_A]) {
+      t.banco.linhas('dispatches').push({ id: crypto.randomUUID(), account_id: A.conta, destination_id: destino, marketplace: 'shopee', external_id: item.external_id, title: 'x', status: 'enviado', channel: 'telegram', created_at: new Date(Date.now() - 3600_000).toISOString() });
+    }
+    await t.enviar(item.id);
+    await t.aguardarEnvios();
+    expect(t.linha(item.id).status).toBe('pulado');
+    expect(t.linha(item.id).error).toMatch(/Repetido/);
+    expect(t.tgEnviadas()).toHaveLength(0);
+    expect(t.evoMidia()).toHaveLength(0);
+  });
+
+  it('envio da conta B no mesmo produto não conta para a conta A', async () => {
+    const t = await montar();
+    const item = t.novoItem();
+    t.banco.linhas('dispatches').push({ id: crypto.randomUUID(), account_id: B.conta, destination_id: DESTINO_A, marketplace: 'shopee', external_id: item.external_id, title: item.title, status: 'enviado', channel: 'telegram', created_at: new Date().toISOString() });
+    await t.enviar(item.id);
+    await t.aguardarEnvios();
+    expect(t.tgEnviadas()).toHaveLength(1);
   });
 });

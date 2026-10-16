@@ -11,6 +11,8 @@ export interface Config {
   /** WhatsApp (Fase 2B). Sem EVOLUTION_API_KEY o worker sobe igual, só sem WhatsApp. */
   evolution?: { url: string; apiKey: string };
   urlWebhookWa: string;
+  /** Postgres do Supabase direto (pooler em modo SESSÃO, porta 5432) para o pg-boss. Sem ela: agendador em memória. */
+  databaseUrl?: string;
 }
 
 /** Lê e valida o ambiente. Falta algo → erro com a lista do que falta (o container para e mostra no log). */
@@ -29,5 +31,6 @@ export function lerConfig(env: NodeJS.ProcessEnv = process.env): Config {
       ? { url: (env.EVOLUTION_URL || 'http://evolution:8080').replace(/\/+$/, ''), apiKey: env.EVOLUTION_API_KEY }
       : undefined,
     urlWebhookWa: (env.WA_WEBHOOK_URL || 'http://if-worker:3000').replace(/\/+$/, ''),
+    databaseUrl: env.DATABASE_URL || undefined,
   };
 }

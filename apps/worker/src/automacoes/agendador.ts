@@ -1,0 +1,122 @@
+// Agendador das automações. Independente de pg-boss (que só chama `tick` a cada minuto e executa as rodadas
+// enfileiradas: ver ./fila.ts), para ser testável com relógio falso.
+//
+// tick (a cada minuto):
+//   1. para cada automação ligada (de todas as contas): decidirTick (core) → agenda / roda / pula fora da janela.
+//      A próxima rodada é gravada ANTES de rodar, a partir do horário programado (atraso não desloca a agenda).
+//      "Pausar todas" ligado: não roda, só mantém a agenda andando.
+//   2. monitor do WhatsApp: conta com automação ligada que manda no WhatsApp e WhatsApp fora do ar →
+//      aviso crítico (no máximo 1 minuto depois; a regra pede até 5). Voltou → resolve o aviso.
+// recuperarRodadas (ao subir o worker): rodada 'rodando' ficou presa (o processo caiu) → 'interrompida' com motivo;
+//   item que já saiu em algum destino nessa rodada → 'enviado'; o resto volta para a fila.
+
+import { decidirTick, type ConfigAgenda } from '@intelligentflow/core';
+import { abrirAlerta, resolverAlerta } from '../alertas';
+import { whatsappPorConta, type Db } from '../db';
+import { finalizarItem } from '../dbFila';
+import { grupoDaConta } from '../dbGrupos';
+import { log } from '../log';
+import {
+  automacoesAtivasDoSistema,
+  configuracoes,
+  contasQueEsperamWhatsapp,
+  finalizarRodada,
+  gravarProximaRodada,
+  itemTeveEnvioNaRodada,
+  itensDaRodada,
+  liberarItem,
+  rodadasPresasDoSistema,
+  type LinhaAutomacao,
+} from './db';
+
+export interface PedidoRodada {
+  contaId: string;
+  automacaoId: string;
+  /** Horário programado (ms) que venceu. */
+  programada: number;
+}
+
+export interface DepsAgendador {
+  db: Db;
+  agora: () => number;
+  /** Põe a rodada na fila (pg-boss) ou roda em segundo plano (modo sem DATABASE_URL). */
+  enfileirarRodada: (p: PedidoRodada) => Promise<void>;
+}
+
+export const CODIGO_ALERTA_WA = 'wa_desconectado';
+
+/** Agenda da automação: intervalo + janela; na de grupo, os horários do grupo (peak_hours) mandam quando marcados. */
+export async function configDaAutomacao(db: Db, a: LinhaAutomacao): Promise<ConfigAgenda> {
+  const base: ConfigAgenda = { intervaloMin: a.interval_min, janelaInicio: a.window_start, janelaFim: a.window_end };
+  if (a.kind !== 'grupo' || !a.group_id) return base; // Mix segue o intervalo (os horários de cada grupo não valem no Mix)
+  const g = await grupoDaConta(db, a.account_id, a.group_id);
+  return { ...base, horasGrupo: g?.peak_hours ?? [] };
+}
+
+export async function tick(deps: DepsAgendador): Promise<{ enfileiradas: PedidoRodada[] }> {
+  const agora = deps.agora();
+  const enfileiradas: PedidoRodada[] = [];
+  const pausadas = new Map<string, boolean>();
+  for (const a of await automacoesAtivasDoSistema(deps.db)) {
+    try {
+      const config = await configDaAutomacao(deps.db, a);
+      const proxima = a.next_cycle_at ? Date.parse(a.next_cycle_at) : null;
+      const d = decidirTick(config, proxima, agora);
+      if (d.acao === 'esperar') continue;
+      await gravarProximaRodada(deps.db, a.account_id, a.id, new Date(d.proxima).toISOString());
+      if (d.acao !== 'rodar') continue;
+      if (!pausadas.has(a.account_id)) pausadas.set(a.account_id, (await configuracoes(deps.db, a.account_id)).paused_all);
+      if (pausadas.get(a.account_id)) continue;
+      const pedido = { contaId: a.account_id, automacaoId: a.id, programada: d.programada };
+      await deps.enfileirarRodada(pedido);
+      enfileiradas.push(pedido);
+    } catch (e) {
+      log.erro(`[agendador] automação ${a.id}: ${(e as Error).message}`);
+    }
+  }
+  await monitorarWhatsapp(deps).catch((e) => log.erro(`[agendador] monitor do WhatsApp: ${(e as Error).message}`));
+  return { enfileiradas };
+}
+
+/** Aviso crítico quando o WhatsApp de uma conta que manda posts no WhatsApp está fora do ar; resolve quando volta. */
+export async function monitorarWhatsapp(deps: Pick<DepsAgendador, 'db' | 'agora'>): Promise<void> {
+  const iso = new Date(deps.agora()).toISOString();
+  for (const contaId of await contasQueEsperamWhatsapp(deps.db)) {
+    const wa = await whatsappPorConta(deps.db, contaId);
+    if (wa?.status === 'conectado') {
+      await resolverAlerta(deps.db, contaId, CODIGO_ALERTA_WA, iso);
+      continue;
+    }
+    const criou = await abrirAlerta(
+      deps.db,
+      contaId,
+      {
+        level: 'critico',
+        code: CODIGO_ALERTA_WA,
+        message: 'WhatsApp desconectado: as automações com "Enviar no WhatsApp" estão postando só no Telegram. Reconecte o número em Canais.',
+        action_label: 'Conectar WhatsApp',
+        action_href: '/canais',
+      },
+      iso,
+    );
+    if (criou) log.aviso(`[agendador] WhatsApp desconectado: conta=${contaId} (aviso crítico aberto)`);
+  }
+}
+
+/** Boot do worker: fecha rodadas presas e devolve os itens delas. */
+export async function recuperarRodadas(db: Db, agora: number): Promise<number> {
+  const iso = new Date(agora).toISOString();
+  const presas = await rodadasPresasDoSistema(db);
+  for (const r of presas) {
+    for (const item of await itensDaRodada(db, r.account_id, r.id)) {
+      if (await itemTeveEnvioNaRodada(db, r.account_id, item.id, r.id)) {
+        await finalizarItem(db, r.account_id, item.id, { status: 'enviado', erro: 'rodada interrompida (reinício do worker) depois de enviar', agoraIso: iso });
+      } else {
+        await liberarItem(db, r.account_id, item.id, null);
+      }
+    }
+    await finalizarRodada(db, r.account_id, r.id, { status: 'interrompida', reason: 'Rodada interrompida: o worker reiniciou no meio. O que não saiu voltou para a fila.', finished_at: iso });
+  }
+  if (presas.length) log.aviso(`[agendador] ${presas.length} rodada(s) presa(s) encerrada(s) no boot`);
+  return presas.length;
+}

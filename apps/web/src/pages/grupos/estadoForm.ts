@@ -19,6 +19,7 @@ export interface EstadoForm {
   filters_enabled: boolean;
   min_discount_pct: string;
   max_discount_pct: string;
+  max_informed_discount_pct: string;
   min_sales: string;
   min_price: string;
   max_price: string;
@@ -54,6 +55,7 @@ export function estadoInicial(grupo?: LinhaGrupo, destinos: string[] = []): Esta
     filters_enabled: g.filters_enabled,
     min_discount_pct: txt(g.min_discount_pct),
     max_discount_pct: txt(g.max_discount_pct),
+    max_informed_discount_pct: txt(g.max_informed_discount_pct ?? 70),
     min_sales: txt(g.min_sales),
     min_price: reais(g.min_price_cents),
     max_price: reais(g.max_price_cents),
@@ -100,6 +102,7 @@ export function paraCorpo(e: EstadoForm): Record<string, unknown> {
     filters_enabled: e.filters_enabled,
     min_discount_pct: numero(e.min_discount_pct),
     max_discount_pct: numero(e.max_discount_pct),
+    max_informed_discount_pct: numero(e.max_informed_discount_pct),
     min_sales: numero(e.min_sales),
     min_price_cents: centavos(e.min_price),
     max_price_cents: centavos(e.max_price),

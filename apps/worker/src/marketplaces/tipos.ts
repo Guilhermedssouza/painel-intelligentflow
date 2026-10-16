@@ -24,9 +24,12 @@ export class ErroMarketplace extends Error {
 }
 
 export interface Busca {
+  /** Vazia = modo geral (só a Shopee aceita: mais vendidos sem palavra). */
   keyword: string;
   limite: number;
   pagina?: number;
+  /** Chamado quando a loja usou a consulta de reserva (Shopee: 1ª página vazia em "mais vendidos"). Vai para o log e o resumo. */
+  aoUsarReserva?: (motivo: 'fallback_ordenacao') => void;
 }
 
 /** Campos digitados no modal, já sem espaços nas pontas. */
@@ -54,4 +57,9 @@ export interface MarketplaceAdapter<C = Campos> {
    */
   linksCurtos?(c: C, ofertas: readonly Offer[]): Promise<{ links: Map<string, string>; erro?: string }>;
   affiliateLink(c: C, offer: Offer): Promise<string>;
+  /**
+   * Rebusca de UM produto pelo id (item há mais de 2 h na fila, antes de enviar): preço, imagem e disponibilidade.
+   * null = a loja não devolveu o produto (sumiu / indisponível). Erro de rede/limite = ErroMarketplace('temporario').
+   */
+  buscarPorId?(c: C, externalId: string): Promise<Offer | null>;
 }

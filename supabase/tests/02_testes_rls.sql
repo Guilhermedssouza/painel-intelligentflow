@@ -1,6 +1,6 @@
--- Testes de isolamento entre contas e dos privilégios das migrations 0004, 0005 e 0006.
+-- Testes de isolamento entre contas e dos privilégios das migrations 0004, 0005, 0006 e 0007.
 -- Roda tudo dentro de uma transação e desfaz no fim (rollback): não deixa dado para trás.
--- Pode ser colado no SQL Editor do Supabase (depois da 0006) ou rodado local (supabase/tests/README.md).
+-- Pode ser colado no SQL Editor do Supabase (depois da 0007) ou rodado local (supabase/tests/README.md).
 -- Se algo estiver errado, para com "FALHOU: ..."; se tudo passar, termina com o aviso "RLS OK".
 begin;
 
@@ -35,6 +35,42 @@ insert into dispatch_group_destinations (group_id, destination_id)
 insert into queue_items (account_id, group_id, marketplace, external_id, title, url, price_cents)
   select g.account_id, g.id, 'shopee', '1', 'Item da A', 'https://exemplo.invalid/1', 1000 from dispatch_groups g where g.name = 'Grupo da A';
 
+-- 0007: automação, configurações e rodada só da conta A.
+insert into automations (account_id, kind, group_id, dispatch_enabled)
+  select g.account_id, 'grupo', g.id, true from dispatch_groups g where g.name = 'Grupo da A';
+insert into automation_groups (automation_id, group_id)
+  select a.id, a.group_id from automations a join dispatch_groups g on g.id = a.group_id where g.name = 'Grupo da A';
+insert into automation_settings (account_id)
+  select account_id from t_contas where user_id = '00000000-0000-4000-a000-00000000000a';
+insert into automation_runs (account_id, automation_id, trigger)
+  select a.account_id, a.id, 'agenda' from automations a join dispatch_groups g on g.id = a.group_id where g.name = 'Grupo da A';
+
+-- 0007: regras do banco.
+do $$ begin
+  if exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'dispatches_conta_data') then
+    raise exception 'FALHOU: índice duplicado dispatches_conta_data continua existindo';
+  end if;
+  if (select interval_min from automations limit 1) <> 180 then raise exception 'FALHOU: intervalo padrão não é 3h'; end if;
+  if (select send_whatsapp from automations limit 1) then raise exception 'FALHOU: "Enviar no WhatsApp" não vem desligado'; end if;
+  if (select items_per_round_tg || '/' || items_per_round_wa from automations limit 1) <> '10/3' then raise exception 'FALHOU: itens por rodada padrão não são 10 TG / 3 WA'; end if;
+  if (select cap_day_tg || '/' || cap_day_wa || '/' || cap_hour_tg || '/' || cap_hour_wa || '/' || cap_hour_wa_instance from automation_settings limit 1) <> '60/25/15/6/20' then
+    raise exception 'FALHOU: tetos padrão diferentes de 60/25 por dia, 15/6 por hora e 20 por instância';
+  end if;
+  begin
+    update automations set interval_min = 10;
+    raise exception 'FALHOU: intervalo de 10 min aceito (mínimo 15)';
+  exception when check_violation then null;
+  end;
+  begin
+    insert into automation_runs (account_id, automation_id, trigger) select account_id, id, 'manual' from automations limit 1;
+    raise exception 'FALHOU: duas rodadas ao mesmo tempo na mesma automação';
+  exception when unique_violation then null;
+  end;
+  if has_schema_privilege('anon', 'pgboss', 'usage') or has_schema_privilege('authenticated', 'pgboss', 'usage') then
+    raise exception 'FALHOU: navegador tem acesso ao schema pgboss';
+  end if;
+end $$;
+
 -- ===== Privilégios (0004) =====
 do $$ begin
   if has_function_privilege('anon', 'public.handle_new_user()', 'execute') then raise exception 'FALHOU: anon executa handle_new_user'; end if;
@@ -57,6 +93,12 @@ do $$ begin
   if has_table_privilege('authenticated', 'public.queue_items', 'insert') or has_table_privilege('authenticated', 'public.queue_items', 'update') or has_table_privilege('authenticated', 'public.queue_items', 'delete') then raise exception 'FALHOU: navegador escreve em queue_items'; end if;
   if not has_table_privilege('authenticated', 'public.dispatch_groups', 'select') then raise exception 'FALHOU: navegador não lê dispatch_groups (tela Grupos)'; end if;
   if not has_table_privilege('authenticated', 'public.queue_items', 'select') then raise exception 'FALHOU: navegador não lê queue_items (tela Produtos)'; end if;
+  -- 0007: automações, configurações e rodadas só o worker escreve.
+  if has_table_privilege('authenticated', 'public.automations', 'insert') or has_table_privilege('authenticated', 'public.automations', 'update') or has_table_privilege('authenticated', 'public.automations', 'delete') then raise exception 'FALHOU: navegador escreve em automations'; end if;
+  if has_table_privilege('authenticated', 'public.automation_groups', 'insert') or has_table_privilege('authenticated', 'public.automation_groups', 'delete') then raise exception 'FALHOU: navegador escreve em automation_groups'; end if;
+  if has_table_privilege('authenticated', 'public.automation_settings', 'insert') or has_table_privilege('authenticated', 'public.automation_settings', 'update') then raise exception 'FALHOU: navegador escreve em automation_settings (tetos e Pausar todas)'; end if;
+  if has_table_privilege('authenticated', 'public.automation_runs', 'insert') or has_table_privilege('authenticated', 'public.automation_runs', 'update') then raise exception 'FALHOU: navegador escreve em automation_runs'; end if;
+  if not has_table_privilege('authenticated', 'public.automations', 'select') or not has_table_privilege('authenticated', 'public.automation_runs', 'select') then raise exception 'FALHOU: navegador não lê automações (tela Automações)'; end if;
 end $$;
 
 -- ===== Usuário B logado =====
@@ -73,6 +115,10 @@ begin
   if (select count(*) from dispatch_groups) <> 0 then raise exception 'FALHOU: conta B vê grupo da conta A'; end if;
   if (select count(*) from dispatch_group_destinations) <> 0 then raise exception 'FALHOU: conta B vê destino de grupo da conta A'; end if;
   if (select count(*) from queue_items) <> 0 then raise exception 'FALHOU: conta B vê item da fila da conta A'; end if;
+  if (select count(*) from automations) <> 0 then raise exception 'FALHOU: conta B vê automação da conta A'; end if;
+  if (select count(*) from automation_groups) <> 0 then raise exception 'FALHOU: conta B vê grupo de automação da conta A'; end if;
+  if (select count(*) from automation_settings) <> 0 then raise exception 'FALHOU: conta B vê as configurações de automação da conta A'; end if;
+  if (select count(*) from automation_runs) <> 0 then raise exception 'FALHOU: conta B vê rodada da conta A'; end if;
 
   update destinations set name = 'invadido' where external_id = '-1001';
   get diagnostics n = row_count;
@@ -106,6 +152,19 @@ do $$ begin
   if (select count(*) from dispatch_groups) <> 1 then raise exception 'FALHOU: conta A não vê o próprio grupo'; end if;
   if (select count(*) from dispatch_group_destinations) <> 1 then raise exception 'FALHOU: conta A não vê o destino do próprio grupo'; end if;
   if (select count(*) from queue_items) <> 1 then raise exception 'FALHOU: conta A não vê o próprio item da fila'; end if;
+  if (select count(*) from automations) <> 1 or (select count(*) from automation_runs) <> 1 or (select count(*) from automation_settings) <> 1 or (select count(*) from automation_groups) <> 1 then
+    raise exception 'FALHOU: conta A não vê a própria automação, rodada, configuração ou grupo da automação';
+  end if;
+  begin
+    update automation_settings set paused_all = true;
+    raise exception 'FALHOU: conta A pausa as automações direto pelo navegador (só o worker escreve)';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update automations set dispatch_enabled = false;
+    raise exception 'FALHOU: conta A altera automação direto pelo navegador (só o worker escreve)';
+  exception when insufficient_privilege then null;
+  end;
   begin
     update dispatch_groups set name = 'direto do navegador';
     raise exception 'FALHOU: conta A altera grupo direto pelo navegador (só o worker escreve)';

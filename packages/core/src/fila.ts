@@ -41,6 +41,10 @@ export interface LinhaFila {
   created_at: string;
   sent_at: string | null;
   sending_started_at?: string | null;
+  /** 0007: palavra/categoria que trouxe o item, rodada que o reservou e quando foi rebuscado na loja. */
+  origin?: string | null;
+  run_id?: string | null;
+  refreshed_at?: string | null;
 }
 
 const num = (v: unknown): number | undefined => {
@@ -49,8 +53,14 @@ const num = (v: unknown): number | undefined => {
   return Number.isFinite(n) ? n : undefined;
 };
 
-/** Linha da fila → Offer (o mesmo que o motor de template recebe no preview e no envio). */
+/**
+ * Linha da fila → Offer (o mesmo que o motor de template recebe no preview e no envio).
+ * Desconto INFORMADO pela loja nunca chega ao post: sem preço antigo confiável o motor não tem âncora e
+ * {desconto}/{preco_completo}/{preco_de_por} saem sem % (a Shopee calcula contra o preço mais alto entre variantes).
+ * Por segurança, se a origem é 'informado_loja', o preço antigo e o % são zerados aqui também.
+ */
 export function ofertaDeLinhaFila(l: LinhaFila): Offer {
+  const informado = l.discount_source === 'informado_loja';
   return {
     marketplace: l.marketplace,
     externalId: l.external_id,
@@ -59,8 +69,8 @@ export function ofertaDeLinhaFila(l: LinhaFila): Offer {
     affiliateUrl: l.affiliate_url ?? undefined,
     imageUrl: l.image_url ?? '',
     price: l.price_cents,
-    originalPrice: l.original_price_cents ?? undefined,
-    discountPct: num(l.discount_pct),
+    originalPrice: informado ? undefined : (l.original_price_cents ?? undefined),
+    discountPct: informado ? undefined : num(l.discount_pct),
     coupon: l.coupon ?? undefined,
     installments: l.installments ?? undefined,
     unitPrice: l.unit_price ?? undefined,
@@ -126,7 +136,10 @@ export function aplicarFiltroRapido(filtros: FiltrosGrupo, id: IdFiltroRapido): 
 
 // ===== Motivos de descarte da busca =====
 
-export type MotivoBusca = MotivoDescarte | 'sem_imagem' | 'link_longo' | 'sem_link';
+export type MotivoBusca = MotivoDescarte | 'sem_imagem' | 'link_longo' | 'sem_link' | 'fallback_ordenacao' | 'repetido_destino' | 'variedade';
+
+/** Motivos do resumo que NÃO são descarte de oferta (só aviso): não entram no total de descartados. */
+export const MOTIVOS_SO_AVISO = ['fallback_ordenacao'] as const;
 
 const GRUPOS_MOTIVO: Record<MotivoBusca, { chave: string; rotulo: string }> = {
   desconto_abaixo_do_minimo: { chave: 'desconto', rotulo: 'Desconto abaixo do mínimo' },
@@ -144,7 +157,15 @@ const GRUPOS_MOTIVO: Record<MotivoBusca, { chave: string; rotulo: string }> = {
   sem_imagem: { chave: 'sem_imagem', rotulo: 'Sem imagem' },
   link_longo: { chave: 'link_longo', rotulo: 'Link longo (sem link curto)' },
   sem_link: { chave: 'sem_link', rotulo: 'Sem link de afiliado' },
+  repetido_destino: { chave: 'repetido_destino', rotulo: 'Repetido no destino (já saiu neste canal/grupo no período, por outro grupo de disparo)' },
+  variedade: { chave: 'variedade', rotulo: 'Variedade (mais de 2 seguidos da mesma origem)' },
+  fallback_ordenacao: { chave: 'fallback_ordenacao', rotulo: 'Fallback de ordenação (Shopee voltou vazia em "mais vendidos"; usada a ordem por comissão)' },
 };
+
+/** Total de descartes de verdade (sem os motivos que são só aviso). */
+export function totalDescartados(contagens: readonly ContagemDescarte[]): number {
+  return contagens.filter((c) => !(MOTIVOS_SO_AVISO as readonly string[]).includes(c.chave)).reduce((n, c) => n + c.total, 0);
+}
 
 export interface ContagemDescarte {
   chave: string;
@@ -199,4 +220,84 @@ export function triarCandidatas(
     agora: opcoes.agora,
   });
   return { aprovadas: r.aprovadas, descartadas: [...descartadas, ...r.descartadas] };
+}
+
+// ===== Contagem de itens enviados (Dashboard) =====
+
+/**
+ * "Enviados hoje" conta ITENS, não dispatches (um item com 2 destinos é 1 enviado). Chave = loja + id do produto
+ * (continua valendo depois de "Limpar enviados", quando o queue_item_id fica nulo); sem eles, o próprio item.
+ */
+export function contarItensEnviados(
+  linhas: readonly { queue_item_id?: string | null; marketplace?: string | null; external_id?: string | null; id?: string }[],
+): number {
+  const chaves = new Set<string>();
+  for (const l of linhas) {
+    chaves.add(l.marketplace && l.external_id ? `${l.marketplace}:${l.external_id}` : (l.queue_item_id ?? l.id ?? String(chaves.size)));
+  }
+  return chaves.size;
+}
+
+// ===== (h) Rebusca de item velho antes de enviar =====
+
+/** Item há mais que isso na fila (desde a entrada ou a última rebusca) é conferido na loja antes de enviar. */
+export const IDADE_REBUSCA_MS = 2 * 60 * 60_000;
+/** Variação de preço acima disso é "mudou" (registra o antes/depois; se não passar mais nos filtros, descarta). */
+export const VARIACAO_PRECO_REBUSCA = 0.05;
+
+export function precisaRebuscar(item: Pick<LinhaFila, 'created_at'> & { refreshed_at?: string | null }, agoraMs: number): boolean {
+  const base = new Date(item.refreshed_at ?? item.created_at).getTime();
+  return Number.isFinite(base) && agoraMs - base > IDADE_REBUSCA_MS;
+}
+
+export type ResultadoRebusca =
+  | {
+      acao: 'enviar';
+      /** Colunas a gravar no item (preço, imagem, desconto…). */
+      atualizar: Partial<Pick<LinhaFila, 'price_cents' | 'original_price_cents' | 'discount_pct' | 'discount_source' | 'image_url' | 'coupon' | 'rating' | 'sales'>>;
+      /** Preço mudou mais de 5% (texto para o log/resumo). */
+      aviso?: string;
+    }
+  | { acao: 'descartar'; motivo: string };
+
+const fmt = (c: number) => `R$ ${(c / 100).toFixed(2).replace('.', ',')}`;
+
+/**
+ * Decide o que fazer com o item depois de rebuscar na loja (função pura; o worker grava e envia).
+ * - Sumiu (null) → descarta "sumiu da loja".
+ * - Senão os filtros do grupo valem de novo sobre o produto ATUAL (preço, desconto, nota, vendas); não passou →
+ *   descarta com o motivo (e o antes/depois do preço quando mudou mais de 5%).
+ * - Passou → envia com os dados atuais (o link curto e o título ficam os do item).
+ */
+export function avaliarRebusca(
+  item: Pick<LinhaFila, 'price_cents' | 'image_url'>,
+  nova: Offer | null,
+  filtros: FiltrosGrupo,
+  ctx: { marketplacesComCategoria?: readonly Marketplace[] } = {},
+): ResultadoRebusca {
+  if (!nova) return { acao: 'descartar', motivo: 'O produto sumiu da loja (indisponível)' };
+  const variacao = item.price_cents > 0 ? (nova.price - item.price_cents) / item.price_cents : 0;
+  const mudou = Math.abs(variacao) > VARIACAO_PRECO_REBUSCA;
+  const antesDepois = `${fmt(item.price_cents)} → ${fmt(nova.price)} (${variacao > 0 ? '+' : ''}${Math.round(variacao * 100)}%)`;
+  const r = aplicarFiltros([nova], filtros, { ...ctx, anteriores: [], dedupeDias: 0 });
+  const ok = r.aprovadas[0];
+  if (!ok) {
+    const d = r.descartadas[0]!;
+    const rotulo = GRUPOS_MOTIVO[d.motivo].rotulo.toLowerCase();
+    return { acao: 'descartar', motivo: mudou ? `Preço mudou ${antesDepois} e não passa mais nos filtros: ${rotulo}` : `Não passa mais nos filtros: ${rotulo}` };
+  }
+  return {
+    acao: 'enviar',
+    atualizar: {
+      price_cents: nova.price,
+      original_price_cents: nova.originalPrice ?? null,
+      discount_pct: ok.desconto ?? null,
+      discount_source: ok.origemDesconto ?? null,
+      image_url: nova.imageUrl || item.image_url,
+      coupon: nova.coupon ?? null,
+      rating: nova.rating ?? null,
+      sales: nova.sales ?? null,
+    },
+    ...(mudou ? { aviso: `Preço atualizado na rebusca: ${antesDepois}` } : {}),
+  };
 }

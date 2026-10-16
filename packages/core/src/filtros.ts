@@ -1,7 +1,8 @@
 // Filtros de oferta por grupo de disparo (docs/02-ARQUITETURA.md, "Fluxo de uma oferta" passo 3).
 // Porta de referencia/n8n/filtrar-produtos.code.js, generalizada para as regras configuráveis do grupo.
 
-import { calcularDesconto, normalizarTexto } from './formatacao';
+import { calcularDesconto, normalizarTexto, singular } from './formatacao';
+import { titulosParecidos, tokensDoTitulo, type TokensTitulo } from './similaridade';
 import type { Marketplace, Offer } from './types';
 
 export interface FiltrosGrupo {
@@ -29,7 +30,16 @@ export interface FiltrosGrupo {
    * é descartada ("sem_desconto"). Ligado: ela passa (os outros filtros continuam) e o post usa "Por R$ X".
    */
   aceitarSemDesconto: boolean;
+  /**
+   * Teto do desconto INFORMADO PELA LOJA (Shopee sem preço antigo; dispatch_groups.max_informed_discount_pct, 0007).
+   * Separado do teto do desconto calculado: a Shopee calcula contra o preço original mais alto entre variantes
+   * (API −69% × página −63% em 07/10/2026). null = usa o descontoMax.
+   */
+  descontoMaxInformado: number | null;
 }
+
+/** Padrão do teto do desconto informado pela loja (decisão de 07/10/2026). */
+export const DESCONTO_MAX_INFORMADO_PADRAO = 70;
 
 /** Padrões do grupo (docs/01-ESPECIFICACAO-TELAS.md §4 e colunas de dispatch_groups). */
 export const FILTROS_PADRAO: FiltrosGrupo = {
@@ -44,6 +54,7 @@ export const FILTROS_PADRAO: FiltrosGrupo = {
   keywordsObrigatorias: [],
   keywordsBloqueadas: [],
   aceitarSemDesconto: false,
+  descontoMaxInformado: DESCONTO_MAX_INFORMADO_PADRAO,
 };
 
 export interface ContextoFiltro {
@@ -84,14 +95,21 @@ export function separarKeywords(lista: string | readonly string[]): string[] {
   return [...new Set(itens.map(normalizarTexto).filter(Boolean))];
 }
 
+const mesmaPalavra = (a: string, b: string) => a === b || singular(a) === singular(b);
+
 /**
- * Regra de palavra: palavra (ou expressão) inteira, sem acento e sem caixa.
- * "gel" não casa com "geladeira"; "fone bluetooth" casa com "Fone Bluetooth 5.0".
+ * Regra de palavra: palavra (ou expressão) inteira, sem acento e sem caixa, aceitando plural simples
+ * em cada palavra ("fone" casa "Fones", "fones" casa "Fone", "fone bluetooth" casa "Fones Bluetooth").
+ * Continua palavra inteira: "gel" não casa com "geladeira"; "fone bluetooth" não casa "Fone com Bluetooth".
  */
 export function contemPalavra(texto: string, keyword: string): boolean {
-  const kw = normalizarTexto(keyword);
-  if (!kw) return false;
-  return ` ${normalizarTexto(texto)} `.includes(` ${kw} `);
+  const kw = normalizarTexto(keyword).split(' ').filter(Boolean);
+  if (!kw.length) return false;
+  const t = normalizarTexto(texto).split(' ').filter(Boolean);
+  for (let i = 0; i + kw.length <= t.length; i++) {
+    if (kw.every((k, j) => mesmaPalavra(k, t[i + j]!))) return true;
+  }
+  return false;
 }
 
 /**
@@ -126,8 +144,14 @@ export function filtrarOferta(oferta: Offer, filtros: FiltrosGrupo, ctx: Context
   const { desconto, origem: origemDesconto } = descontoDaOferta(oferta);
 
   // Anti-desconto-falso vale mesmo com "Sem filtros" (regra do sistema, PADRAO-MARCA.md §2.2).
-  if (filtros.descontoMax != null && desconto !== undefined && desconto > filtros.descontoMax) {
-    return { aprovada: false, motivo: 'desconto_acima_do_maximo', detalhe: `${desconto}%` };
+  // O desconto informado pela loja tem teto próprio (padrão 70%).
+  const teto = origemDesconto === 'informado_loja' ? (filtros.descontoMaxInformado ?? filtros.descontoMax) : filtros.descontoMax;
+  if (teto != null && desconto !== undefined && desconto > teto) {
+    return {
+      aprovada: false,
+      motivo: 'desconto_acima_do_maximo',
+      detalhe: origemDesconto === 'informado_loja' ? `${desconto}% (informado pela loja)` : `${desconto}%`,
+    };
   }
 
   // Escolha do grupo, não filtro de oferta: vale também com "Sem filtros".
@@ -164,34 +188,38 @@ export function filtrarOferta(oferta: Offer, filtros: FiltrosGrupo, ctx: Context
 export interface EnvioAnterior {
   marketplace: Marketplace;
   externalId: string;
-  /** ISO ou Date de quando foi para a fila/enviado neste grupo. */
+  /** ISO ou Date de quando foi para a fila/enviado neste grupo (ou neste destino). */
   em: string | Date;
+  /** Título, para o dedupe por título parecido (mesmo produto, outra loja/outro id). */
+  titulo?: string | null;
 }
 
 const chaveDedupe = (m: Marketplace, id: string) => `${m}:${id}`;
 
 /**
- * Mesmo produto não volta ao grupo em `dedupeDias` (padrão 7).
- * Também remove repetidos dentro do próprio lote.
+ * Mesmo produto não volta em `dedupeDias` (padrão 7): mesmo externalId da mesma loja OU título parecido
+ * (`titulosParecidos`: mesmo produto vendido por lojas diferentes). Também remove repetidos dentro do próprio lote.
  */
-export function removerDuplicados<T extends Pick<Offer, 'marketplace' | 'externalId'>>(
+export function removerDuplicados<T extends Pick<Offer, 'marketplace' | 'externalId'> & { title?: string }>(
   ofertas: readonly T[],
   anteriores: readonly EnvioAnterior[],
   dedupeDias: number,
   agora: Date = new Date(),
 ): { novas: T[]; duplicadas: T[] } {
   const limite = agora.getTime() - dedupeDias * 86_400_000;
-  const vistos = new Set(
-    anteriores.filter((a) => new Date(a.em).getTime() >= limite).map((a) => chaveDedupe(a.marketplace, a.externalId)),
-  );
+  const validos = anteriores.filter((a) => new Date(a.em).getTime() >= limite);
+  const vistos = new Set(validos.map((a) => chaveDedupe(a.marketplace, a.externalId)));
+  const titulos: TokensTitulo[] = validos.filter((a) => a.titulo).map((a) => tokensDoTitulo(a.titulo!));
   const novas: T[] = [];
   const duplicadas: T[] = [];
   for (const o of ofertas) {
     const chave = chaveDedupe(o.marketplace, o.externalId);
-    if (vistos.has(chave)) {
+    const tokens = o.title ? tokensDoTitulo(o.title) : null;
+    if (vistos.has(chave) || (tokens && titulos.some((t) => titulosParecidos(tokens, t)))) {
       duplicadas.push(o);
     } else {
       vistos.add(chave);
+      if (tokens) titulos.push(tokens);
       novas.push(o);
     }
   }
