@@ -1,7 +1,7 @@
 # Testes SQL
 
 - `01_simula_supabase_local.sql` — **só para Postgres local**. Cria o mínimo que o Supabase já tem (papéis `anon`/`authenticated`/`service_role`, `auth.users`, `auth.uid()`). Nunca rodar no Supabase.
-- `02_testes_rls.sql` — isolamento entre contas (conta B não vê nem altera nada da conta A, inclusive em `marketplace_status`) e privilégios das migrations 0004, 0005 e 0006 (grupos e fila só o worker escreve). Roda numa transação e desfaz tudo no fim. Pode ser colado no SQL Editor do Supabase depois da 0006: termina com o aviso `RLS OK`, ou para com `FALHOU: ...`.
+- `02_testes_rls.sql` — isolamento entre contas (conta B não vê nem altera nada da conta A, inclusive em `marketplace_status`) e privilégios das migrations 0004, 0005, 0006, 0007 e 0008 (`is_member` fora da API) (grupos e fila só o worker escreve). Roda numa transação e desfaz tudo no fim. Pode ser colado no SQL Editor do Supabase depois da 0008: termina com o aviso `RLS OK`, ou para com `FALHOU: ...`.
 
 Rodar local (Postgres 16 instalado):
 

@@ -1,6 +1,6 @@
--- Testes de isolamento entre contas e dos privilégios das migrations 0004, 0005, 0006 e 0007.
+-- Testes de isolamento entre contas e dos privilégios das migrations 0004, 0005, 0006, 0007 e 0008.
 -- Roda tudo dentro de uma transação e desfaz no fim (rollback): não deixa dado para trás.
--- Pode ser colado no SQL Editor do Supabase (depois da 0007) ou rodado local (supabase/tests/README.md).
+-- Pode ser colado no SQL Editor do Supabase (depois da 0008) ou rodado local (supabase/tests/README.md).
 -- Se algo estiver errado, para com "FALHOU: ..."; se tudo passar, termina com o aviso "RLS OK".
 begin;
 
@@ -75,8 +75,14 @@ end $$;
 do $$ begin
   if has_function_privilege('anon', 'public.handle_new_user()', 'execute') then raise exception 'FALHOU: anon executa handle_new_user'; end if;
   if has_function_privilege('authenticated', 'public.handle_new_user()', 'execute') then raise exception 'FALHOU: authenticated executa handle_new_user'; end if;
-  if has_function_privilege('anon', 'public.is_member(uuid)', 'execute') then raise exception 'FALHOU: anon executa is_member'; end if;
-  if not has_function_privilege('authenticated', 'public.is_member(uuid)', 'execute') then raise exception 'FALHOU: authenticated perdeu is_member (quebraria o RLS)'; end if;
+  -- 0008: is_member saiu do schema público (não existe mais /rest/v1/rpc/is_member), mas o RLS continua funcionando.
+  if to_regprocedure('public.is_member(uuid)') is not null then raise exception 'FALHOU: is_member ainda está no schema public (API)'; end if;
+  if to_regprocedure('private.is_member(uuid)') is null then raise exception 'FALHOU: private.is_member não existe'; end if;
+  if has_function_privilege('anon', 'private.is_member(uuid)', 'execute') then raise exception 'FALHOU: anon executa is_member'; end if;
+  if has_schema_privilege('anon', 'private', 'usage') then raise exception 'FALHOU: anon tem acesso ao schema private'; end if;
+  if not has_function_privilege('authenticated', 'private.is_member(uuid)', 'execute') then raise exception 'FALHOU: authenticated perdeu is_member (quebraria o RLS)'; end if;
+  if not has_schema_privilege('authenticated', 'private', 'usage') then raise exception 'FALHOU: authenticated sem usage no schema private (quebraria o RLS)'; end if;
+  if has_schema_privilege('authenticated', 'private', 'create') then raise exception 'FALHOU: authenticated pode criar objetos no schema private'; end if;
   if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
              where n.nspname = 'public' and p.proname = 'rls_auto_enable'
                and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))) then
