@@ -45,24 +45,30 @@ insert into automation_settings (account_id)
 insert into automation_runs (account_id, automation_id, trigger)
   select a.account_id, a.id, 'agenda' from automations a join dispatch_groups g on g.id = a.group_id where g.name = 'Grupo da A';
 
+-- A automação do teste, guardada à parte: os blocos abaixo rodam ANTES do `set role`, ou seja, como superusuário e
+-- sem RLS, então enxergam também as automações reais do dono. Sem isso, `from automations limit 1` pega a linha
+-- errada e o teste acusa falha onde não há (aconteceu em 16/10/2026, depois da primeira automação de produção).
+create temp table t_auto on commit drop as
+  select a.id, a.account_id from automations a join dispatch_groups g on g.id = a.group_id where g.name = 'Grupo da A';
+
 -- 0007: regras do banco.
 do $$ begin
   if exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'dispatches_conta_data') then
     raise exception 'FALHOU: índice duplicado dispatches_conta_data continua existindo';
   end if;
-  if (select interval_min from automations limit 1) <> 180 then raise exception 'FALHOU: intervalo padrão não é 3h'; end if;
-  if (select send_whatsapp from automations limit 1) then raise exception 'FALHOU: "Enviar no WhatsApp" não vem desligado'; end if;
-  if (select items_per_round_tg || '/' || items_per_round_wa from automations limit 1) <> '10/3' then raise exception 'FALHOU: itens por rodada padrão não são 10 TG / 3 WA'; end if;
-  if (select cap_day_tg || '/' || cap_day_wa || '/' || cap_hour_tg || '/' || cap_hour_wa || '/' || cap_hour_wa_instance from automation_settings limit 1) <> '60/25/15/6/20' then
+  if (select interval_min from automations where id = (select id from t_auto)) <> 180 then raise exception 'FALHOU: intervalo padrão não é 3h'; end if;
+  if (select send_whatsapp from automations where id = (select id from t_auto)) then raise exception 'FALHOU: "Enviar no WhatsApp" não vem desligado'; end if;
+  if (select items_per_round_tg || '/' || items_per_round_wa from automations where id = (select id from t_auto)) <> '10/3' then raise exception 'FALHOU: itens por rodada padrão não são 10 TG / 3 WA'; end if;
+  if (select cap_day_tg || '/' || cap_day_wa || '/' || cap_hour_tg || '/' || cap_hour_wa || '/' || cap_hour_wa_instance from automation_settings where account_id = (select account_id from t_auto)) <> '60/25/15/6/20' then
     raise exception 'FALHOU: tetos padrão diferentes de 60/25 por dia, 15/6 por hora e 20 por instância';
   end if;
   begin
-    update automations set interval_min = 10;
+    update automations set interval_min = 10 where id = (select id from t_auto);
     raise exception 'FALHOU: intervalo de 10 min aceito (mínimo 15)';
   exception when check_violation then null;
   end;
   begin
-    insert into automation_runs (account_id, automation_id, trigger) select account_id, id, 'manual' from automations limit 1;
+    insert into automation_runs (account_id, automation_id, trigger) select account_id, id, 'manual' from t_auto;
     raise exception 'FALHOU: duas rodadas ao mesmo tempo na mesma automação';
   exception when unique_violation then null;
   end;
