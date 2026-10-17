@@ -3,7 +3,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
 import { exigirConta, type ComConta, type ValidarToken } from './conta';
-import { redigirTexto } from './log';
+import { log, redigirTexto } from './log';
 import { rotasBusca } from './busca/rotas';
 import { rotasFila } from './fila/rotas';
 import { rotasGrupos } from './grupos/rotas';
@@ -56,6 +56,8 @@ export interface Deps {
   automacoes?: ServicoAutomacoes;
   /** Espera entre posts da rodada (o teste avança o relógio em vez de esperar). */
   esperarRodada?: (ms: number, sinal: AbortSignal) => Promise<void>;
+  /** Prazo por chamada à loja dentro da rodada (padrão 35 s; o teste encurta). */
+  timeoutMarketplaceMs?: number;
 }
 
 /** Peças do envio compartilhadas pelo "Enviar agora" e pelas rodadas da automação. */
@@ -70,18 +72,29 @@ export function depsDeEnvio(deps: Deps, adaptadores: Adaptadores) {
     esperar: deps.esperarEnvio ?? esperarPadrao,
     aleatorio: deps.aleatorio ?? Math.random,
     agora,
-    rebuscar: criarRebuscador(deps.db, deps.chave, adaptadores),
+    rebuscar: criarRebuscador(deps.db, deps.chave, adaptadores, deps.timeoutMarketplaceMs),
   };
 }
 
 export function criarServicoDoApp(deps: Deps): ServicoAutomacoes {
   const adaptadores = deps.adaptadores ?? criarAdaptadores();
-  return criarServicoAutomacoes({ ...depsDeEnvio(deps, adaptadores), adaptadores, esperarRodada: deps.esperarRodada, segundoPlano: deps.segundoPlano });
+  return criarServicoAutomacoes({ ...depsDeEnvio(deps, adaptadores), adaptadores, esperarRodada: deps.esperarRodada, segundoPlano: deps.segundoPlano, timeoutMarketplaceMs: deps.timeoutMarketplaceMs });
 }
 
 const iniciadoEm = Date.now();
 export type { ServicoAutomacoes };
 const esperarPadrao = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * Tarefa em segundo plano (Enviar agora, Rodar agora) que NUNCA falha em silêncio: o que escapar vai para o log.
+ * `destino` (testes) recebe a promessa já protegida, para poder esperar por ela.
+ */
+export function segundoPlanoQueRegistra(destino?: (p: Promise<unknown>) => void): (p: Promise<unknown>) => void {
+  return (p) => {
+    const protegida = p.catch((e) => log.erro(`[segundo-plano] tarefa falhou: ${(e as Error)?.name ?? 'Error'}: ${(e as Error)?.message ?? String(e)}`));
+    (destino ?? ((x) => void x))(protegida);
+  };
+}
 
 export function criarApp(deps: Deps): Hono {
   const app = new Hono();
@@ -149,7 +162,7 @@ export function criarApp(deps: Deps): Hono {
   painel.route('/', rotasMarketplaces({ db: deps.db, chave: deps.chave, adaptadores, agora }));
   painel.route('/', rotasGrupos({ db: deps.db, agora }));
   painel.route('/', rotasBusca({ db: deps.db, chave: deps.chave, adaptadores, agora }));
-  const segundoPlano = deps.segundoPlano ?? ((p: Promise<unknown>) => void p.catch(() => undefined));
+  const segundoPlano = segundoPlanoQueRegistra(deps.segundoPlano);
   painel.route('/', rotasFila({ ...depsDeEnvio({ ...deps, adaptadores }, adaptadores), segundoPlano }));
   const servico = deps.automacoes ?? criarServicoDoApp({ ...deps, adaptadores });
   painel.route('/', rotasAutomacoes({ db: deps.db, agora, servico, segundoPlano }));

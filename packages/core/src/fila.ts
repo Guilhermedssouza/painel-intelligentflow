@@ -136,10 +136,10 @@ export function aplicarFiltroRapido(filtros: FiltrosGrupo, id: IdFiltroRapido): 
 
 // ===== Motivos de descarte da busca =====
 
-export type MotivoBusca = MotivoDescarte | 'sem_imagem' | 'link_longo' | 'sem_link' | 'fallback_ordenacao' | 'repetido_destino' | 'variedade';
+export type MotivoBusca = MotivoDescarte | 'sem_imagem' | 'link_longo' | 'sem_link' | 'fallback_ordenacao' | 'repetido_destino' | 'variedade' | 'loja_sem_resposta';
 
 /** Motivos do resumo que NÃO são descarte de oferta (só aviso): não entram no total de descartados. */
-export const MOTIVOS_SO_AVISO = ['fallback_ordenacao'] as const;
+export const MOTIVOS_SO_AVISO = ['fallback_ordenacao', 'loja_sem_resposta'] as const;
 
 const GRUPOS_MOTIVO: Record<MotivoBusca, { chave: string; rotulo: string }> = {
   desconto_abaixo_do_minimo: { chave: 'desconto', rotulo: 'Desconto abaixo do mínimo' },
@@ -159,6 +159,7 @@ const GRUPOS_MOTIVO: Record<MotivoBusca, { chave: string; rotulo: string }> = {
   sem_link: { chave: 'sem_link', rotulo: 'Sem link de afiliado' },
   repetido_destino: { chave: 'repetido_destino', rotulo: 'Repetido no destino (já saiu neste canal/grupo no período, por outro grupo de disparo)' },
   variedade: { chave: 'variedade', rotulo: 'Variedade (mais de 2 seguidos da mesma origem)' },
+  loja_sem_resposta: { chave: 'loja_sem_resposta', rotulo: 'A loja não respondeu a tempo (a rodada seguiu com as outras)' },
   fallback_ordenacao: { chave: 'fallback_ordenacao', rotulo: 'Fallback de ordenação (Shopee voltou vazia em "mais vendidos"; usada a ordem por comissão)' },
 };
 

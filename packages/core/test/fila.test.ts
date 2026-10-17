@@ -5,6 +5,7 @@ import {
   TEMPLATES_PRONTOS,
   aplicarFiltroRapido,
   contarDescartes,
+  totalDescartados,
   escolherVariante,
   ofertaDeLinhaFila,
   renderizarItemFila,
@@ -195,6 +196,12 @@ describe('triagem das candidatas e contagem de descartes por motivo', () => {
   it('a lista de descartes vem do maior para o menor', () => {
     const c = contarDescartes(['duplicado', 'nota_abaixo_do_minimo', 'duplicado', 'duplicado', 'preco_acima_do_maximo', 'preco_abaixo_do_minimo']);
     expect(c.map((x) => [x.chave, x.total])).toEqual([['repetido', 3], ['preco', 2], ['nota', 1]]);
+  });
+
+  it('4B: "a loja não respondeu a tempo" aparece no resumo com rótulo próprio, mas não conta como produto descartado', () => {
+    const c = contarDescartes(['loja_sem_resposta', 'duplicado', 'duplicado']);
+    expect(c.find((x) => x.chave === 'loja_sem_resposta')).toMatchObject({ total: 1, rotulo: expect.stringContaining('não respondeu a tempo') });
+    expect(totalDescartados(c)).toBe(2);
   });
 
   it('Shopee: o desconto informado e a origem seguem para a fila', () => {

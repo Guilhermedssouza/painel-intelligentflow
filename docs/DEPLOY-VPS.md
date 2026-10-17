@@ -545,3 +545,11 @@ docker compose -f /opt/intelligentflow/deploy/vps/docker-compose.yml up -d --for
 | Log: `[agendador] não iniciou: … password authentication failed` | senha do banco errada na `DATABASE_URL` |
 | Log: `[agendador] não iniciou` com `prepared statement` / `6543` | usou o Transaction pooler: troque para o Session pooler (porta 5432) |
 | Automação ativa mas nada sai | fora da janela, "Pausar todas" ligado, teto do dia do destino batido ("x / teto hoje") ou máx./dia do grupo; a última rodada diz o motivo |
+
+## 15. Fase 4B — migration 0008 e deploy
+
+Ordem: **migration → worker.** (O worker novo funciona com ou sem a 0008, mas a migration é o que fecha o aviso do advisor.)
+
+1. Supabase → SQL Editor → cole `supabase/migrations/0008_is_member_fora_da_api.sql` → Run. Depois `supabase/tests/02_testes_rls.sql` → Run → tem que terminar com `RLS OK`.
+2. Confirme em Project Settings → API → Exposed schemas que **`private` não está na lista** (só `public` e `graphql_public`).
+3. Deploy do worker como nas fases anteriores. **Não mexa no `.env`** (a `DATABASE_URL` continua com `?sslmode=no-verify`).

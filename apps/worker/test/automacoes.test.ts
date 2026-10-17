@@ -7,7 +7,11 @@
 // next_cycle_at ancorado, recuperação no boot, Rodar agora e isolamento conta A × B nas rotas novas.
 
 import type { Offer } from '@intelligentflow/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { segundoPlanoQueRegistra } from '../src/app';
+import { Paradas } from '../src/automacoes/paradas';
+import { log } from '../src/log';
+import { comPrazo, comTimeout, ErroTempoEsgotado } from '../src/marketplaces/comTimeout';
 import { ErroTelegram } from '../src/telegram/api';
 import { A, B, DESTINO_A, DESTINO_B, GRUPO_WA_A, INSTANCIA_A, cenario } from './cenario';
 import { adaptadorFalso, conectarLoja, corpoGrupo, oferta } from './ajudas';
@@ -26,6 +30,8 @@ interface Opcoes {
   aliexpress?: ReturnType<typeof adaptadorFalso>;
   /** Chamado a cada espera entre posts (antes de o relógio andar). */
   aoEsperar?: (ms: number) => Promise<void> | void;
+  /** Prazo por chamada à loja dentro da rodada (Fase 4B); o teste encurta para não esperar 35 s. */
+  timeoutMarketplaceMs?: number;
 }
 
 async function montar(o: Opcoes = {}) {
@@ -37,6 +43,7 @@ async function montar(o: Opcoes = {}) {
     agora: () => relogio,
     gruposWa: true,
     adaptadores: { shopee: loja, ...(o.aliexpress ? { aliexpress: o.aliexpress } : {}) },
+    timeoutMarketplaceMs: o.timeoutMarketplaceMs,
     esperarRodada: async (ms) => {
       esperasRodada.push(ms);
       await o.aoEsperar?.(ms);
@@ -395,5 +402,248 @@ describe('rotas /automations', () => {
     expect(t.banco.linhas('automations').find((a) => a.id === idA)!.dispatch_enabled).toBe(true);
     // o executor também não roda automação da A pela conta B
     expect(await t.automacoes.rodar(B.conta, idA, 'manual')).toEqual({ iniciada: false, motivo: 'Automação não encontrada.' });
+  });
+});
+
+// ===== Fase 4B =====
+
+const PENDURADA = Symbol('rodada pendurada');
+/** Espera a promessa, mas desiste depois de `ms` (a rodada pendurada NÃO pode travar o teste). */
+const ateOuPendurada = <T>(p: Promise<T>, ms = 3000) => Promise.race([p, new Promise<typeof PENDURADA>((r) => setTimeout(() => r(PENDURADA), ms))]);
+const nuncaResponde = () => new Promise<never>(() => undefined);
+
+describe('4B/1: marketplace pendurado não trava a rodada', () => {
+  const aliexpressOk = () => {
+    let k = 0;
+    return adaptadorFalso('aliexpress', () => Array.from({ length: 6 }, () => oferta(`ae-${++k}`, { marketplace: 'aliexpress', affiliateUrl: 'https://s.click.aliexpress.com/e/_x' })));
+  };
+
+  it('a busca da Shopee pendura: a rodada termina, o motivo próprio aparece e a AliExpress é processada normalmente', async () => {
+    const ali = aliexpressOk();
+    const t = await montar({ aliexpress: ali, timeoutMarketplaceMs: 40 });
+    t.loja.search = nuncaResponde;
+    const id = await t.automacao(await t.grupo({ marketplaces: ['shopee', 'aliexpress'] }), { items_per_round_tg: 3, send_whatsapp: false });
+    const r = await ateOuPendurada(t.rodar(id));
+    expect(r).not.toBe(PENDURADA);
+    // Em "Todos" a quantidade da rodada se divide entre as lojas (3 → 2 por loja): a que pendurou não rende nada.
+    expect(r).toMatchObject({ iniciada: true, status: 'concluida', enviadosTg: 2 });
+    const run = t.rodada((r as { runId: string }).runId);
+    expect(run.status).toBe('concluida');
+    expect(run.finished_at).toBeTruthy();
+    expect(run.discards).toContainEqual(expect.objectContaining({ chave: 'loja_sem_resposta', rotulo: expect.stringContaining('não respondeu a tempo'), total: 1 }));
+    expect(JSON.stringify(run.notes)).toMatch(/Shopee: A Shopee não respondeu a tempo/);
+    // O motivo de loja que não respondeu não é descarte de produto: não entra no total de descartados.
+    expect(run.discarded).toBe(0);
+    // A outra loja foi buscada e postada normalmente; a que pendurou não postou nada.
+    expect(ali.buscas.length).toBeGreaterThan(0);
+    const postados = t.banco.linhas('dispatches').filter((d) => d.status === 'enviado');
+    expect(postados).toHaveLength(2);
+    expect(postados.every((d) => d.marketplace === 'aliexpress')).toBe(true);
+    expect(t.banco.linhas('automation_runs').filter((x) => x.status === 'rodando')).toHaveLength(0);
+  });
+
+  it('o link curto da Shopee pendura: o lote fica sem link curto, a rodada termina e a AliExpress segue', async () => {
+    const ali = aliexpressOk();
+    const t = await montar({ aliexpress: ali, timeoutMarketplaceMs: 40 });
+    t.loja.linksCurtos = nuncaResponde;
+    const id = await t.automacao(await t.grupo({ marketplaces: ['shopee', 'aliexpress'] }), { items_per_round_tg: 3, send_whatsapp: false });
+    const r = await ateOuPendurada(t.rodar(id));
+    expect(r).not.toBe(PENDURADA);
+    expect(r).toMatchObject({ iniciada: true, status: 'concluida' });
+    const run = t.rodada((r as { runId: string }).runId);
+    expect(run.discards).toContainEqual(expect.objectContaining({ chave: 'loja_sem_resposta' }));
+    expect(t.banco.linhas('dispatches').filter((d) => d.status === 'enviado' && d.marketplace === 'aliexpress').length).toBeGreaterThan(0);
+  });
+
+  it('depois de uma rodada com loja pendurada a automação roda de novo (a trava foi solta)', async () => {
+    const t = await montar({ aliexpress: aliexpressOk(), timeoutMarketplaceMs: 40 });
+    const original = t.loja.search;
+    t.loja.search = nuncaResponde;
+    const id = await t.automacao(await t.grupo({ marketplaces: ['shopee', 'aliexpress'] }), { items_per_round_tg: 2, send_whatsapp: false });
+    await ateOuPendurada(t.rodar(id));
+    t.loja.search = original;
+    t.passar(3 * 60 * MIN);
+    expect(await ateOuPendurada(t.rodar(id))).toMatchObject({ iniciada: true, status: 'concluida' });
+  });
+
+  it('comTimeout: cada chamada à loja tem prazo (busca, link curto, rebusca, link); chamada rápida passa intacta', async () => {
+    const lenta = { ...adaptadorFalso('shopee', []), search: nuncaResponde, linksCurtos: nuncaResponde, buscarPorId: nuncaResponde, affiliateLink: nuncaResponde };
+    const a = comTimeout(lenta, 20, 'Shopee');
+    for (const chamada of [() => a.search({}, { keyword: 'x', limite: 1 }), () => a.linksCurtos!({}, []), () => a.buscarPorId!({}, '1'), () => a.affiliateLink({}, oferta(1))]) {
+      const e = await chamada().catch((x) => x);
+      expect(e).toBeInstanceOf(ErroTempoEsgotado);
+      expect(e).toMatchObject({ tipo: 'temporario', codigo: 'timeout_rodada' });
+      expect(e.mensagem).toMatch(/Shopee não respondeu a tempo/);
+    }
+    const rapida = comTimeout(adaptadorFalso('shopee', [[oferta(1)]]), 1000, 'Shopee');
+    expect(await rapida.search({}, { keyword: 'x', limite: 1 })).toHaveLength(1);
+    // erro da própria loja passa como estava (não vira "tempo esgotado")
+    await expect(comPrazo('Shopee', 1000, () => Promise.reject(new Error('boom')))).rejects.toThrow('boom');
+  });
+});
+
+describe('4B/3: progresso parcial gravado durante a rodada', () => {
+  it('a tela vê buscados, na fila e enviados crescendo enquanto a rodada está "rodando"', async () => {
+    const vistos: { status: unknown; fetched: unknown; queued: unknown; sent_tg: unknown }[] = [];
+    let runAtual = '';
+    const t = await montar({
+      aoEsperar: () => {
+        const l = t.banco.linhas('automation_runs').find((x) => x.status === 'rodando')!;
+        runAtual = String(l.id);
+        vistos.push({ status: l.status, fetched: l.fetched, queued: l.queued, sent_tg: l.sent_tg });
+      },
+    });
+    const id = await t.automacao(await t.grupo(), { items_per_round_tg: 4, send_whatsapp: false });
+    const r = await t.rodar(id);
+    // 3 esperas (antes do 2º, 3º e 4º post): em cada uma a linha já mostra o que saiu até ali
+    expect(vistos.map((v) => v.sent_tg)).toEqual([1, 2, 3]);
+    expect(vistos.every((v) => v.status === 'rodando' && Number(v.fetched) > 0 && Number(v.queued) > 0)).toBe(true);
+    expect(runAtual).toBe((r as { runId: string }).runId);
+    // o fechamento confirma os mesmos números finais
+    expect(t.rodada(runAtual)).toMatchObject({ status: 'concluida', sent_tg: 4 });
+  });
+
+  it('logo depois da busca, ANTES do primeiro post, a linha já mostra buscados e na fila', async () => {
+    let antesDoPrimeiroPost: Record<string, unknown> | null = null;
+    const t = await montar({
+      respostasTg: {
+        sendPhoto: () => {
+          antesDoPrimeiroPost ??= { ...t.banco.linhas('automation_runs').find((x) => x.status === 'rodando')! };
+          return { message_id: 11 };
+        },
+      },
+    });
+    const id = await t.automacao(await t.grupo(), { items_per_round_tg: 2, send_whatsapp: false });
+    await t.rodar(id);
+    expect(antesDoPrimeiroPost).toMatchObject({ status: 'rodando', sent_tg: 0 });
+    expect(Number(antesDoPrimeiroPost!.fetched)).toBeGreaterThan(0);
+    expect(Number(antesDoPrimeiroPost!.queued)).toBeGreaterThan(0);
+  });
+
+  it('falha ao gravar o progresso não derruba a rodada', async () => {
+    const t = await montar();
+    const id = await t.automacao(await t.grupo(), { items_per_round_tg: 2, send_whatsapp: false });
+    const from = t.banco.from.bind(t.banco);
+    let falhas = 0;
+    t.banco.from = (tabela: string) => {
+      const q = from(tabela);
+      if (tabela !== 'automation_runs') return q;
+      const upd = q.update.bind(q);
+      q.update = ((campos: Record<string, unknown>) => {
+        if ('sent_tg' in campos && !('status' in campos)) {
+          falhas++;
+          throw new Error('banco fora do ar (só no progresso)');
+        }
+        return upd(campos);
+      }) as typeof q.update;
+      return q;
+    };
+    const r = await t.rodar(id);
+    expect(falhas).toBeGreaterThan(0);
+    expect(r).toMatchObject({ iniciada: true, status: 'concluida', enviadosTg: 2 });
+    expect(t.rodada((r as { runId: string }).runId)).toMatchObject({ status: 'concluida', sent_tg: 2 });
+  });
+});
+
+describe('4B/4: exceção no prólogo da rodada fecha como erro', () => {
+  it('registrar o sinal de parada estoura: erro registrado, rodada "erro", e a automação roda de novo sem reiniciar', async () => {
+    const t = await montar();
+    const id = await t.automacao(await t.grupo(), { items_per_round_tg: 2, send_whatsapp: false });
+    const erro = vi.spyOn(log, 'erro').mockImplementation(() => undefined);
+    const registrar = vi.spyOn(Paradas.prototype, 'registrar').mockImplementationOnce(() => {
+      throw new Error('falha no prólogo');
+    });
+    try {
+      const r = await ateOuPendurada(t.rodar(id));
+      expect(r).not.toBe(PENDURADA);
+      expect(r).toMatchObject({ iniciada: true, status: 'erro', enviadosTg: 0 });
+      const run = t.rodada((r as { runId: string }).runId);
+      // (a) o erro foi registrado no log
+      expect(erro.mock.calls.map((c) => String(c[0])).join('\n')).toMatch(/rodada falhou.*falha no prólogo/);
+      // (b) a rodada fechou como erro, com motivo e hora de fim — nada ficou "rodando"
+      expect(run).toMatchObject({ status: 'erro' });
+      expect(run.reason).toMatch(/Erro inesperado/);
+      expect(run.finished_at).toBeTruthy();
+      expect(t.banco.linhas('automation_runs').filter((x) => x.status === 'rodando')).toHaveLength(0);
+      // (c) a mesma automação roda de novo em seguida (o índice único não ficou preso)
+      expect(registrar).toHaveBeenCalledTimes(1);
+      t.passar(MIN);
+      expect(await t.rodar(id)).toMatchObject({ iniciada: true, status: 'concluida', enviadosTg: 2 });
+    } finally {
+      registrar.mockRestore();
+      erro.mockRestore();
+    }
+  });
+
+  it('o segundo plano sempre registra o que escapar (Rodar agora / Enviar agora)', async () => {
+    const erro = vi.spyOn(log, 'erro').mockImplementation(() => undefined);
+    try {
+      const recebidas: Promise<unknown>[] = [];
+      const bg = segundoPlanoQueRegistra((p) => void recebidas.push(p));
+      bg(Promise.reject(new Error('estourou lá no fundo')));
+      await Promise.all(recebidas); // a promessa entregue já está protegida: não rejeita
+      expect(erro).toHaveBeenCalledTimes(1);
+      expect(String(erro.mock.calls[0]![0])).toMatch(/segundo-plano.*estourou lá no fundo/);
+      // sem destino (produção) também registra, e não deixa rejeição sem tratamento
+      segundoPlanoQueRegistra()(Promise.reject(new Error('sem destino')));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(erro).toHaveBeenCalledTimes(2);
+    } finally {
+      erro.mockRestore();
+    }
+  });
+});
+
+describe('4B/2: /automations/painel sem N+1', () => {
+  /** Banco com ida e volta de `ms` por consulta (VPS → Supabase ≈ 50 ms em produção). */
+  function comLatencia(banco: { from: (t: string) => any }, ms: number) {
+    const from = banco.from.bind(banco);
+    banco.from = (tabela: string) => {
+      const q = from(tabela);
+      const entao = q.then.bind(q);
+      q.then = (a: any, b: any) => new Promise<void>((r) => setTimeout(r, ms)).then(() => entao(a, b));
+      return q;
+    };
+  }
+  async function montarCom(n: number) {
+    const t = await montar();
+    for (let i = 0; i < n; i++) {
+      const extra = `0000000${i}-0000-4000-a000-0000000000e${i}`;
+      t.banco.linhas('destinations').push({ id: extra, account_id: A.conta, channel: 'telegram', external_id: `-1009${i}`, name: `Extra ${i}`, active: true, is_admin: true });
+      const g = await t.grupo({ name: `Grupo ${i}`, destination_ids: [DESTINO_A, extra] });
+      await t.automacao(g, { send_whatsapp: false });
+    }
+    return t;
+  }
+  const consultasDoPainel = async (t: Awaited<ReturnType<typeof montarCom>>) => {
+    const antes = t.banco.consultas.length;
+    const r = await t.pedir(A, 'POST', '/automations/painel');
+    expect(r.status).toBe(200);
+    const tabelas = t.banco.consultas.slice(antes).map((c) => c.tabela);
+    return { tabelas, corpo: await json(r) };
+  };
+
+  it('grupos, ligações e destinos saem em UMA consulta cada, não importa quantas automações/grupos há', async () => {
+    const um = await consultasDoPainel(await montarCom(1));
+    const seis = await consultasDoPainel(await montarCom(6));
+    for (const tabela of ['automation_groups', 'dispatch_groups', 'dispatch_group_destinations', 'automations', 'destinations']) {
+      expect(um.tabelas.filter((x) => x === tabela), `${tabela} com 1 automação`).toHaveLength(1);
+      expect(seis.tabelas.filter((x) => x === tabela), `${tabela} com 6 automações`).toHaveLength(1);
+    }
+    // a tela recebe a mesma estrutura de sempre
+    expect(seis.corpo.automacoes).toHaveLength(6);
+    expect(seis.corpo.automacoes.every((a: Corpo) => a.grupos.length === 1 && a.lojas.includes('shopee'))).toBe(true);
+    expect(seis.corpo.destinos).toHaveLength(7); // DESTINO_A + 6 extras
+    expect(Object.keys(seis.corpo).sort()).toEqual(['agora', 'automacoes', 'aviso_whatsapp', 'cards', 'configuracoes', 'destinos', 'ok']);
+  });
+
+  it('com 50 ms por consulta e 6 automações, o painel responde em menos de 1/2 do tempo de uma fila sequencial', async () => {
+    const t = await montarCom(6);
+    comLatencia(t.banco, 50);
+    const ini = Date.now();
+    await consultasDoPainel(t);
+    const ms = Date.now() - ini;
+    // ~5 idas e voltas em sequência (≈ 250 ms). O laço antigo fazia mais de 40 (≈ 2 s).
+    expect(ms).toBeLessThan(900);
   });
 });

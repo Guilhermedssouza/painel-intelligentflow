@@ -290,7 +290,7 @@ Id de rota que não é uuid responde 404 (`src/uuid.ts`), não 500 do Postgres.
 - Cifragem (`apps/worker/src/cripto.ts`): IV de 12 bytes novo a cada gravação; o contexto (ex.: `channel_telegram.token:<account_id>`) entra como AAD, então um segredo copiado para a linha de outra conta não decifra. Trocar ou perder a `CREDENTIALS_KEY` invalida todos os segredos salvos (reconectar).
 - Evolution API sem porta no host nem domínio: só o worker a alcança, pela rede `if_internal`. Chave da Evolution e segredo do webhook WA nunca vão para o navegador.
 - Worker exposto só via HTTPS pelo **Nginx Proxy Manager** da VPS (contêiner `npm`, rede `npm_default`); o contêiner `if-worker` não publica porta no host. Rotas do painel exigem o JWT do Supabase; `WORKER_TOKEN` deixou de existir.
-- Funções `handle_new_user()` e `rls_auto_enable()` sem `execute` para `anon`/`authenticated`; `is_member` sem `execute` para `anon` (migration 0004).
+- Funções `handle_new_user()` e `rls_auto_enable()` sem `execute` para `anon`/`authenticated`; `is_member` sem `execute` para `anon` (0004) e **fora do schema `public`** (0008: vive em `private`, não aparece em `/rest/v1/rpc`). `authenticated` mantém `execute` + `usage` em `private` porque as políticas RLS chamam a função com o papel de quem consulta; revogar isso quebra toda leitura do navegador ("permission denied for function is_member"). **Políticas novas chamam `private.is_member(...)`.**
 - Cookies de ML/Amazon são dados sensíveis do usuário: mesma criptografia, nunca em log.
 
 ## Ambiente
