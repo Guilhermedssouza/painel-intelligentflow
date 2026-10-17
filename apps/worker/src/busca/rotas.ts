@@ -15,6 +15,7 @@ import { destinosDoGrupo, grupoDaConta } from '../dbGrupos';
 import { log } from '../log';
 import { ehMarketplace, type Adaptadores } from '../marketplaces/registro';
 import { lojaPronta } from '../marketplaces/lojaPronta';
+import { marcarFalhaMl } from '../marketplaces/sessaoMl';
 import { LimiteTeste } from '../telegram/teste';
 import { executarBusca, type Aceita, type LojaDaBusca } from './pipeline';
 
@@ -104,6 +105,10 @@ export function rotasBusca(deps: DepsBusca): Hono<ComConta> {
       // Modo geral na busca manual: a palavra ampla da AliExpress muda a cada hora (a automação faz o rodízio por rodada).
       const categoriaAliExpress = CATEGORIAS_GERAIS_ALIEXPRESS[Math.floor(agora.getTime() / 3_600_000) % CATEGORIAS_GERAIS_ALIEXPRESS.length];
       const r = await executarBusca({ grupo, lojas, quantidade, filtroRapido, anteriores, anterioresDestinos, categoriaAliExpress, agora });
+
+      for (const l of r.lojas) {
+        if (l.sessaoExpirada) await marcarFalhaMl(deps.db, contaId, l.avisos[0] ?? 'A sessão do Mercado Livre expirou.', agora.toISOString());
+      }
 
       if (r.lojas.every((l) => l.erro)) {
         return c.json({ ok: false, erro: r.lojas.map((l) => `${marketplaceInfo(l.marketplace).nome}: ${l.erro}`).join(' | ') }, 502);

@@ -52,10 +52,10 @@ export interface MarketplaceAdapter<C = Campos> {
   search(c: C, busca: Busca): Promise<Offer[]>;
   /**
    * Link de afiliado FINAL (curto), em lote, só para as ofertas que vão entrar na fila (ou aparecer no "Testar busca").
-   * Chave do mapa = externalId. Quem não aparece no mapa não ganhou link curto. `erro` = a loja recusou algum lote.
+   * Chave do mapa = externalId. Quem não aparece no mapa não ganhou link curto. `erro` = a loja recusou algum lote. `sessaoExpirada` = a sessão do navegador (Mercado Livre) venceu no meio: o que já saiu em `links` vale, o resto não.
    * Lojas cujo link da busca já é curto não implementam.
    */
-  linksCurtos?(c: C, ofertas: readonly Offer[]): Promise<{ links: Map<string, string>; erro?: string }>;
+  linksCurtos?(c: C, ofertas: readonly Offer[]): Promise<{ links: Map<string, string>; erro?: string; sessaoExpirada?: boolean }>;
   affiliateLink(c: C, offer: Offer): Promise<string>;
   /**
    * Rebusca de UM produto pelo id (item há mais de 2 h na fila, antes de enviar): preço, imagem e disponibilidade.

@@ -1,0 +1,1 @@
+{ "access_token": "APP_USR-token-ficticio-1234567890", "token_type": "Bearer", "expires_in": 21600, "scope": "offline_access read", "user_id": 123456789 }

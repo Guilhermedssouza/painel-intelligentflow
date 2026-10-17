@@ -352,13 +352,14 @@ export interface CredencialSalva {
   segredo: Cifrado | null;
   status: string;
   last_test_at: string | null;
+  last_error: string | null;
 }
 
 export async function credencialMarketplace(db: Db, contaId: string, marketplace: string): Promise<CredencialSalva | null> {
   const linha = checar(
     await db
       .from('marketplace_credentials')
-      .select('public_fields, secret_ciphertext, secret_iv, secret_tag, status, last_test_at')
+      .select('public_fields, secret_ciphertext, secret_iv, secret_tag, status, last_test_at, last_error')
       .eq('account_id', contaId)
       .eq('marketplace', marketplace)
       .maybeSingle(),
@@ -372,7 +373,15 @@ export async function credencialMarketplace(db: Db, contaId: string, marketplace
       : null,
     status: String(linha.status ?? 'nao_configurado'),
     last_test_at: (linha.last_test_at as string | null) ?? null,
+    last_error: (linha.last_error as string | null) ?? null,
   };
+}
+
+/** Todas as credenciais de uma loja, de todas as contas (teste diário do worker). Sem segredo. */
+export async function credenciaisDaLoja(db: Db, marketplace: string, status: string): Promise<{ account_id: string; last_test_at: string | null }[]> {
+  return checar(
+    await db.from('marketplace_credentials').select('account_id, last_test_at').eq('marketplace', marketplace).eq('status', status),
+  ) as { account_id: string; last_test_at: string | null }[];
 }
 
 /** Teste passou: grava (ou troca) a credencial cifrada e marca conectado. */

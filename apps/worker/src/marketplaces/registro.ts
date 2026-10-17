@@ -2,13 +2,14 @@
 
 import { MARKETPLACE_IDS, marketplaceInfo, type Marketplace } from '@intelligentflow/core';
 import { criarAdaptadorAliExpress } from './aliexpress';
+import { criarAdaptadorMercadoLivre } from './mercadolivre';
 import { criarAdaptadorShopee } from './shopee';
 import type { FetchFn, MarketplaceAdapter } from './tipos';
 
 export type Adaptadores = Partial<Record<Marketplace, MarketplaceAdapter<any>>>;
 
-export function criarAdaptadores(o: { fetchFn?: FetchFn; agora?: () => number } = {}): Adaptadores {
-  return { aliexpress: criarAdaptadorAliExpress(o), shopee: criarAdaptadorShopee(o) };
+export function criarAdaptadores(o: { fetchFn?: FetchFn; agora?: () => number; pausa?: (ms: number) => Promise<void> } = {}): Adaptadores {
+  return { aliexpress: criarAdaptadorAliExpress(o), shopee: criarAdaptadorShopee(o), mercadolivre: criarAdaptadorMercadoLivre(o) };
 }
 
 export function ehMarketplace(v: string): v is Marketplace {

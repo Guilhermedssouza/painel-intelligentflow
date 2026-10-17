@@ -11,6 +11,14 @@ export interface CampoCredencial {
   tipo?: 'texto' | 'textarea';
   placeholder?: string;
   ajuda?: string;
+  /** Título do bloco do modal em que o campo aparece (lojas com mais de um tipo de credencial). Ausente = bloco único. */
+  bloco?: string;
+}
+
+/** Bloco do modal com texto próprio (Mercado Livre: OAuth do app e sessão do navegador expiram de formas diferentes). */
+export interface BlocoCredencial {
+  titulo: string;
+  descricao: string;
 }
 
 export interface MarketplaceInfo {
@@ -24,16 +32,23 @@ export interface MarketplaceInfo {
   credencial: string;
   /** Campos do modal de configuração, na ordem da especificação. */
   campos: CampoCredencial[];
+  /** Explicação de cada bloco (chave = `CampoCredencial.bloco`), na ordem em que aparecem. */
+  blocos?: BlocoCredencial[];
   experimental: boolean;
   /** Fase em que "Testar e Salvar" fica ativo (docs/03-FASES.md). */
   fase: number;
   /** Painel de afiliado da loja ("Abrir plataforma"). */
   urlPlataforma: string;
+  /** Texto curto no card da loja (Mercado Livre: de onde saem os valores e que expiram). */
+  avisoCartao?: string;
   /** Observação fixa do modal (texto da especificação). */
   observacao?: string;
   /** "Onde encontrar…": passo a passo em texto. */
   ondeEncontrar: { titulo: string; passos: string[] };
 }
+
+const BLOCO_ML_APP = '1. App de desenvolvedor (busca de ofertas)';
+const BLOCO_ML_SESSAO = '2. Sessão do navegador (link de afiliado)';
 
 const CAMPOS_AWIN: CampoCredencial[] = [
   { chave: 'publisher_id', rotulo: 'Publisher ID', segredo: false, obrigatorio: true, placeholder: 'ex: 1234567' },
@@ -86,28 +101,55 @@ export const MARKETPLACES: readonly MarketplaceInfo[] = [
     nomeCurto: 'Mercado Livre',
     cta: 'COMPRAR NO MERCADO LIVRE',
     nome: 'Mercado Livre',
-    credencial: 'Tag de afiliado e cookie de sessão.',
+    credencial: 'App de desenvolvedor (busca de ofertas) e sessão do navegador (link de afiliado).',
+    blocos: [
+      {
+        titulo: BLOCO_ML_APP,
+        descricao:
+          'Serve para BUSCAR ofertas pela API oficial do Mercado Livre. Vem do seu app em developers.mercadolivre.com.br. Não expira por si só: o worker pede um token novo sozinho. Opcional para testar só o link de afiliado, mas sem ele a loja não busca nada.',
+      },
+      {
+        titulo: BLOCO_ML_SESSAO,
+        descricao:
+          'Serve para GERAR o link de afiliado (meli.la). O Mercado Livre não tem API de afiliados, então usamos a sessão do seu navegador logado. Diferente das outras lojas, isto EXPIRA (dias ou semanas) e você precisa colar de novo quando o painel avisar "sessão expirada".',
+      },
+    ],
     campos: [
-      { chave: 'tag', rotulo: 'Tag de afiliado', segredo: false, obrigatorio: true },
+      { chave: 'client_id', rotulo: 'Client ID do app', segredo: false, obrigatorio: false, placeholder: 'ex: 1837130730024759', bloco: BLOCO_ML_APP },
+      { chave: 'client_secret', rotulo: 'Client Secret do app', segredo: true, obrigatorio: false, bloco: BLOCO_ML_APP },
       {
         chave: 'cookie',
-        rotulo: 'Cookie de sessão',
+        rotulo: 'Cookie da sessão',
         segredo: true,
         obrigatorio: true,
         tipo: 'textarea',
-        ajuda: 'Como exportar o cookie: entre no painel de afiliados do Mercado Livre, abra as ferramentas do navegador (F12) → Aplicativo → Cookies e copie o cookie de sessão.',
+        bloco: BLOCO_ML_SESSAO,
+        ajuda: 'Texto longo (mais de 3 mil caracteres). No DevTools (F12) → aba Network, clique em qualquer chamada para mercadolivre.com.br/affiliate-program/… → Request Headers → copie o valor inteiro de "Cookie".',
+      },
+      {
+        chave: 'csrf_token',
+        rotulo: 'X-Csrf-Token',
+        segredo: true,
+        obrigatorio: true,
+        bloco: BLOCO_ML_SESSAO,
+        ajuda: 'Na mesma chamada, em Request Headers, copie o valor de "X-Csrf-Token". Não é o cookie "_csrf": é um valor diferente.',
       },
     ],
-    experimental: false,
+    avisoCartao:
+      'O cookie e o X-Csrf-Token saem do DevTools do navegador logado (F12 → aba Network) e EXPIRAM: diferente das outras lojas, que usam chave permanente. O painel testa todo dia e avisa quando precisar colar de novo.',
+    experimental: true,
     fase: 7,
     urlPlataforma: 'https://www.mercadolivre.com.br/afiliados',
-    observacao: 'Usado para gerar links rastreados. Cookies expiram periodicamente — atualize se os links pararem de funcionar.',
+    observacao:
+      'Experimental: o gerador de link usa endereços internos do Mercado Livre (não documentados) e a busca ainda não foi confirmada com a sua conta. Cada link gerado cria um item na lista de favoritos da conta.',
     ondeEncontrar: {
-      titulo: 'Onde encontrar a tag e o cookie',
+      titulo: 'Onde encontrar o cookie e o X-Csrf-Token (DevTools)',
       passos: [
-        'Entre no programa de afiliados do Mercado Livre.',
-        'A tag aparece no seu perfil de afiliado.',
-        'O cookie vem do navegador logado no painel (ferramentas do navegador → Cookies).',
+        'No navegador, entre em mercadolivre.com.br/afiliados com a conta de afiliado.',
+        'Abra as ferramentas do navegador (F12) e vá na aba Network (Rede).',
+        'Recarregue a página e clique em qualquer chamada para mercadolivre.com.br/affiliate-program/api/… (filtre por "affiliate").',
+        'Em Headers → Request Headers, copie o valor inteiro de "Cookie" e o valor de "X-Csrf-Token" e cole nos dois campos.',
+        'Quando o painel avisar "sessão expirada", repita estes passos. Client ID e Secret do app (bloco de cima): developers.mercadolivre.com.br → Minhas aplicações → seu app.',
       ],
     },
   },
@@ -234,3 +276,11 @@ export function marketplaceInfo(id: Marketplace): MarketplaceInfo {
 
 /** Fase atual do projeto: lojas com fase <= esta têm "Testar e Salvar" ativo. */
 export const FASE_MARKETPLACES_ATIVA = 3;
+
+/** Lojas fora da regra de fase acima que já têm adaptador (Fase 7A: só o Mercado Livre; a Amazon é a 7B). */
+export const MARKETPLACES_ATIVOS_ALEM_DA_FASE: readonly string[] = ['mercadolivre'];
+
+/** "Testar e Salvar" ativo: a fase da loja já chegou ou ela tem adaptador adiantado. */
+export function marketplaceAtivo(m: Pick<MarketplaceInfo, 'id' | 'fase'>): boolean {
+  return m.fase <= FASE_MARKETPLACES_ATIVA || MARKETPLACES_ATIVOS_ALEM_DA_FASE.includes(m.id);
+}

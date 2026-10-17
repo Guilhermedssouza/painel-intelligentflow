@@ -22,6 +22,7 @@ import {
 import { log } from '../log';
 import { LimiteTeste } from '../telegram/teste';
 import { camposDaLoja, ehMarketplace, type Adaptadores } from './registro';
+import { ehMensagemSessaoExpirada, limparAvisosMl, marcarFalhaMl } from './sessaoMl';
 import { ErroMarketplace, type Campos, type MarketplaceAdapter } from './tipos';
 
 export interface DepsMarketplaces {
@@ -145,6 +146,7 @@ export function rotasMarketplaces(deps: DepsMarketplaces): Hono<ComConta> {
       segredo: cifrar(segredo, deps.chave, contextoCredencial(contaId, m)),
       testadoEm,
     });
+    if (m === 'mercadolivre') await limparAvisosMl(deps.db, contaId, testadoEm);
     return c.json({ ok: true, status: 'conectado', last_test_at: testadoEm, mensagem: teste.mensagem });
   });
 
@@ -180,9 +182,12 @@ export function rotasMarketplaces(deps: DepsMarketplaces): Hono<ComConta> {
         testadoEm,
         status: teste.tipo === 'credencial' ? 'erro' : undefined,
       });
+      // Sessão do Mercado Livre vencida: além do status ERRO, abre o aviso crítico (o mesmo do teste diário).
+      if (m === 'mercadolivre' && teste.tipo === 'credencial' && ehMensagemSessaoExpirada(teste.mensagem)) await marcarFalhaMl(deps.db, contaId, teste.mensagem, testadoEm);
       return c.json({ ok: false, erro: teste.mensagem }, teste.tipo === 'credencial' ? 400 : 502);
     }
     await registrarTesteMarketplace(deps.db, contaId, m, { ok: true, erro: null, testadoEm, status: 'conectado' });
+    if (m === 'mercadolivre') await limparAvisosMl(deps.db, contaId, testadoEm);
     return c.json({ ok: true, status: 'conectado', last_test_at: testadoEm, mensagem: teste.mensagem });
   });
 

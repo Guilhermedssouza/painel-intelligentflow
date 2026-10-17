@@ -1,4 +1,4 @@
-import { FASE_MARKETPLACES_ATIVA, type MarketplaceInfo } from '@intelligentflow/core';
+import { marketplaceAtivo, type MarketplaceInfo } from '@intelligentflow/core';
 import { ChevronDown, ExternalLink, Loader2, ShieldCheck } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Badge } from '@/components/ui/badge';
@@ -27,7 +27,7 @@ export function ModalCredencial({
   aoFechar: () => void;
   aoSalvar: () => void;
 }) {
-  const ativa = loja.fase <= FASE_MARKETPLACES_ATIVA;
+  const ativa = marketplaceAtivo(loja);
   const salvo = !!status?.configured;
   const [valores, setValores] = useState<Record<string, string>>({});
   const [ocupado, setOcupado] = useState(false);
@@ -85,7 +85,8 @@ export function ModalCredencial({
           </Button>
         </div>
 
-        {loja.campos.map((c) => {
+        {loja.campos.map((c, i) => {
+          const bloco = c.bloco && c.bloco !== loja.campos[i - 1]?.bloco ? loja.blocos?.find((b) => b.titulo === c.bloco) : undefined;
           const id = `campo-${loja.id}-${c.chave}`;
           const comum = {
             id,
@@ -97,6 +98,12 @@ export function ModalCredencial({
           };
           return (
             <div key={c.chave} className="space-y-1.5">
+              {bloco && (
+                <div className="mb-2 mt-2 rounded-lg border bg-muted p-3">
+                  <p className="text-sm font-medium">{bloco.titulo}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{bloco.descricao}</p>
+                </div>
+              )}
               <Label htmlFor={id}>
                 {c.rotulo}
                 {c.obrigatorio && <span className="text-destructive">*</span>}
