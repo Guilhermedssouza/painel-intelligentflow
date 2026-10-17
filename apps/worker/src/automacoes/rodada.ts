@@ -59,6 +59,7 @@ import {
   type DepsEnvio,
 } from '../envio/enviarItem';
 import { log } from '../log';
+import { TIMEOUT_CHAMADA_RODADA_MS } from '../marketplaces/comTimeout';
 import { lojaPronta, type LojaPronta } from '../marketplaces/lojaPronta';
 import type { Adaptadores } from '../marketplaces/registro';
 import { inicioDoDiaBrasilia } from '../tempo';
@@ -86,6 +87,8 @@ export interface DepsRodada extends DepsEnvio {
   paradas: Paradas;
   /** Espera entre posts do mesmo canal; termina antes se a rodada for parada (o teste avança o relógio). */
   esperarRodada: (ms: number, sinal: AbortSignal) => Promise<void>;
+  /** Prazo por chamada à loja dentro da rodada (padrão 35 s; o teste encurta). */
+  timeoutMarketplaceMs?: number;
 }
 
 export type GatilhoRodada = 'agenda' | 'manual';
@@ -113,11 +116,40 @@ interface Contexto {
   enfileirados: number;
   enviadosTg: number;
   enviadosWa: number;
+  /** Fila das gravações de progresso: uma por vez, sempre com o retrato mais novo (TG e WA andam em paralelo). */
+  gravando: Promise<void>;
 }
 
 const nota = (ctx: Contexto, t: string) => {
   if (!ctx.notas.includes(t)) ctx.notas.push(t);
 };
+
+/** O que a tela Automações mostra enquanto a rodada anda (e o que o fim da rodada confirma). */
+function retratoDaRodada(ctx: Contexto): Partial<LinhaRodada> {
+  return {
+    marketplaces: [...ctx.lojas],
+    origins: [...ctx.origens],
+    fetched: ctx.buscados,
+    queued: ctx.enfileirados,
+    sent_tg: ctx.enviadosTg,
+    sent_wa: ctx.enviadosWa,
+    discarded: totalDescartados(ctx.descartes),
+    discards: ctx.descartes,
+    notes: ctx.notas,
+  };
+}
+
+/**
+ * Grava o andamento (depois da busca e a cada item enviado) para a tela não parecer travada. Falha aqui nunca
+ * derruba a rodada. As gravações entram em fila e leem o contexto na hora de gravar: a última sempre vence.
+ */
+function gravarProgresso(ctx: Contexto): Promise<void> {
+  const { db } = ctx.deps;
+  ctx.gravando = ctx.gravando
+    .then(() => finalizarRodada(db, ctx.contaId, ctx.runId, retratoDaRodada(ctx)))
+    .catch((e) => log.aviso(`[automacao] não gravei o progresso da rodada ${ctx.runId}: ${(e as Error).message}`));
+  return ctx.gravando;
+}
 
 function somarDescartes(ctx: Contexto, novos: readonly ContagemDescarte[]) {
   for (const d of novos) {
@@ -257,6 +289,7 @@ async function loopDoCanal(
       postsNoCanal++;
       if (canal === 'telegram') ctx.enviadosTg++;
       else ctx.enviadosWa++;
+      await gravarProgresso(ctx);
     }
     if (ctx.parada) break;
   }
@@ -295,7 +328,7 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
   // 1) Buscar fresco.
   const lojas: LojaPronta[] = [];
   for (const m of lojasDoGrupo.filter((x) => grupo.marketplaces.includes(x))) {
-    const l = await lojaPronta(deps.db, deps.chave, deps.adaptadores, contaId, m);
+    const l = await lojaPronta(deps.db, deps.chave, deps.adaptadores, contaId, m, deps.timeoutMarketplaceMs ?? TIMEOUT_CHAMADA_RODADA_MS);
     if (l) lojas.push(l);
   }
   const frescos: string[] = [];
@@ -341,6 +374,8 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
   } else {
     nota(ctx, `"${grupo.name}": nenhuma loja pronta para buscar (confira em Marketplaces); a rodada usou só a fila.`);
   }
+
+  await gravarProgresso(ctx);
 
   // 2) Reservar itens (frescos primeiro, depois os pendentes mais antigos).
   const reservados = await reservarItens(deps.db, contaId, grupo.id, ctx.runId, {
@@ -424,16 +459,17 @@ export async function executarRodada(
   });
   if (!runId) return { iniciada: false, motivo: 'Já há uma rodada desta automação em andamento.' };
 
-  const sinal = deps.paradas.registrar(contaId, auto.id);
-  const config = { intervaloMin: auto.interval_min, janelaInicio: auto.window_start, janelaFim: auto.window_end };
+  // Tudo o que vem depois de iniciarRodada fica protegido: a linha 'rodando' trava o índice único, então qualquer
+  // exceção daqui até o fim precisa cair no catch e fechar a rodada como 'erro'. O contexto nasce só com literais
+  // (não lança); o que pode lançar (sinal de parada, janela) roda dentro do try.
   const ctx: Contexto = {
     deps,
     contaId,
     auto,
     runId,
     gatilho,
-    sinal,
-    fimJanelaMs: gatilho === 'agenda' ? (janelaAtual(config, agora)?.fimMs ?? agora) : null,
+    sinal: new AbortController().signal,
+    fimJanelaMs: null,
     parada: null,
     notas: [],
     descartes: [],
@@ -443,11 +479,17 @@ export async function executarRodada(
     enfileirados: 0,
     enviadosTg: 0,
     enviadosWa: 0,
+    gravando: Promise.resolve(),
   };
+  let sinal: AbortSignal | null = null;
 
   let status: LinhaRodada['status'] = 'concluida';
   let motivo: string | null = null;
   try {
+    sinal = deps.paradas.registrar(contaId, auto.id);
+    ctx.sinal = sinal;
+    const config = { intervaloMin: auto.interval_min, janelaInicio: auto.window_start, janelaFim: auto.window_end };
+    ctx.fimJanelaMs = gatilho === 'agenda' ? (janelaAtual(config, agora)?.fimMs ?? agora) : null;
     const grupos: LinhaGrupo[] = [];
     for (const id of await idsGruposDaAutomacao(deps.db, contaId, auto.id)) {
       const g = await grupoDaConta(deps.db, contaId, id);
@@ -487,24 +529,14 @@ export async function executarRodada(
     // Nada fica preso em 'enviando'.
     for (const i of await itensDaRodada(deps.db, contaId, runId).catch(() => [])) await liberarItem(deps.db, contaId, i.id).catch(() => undefined);
   } finally {
-    deps.paradas.remover(contaId, auto.id, sinal);
+    if (sinal) deps.paradas.remover(contaId, auto.id, sinal);
   }
 
+  await ctx.gravando; // o fechamento é sempre a última gravação
   const fimIso = new Date(deps.agora()).toISOString();
-  await finalizarRodada(deps.db, contaId, runId, {
-    status,
-    reason: motivo,
-    finished_at: fimIso,
-    marketplaces: [...ctx.lojas],
-    origins: [...ctx.origens],
-    fetched: ctx.buscados,
-    queued: ctx.enfileirados,
-    sent_tg: ctx.enviadosTg,
-    sent_wa: ctx.enviadosWa,
-    discarded: totalDescartados(ctx.descartes),
-    discards: ctx.descartes,
-    notes: ctx.notas,
-  }).catch((e) => log.erro(`[automacao] não gravei o fim da rodada ${runId}: ${(e as Error).message}`));
+  await finalizarRodada(deps.db, contaId, runId, { ...retratoDaRodada(ctx), status, reason: motivo, finished_at: fimIso }).catch((e) =>
+    log.erro(`[automacao] não gravei o fim da rodada ${runId}: ${(e as Error).message}`),
+  );
   if (ctx.enviadosTg + ctx.enviadosWa > 0) await marcarUltimoDisparo(deps.db, contaId, auto.id, fimIso).catch(() => undefined);
   log.info(`[automacao] rodada ${status}: conta=${contaId} automacao=${auto.id} tg=${ctx.enviadosTg} wa=${ctx.enviadosWa} buscados=${ctx.buscados} fila=${ctx.enfileirados}`);
   return { iniciada: true, runId, status, enviadosTg: ctx.enviadosTg, enviadosWa: ctx.enviadosWa, motivo };

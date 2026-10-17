@@ -262,6 +262,19 @@ O que foi verificado de verdade em 07/10/2026 (parte A, **sem chamada real a loj
 - Monitor do WhatsApp só avisa contas com automação ligada **e** "Enviar no WhatsApp" ligado (enquanto o número não existe, sem aviso falso).
 - `DATABASE_URL` com `?sslmode=no-verify`: o certificado do pooler do Supabase não está na lista do Node; a conexão continua cifrada, mas sem verificar o certificado. Alternativa mais rígida: baixar o CA do Supabase e apontar o `pg` para ele (não feito).
 
+### Fase 4B — robustez do agendador e desempenho do painel (código pronto em 17/10/2026; sem chamada real a loja)
+Não acrescenta funcionalidade de produto: conserta o que a operação real de 16/10 expôs.
+- [x] **1. Prazo por chamada de marketplace dentro da rodada.** `marketplaces/comTimeout.ts`: busca, link curto, rebusca e link de afiliado têm **35 s** (= 2 tentativas de 15 s do `http.ts` + folga; menos que isso cortaria a nova tentativa que o adaptador faz de propósito). Estourou → `ErroTempoEsgotado` (temporário, não marca a credencial como ERRO), a loja vira "A loja não respondeu a tempo" no resumo da rodada (descartes + nota "Shopee: A Shopee não respondeu a tempo…") e **a rodada segue com as outras lojas**. Esse motivo é aviso, não descarte de produto: não entra no total de descartados. A promessa pendurada não é cancelada (a interface do adaptador não tem sinal), a rodada só deixa de esperar.
+- [x] **2. N+1 em `/automations/painel`.** De ~40 consultas em fila para 4 idas e voltas em sequência (automação→grupos→ligações/destinos→uso), as demais em paralelo. Resposta **idêntica** à antiga (conferido comparando o JSON dos dois códigos na mesma cena).
+- [x] **3. Progresso parcial.** `fetched`/`queued`/`sent_*`/`discarded`/notas gravados depois da busca e a cada item enviado (gravações em fila, a mais nova vence; falha ao gravar o progresso não derruba a rodada). O fechamento confirma os números finais.
+- [x] **4. Prólogo de `executarRodada`.** Sinal de parada, janela e `ctx` agora estão dentro do `try`: exceção depois de `iniciarRodada` fecha a rodada como `erro` e solta o índice único. `segundoPlano` (`segundoPlanoQueRegistra`) sempre registra com `log.erro` o que escapar (manual: Rodar agora / Enviar agora).
+- [x] **5. `is_member` fora da API** — migration `0008`. **Desvio do pedido:** o `revoke execute … from authenticated` literal **quebra o RLS** (testado: `permission denied for function is_member` em qualquer leitura do navegador). Em vez disso a função foi movida para o schema `private` (`alter function … set schema` mantém o OID, então as políticas e a view continuam valendo sem recriar nada): some de `/rest/v1/rpc`, que era o que o advisor apontava. `02_testes_rls.sql` ampliado e passando; falha sem a 0008; a 0008 roda duas vezes.
+- [ ] **6. TLS do Postgres sem `no-verify` — NÃO implementado (decisão, ver abaixo).**
+- [ ] **Opcional (Dashboard real e Avisos): não começado**; segue na Parte B abaixo.
+- [ ] **Conferir em produção (Guilherme)**: migration 0008, deploy, e o roteiro "Como validar em produção" do PR. **Pendente.**
+
+Decisão sobre o item 6: dá para resolver só com imagem e código (embarcar a CA e ignorar o `sslmode=no-verify` do `.env`), mas **não deu para validar**: o sandbox não resolve o host do pooler do Supabase, então não há como provar o handshake com a CA certa. Se a CA estiver errada ou o pooler usar outra cadeia, o worker não conecta ao banco no deploy manual (queda total, agendador junto) e a alternativa "cair para sem verificação" desfaz o objetivo. Fica para quando houver um jeito de testar de verdade (ex.: um modo diagnóstico que só registra no log se a verificação passaria).
+
 ### Parte B — pendente
 - Dashboard com números reais (Esta semana e Falhas por item, gráfico de 7 dias, produtos por marketplace).
 - Avisos completos (todas as regras de alerta e a tela).

@@ -23,6 +23,7 @@ import {
   type OrigemDesconto,
 } from '@intelligentflow/core';
 import { log } from '../log';
+import { ErroTempoEsgotado } from '../marketplaces/comTimeout';
 import { ErroMarketplace, type MarketplaceAdapter } from '../marketplaces/tipos';
 
 /** Páginas por palavra-chave (até juntar candidatos suficientes) e teto de chamadas por loja. */
@@ -123,6 +124,7 @@ async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Pro
   let chamadas = 0;
   let aprovadas = 0;
   let reservas = 0;
+  let semRespostaNaBusca = false;
   busca: for (const { palavra, origem } of buscas) {
     for (let pagina = 1; pagina <= MAX_PAGINAS; pagina++) {
       if (chamadas >= MAX_CHAMADAS_POR_LOJA) break busca;
@@ -133,11 +135,14 @@ async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Pro
       } catch (err) {
         if (!(err instanceof ErroMarketplace)) throw err;
         log.aviso(`[busca] erro na loja: loja=${loja.marketplace} codigo=${err.codigo ?? '-'}`);
+        const semResposta = err instanceof ErroTempoEsgotado;
         if (candidatas.size === 0) {
           resultado.erro = err.mensagem;
+          if (semResposta) resultado.descartes = contarDescartes(['loja_sem_resposta']);
           return resultado;
         }
         resultado.avisos.push(err.mensagem);
+        if (semResposta) semRespostaNaBusca = true;
         break busca;
       }
       let novas = 0;
@@ -160,6 +165,7 @@ async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Pro
   const t = triagem([...candidatas.values()]);
   const motivos: MotivoBusca[] = t.descartadas.map((d) => d.motivo);
   for (let i = 0; i < reservas; i++) motivos.push('fallback_ordenacao');
+  if (semRespostaNaBusca) motivos.push('loja_sem_resposta');
 
   // 2b) (i) Dedupe por DESTINO: já saiu num destino deste grupo (por outro grupo de disparo) → não entra.
   if (e.anterioresDestinos?.length) {
@@ -175,9 +181,17 @@ async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Pro
     const lote = fila.splice(0, meta - resultado.aceitas.length);
     let curtos = new Map<string, string>();
     if (loja.adaptador.linksCurtos) {
-      const r = await loja.adaptador.linksCurtos(loja.credencial, lote.map((l) => l.oferta));
-      curtos = r.links;
-      if (r.erro) resultado.avisos.push(`Não consegui gerar o link curto de algumas ofertas: ${r.erro}`);
+      try {
+        const r = await loja.adaptador.linksCurtos(loja.credencial, lote.map((l) => l.oferta));
+        curtos = r.links;
+        if (r.erro) resultado.avisos.push(`Não consegui gerar o link curto de algumas ofertas: ${r.erro}`);
+      } catch (err) {
+        // Só o prazo da rodada é isolado aqui: a loja pendurou, o lote fica sem link curto e as outras lojas seguem.
+        if (!(err instanceof ErroTempoEsgotado)) throw err;
+        log.aviso(`[busca] link curto sem resposta: loja=${loja.marketplace}`);
+        resultado.avisos.push(err.mensagem);
+        motivos.push('loja_sem_resposta');
+      }
     }
     for (const a of lote) {
       const link = curtos.get(a.oferta.externalId) ?? a.oferta.affiliateUrl;

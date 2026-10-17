@@ -35,7 +35,6 @@ import {
   configuracoes,
   criarAutomacao,
   excluirAutomacao,
-  idsGruposDaAutomacao,
   listarAutomacoes,
   salvarConfiguracoes,
   ultimasRodadas,
@@ -98,26 +97,38 @@ export function rotasAutomacoes(deps: DepsRotasAutomacoes): Hono<ComConta> {
     const contaId = contaDaRequisicao(c);
     const agora = deps.agora();
     const hoje = inicioDoDiaBrasilia(agora);
-    const [autos, cfg, rodadas] = await Promise.all([
+    // Latência VPS → Supabase ≈ 50 ms por ida e volta: nada de consulta dentro de laço. Tudo o que não depende de
+    // outra consulta sai junto, e o que depende vem em lote (`in`) para todas as automações/grupos de uma vez.
+    const [autos, cfg, rodadas, conectadas, frescos, ultimo] = await Promise.all([
       listarAutomacoes(deps.db, contaId),
       configuracoes(deps.db, contaId),
       ultimasRodadas(deps.db, contaId, new Date(agora - 7 * 86_400_000).toISOString()),
+      marketplacesConectados(deps.db, contaId),
+      deps.db.from('queue_items').select('id', { count: 'exact', head: true }).eq('account_id', contaId).in('status', ['pendente', 'aprovado']),
+      deps.db.from('dispatches').select('created_at').eq('account_id', contaId).eq('status', 'enviado').order('created_at', { ascending: false }).limit(1),
     ]);
-    const conectadas = await marketplacesConectados(deps.db, contaId);
+    checar(frescos);
     const emAndamento = new Set(deps.servico.paradas.emAndamento(contaId));
 
-    // Grupos e destinos de cada automação.
+    // Automação → grupos (só os da conta) → destinos de cada grupo: uma consulta por nível, não por automação/grupo.
+    const ligacoesGrupos = autos.length
+      ? (checar(await deps.db.from('automation_groups').select('automation_id, group_id').in('automation_id', autos.map((a) => a.id))) as { automation_id: string; group_id: string }[])
+      : [];
+    const idsGrupos = [...new Set(ligacoesGrupos.map((l) => l.group_id))];
+    const buscarGrupos = async () => checar(await deps.db.from('dispatch_groups').select('*').eq('account_id', contaId).in('id', idsGrupos)) as LinhaGrupo[];
+    const buscarDestinosDosGrupos = async () =>
+      checar(await deps.db.from('dispatch_group_destinations').select('group_id, destination_id').in('group_id', idsGrupos)) as { group_id: string; destination_id: string }[];
+    const [gruposDaContaTodos, ligacoesDestinos] = idsGrupos.length ? await Promise.all([buscarGrupos(), buscarDestinosDosGrupos()]) : [[], []];
+    const destinosDoGrupo = new Map<string, string[]>();
+    for (const l of ligacoesDestinos) destinosDoGrupo.set(l.group_id, [...(destinosDoGrupo.get(l.group_id) ?? []), l.destination_id]);
+
     const lista = [];
     const destinosPorAuto = new Map<string, Set<string>>();
     const lojasPorAuto = new Map<string, Marketplace[]>();
     for (const a of autos) {
-      const ids = await idsGruposDaAutomacao(deps.db, contaId, a.id);
-      const grupos = (await gruposDaConta(contaId, ids)) ?? [];
-      const destinos = new Set<string>();
-      for (const g of grupos) {
-        const lig = checar(await deps.db.from('dispatch_group_destinations').select('destination_id').eq('group_id', g.id)) as { destination_id: string }[];
-        for (const l of lig) destinos.add(l.destination_id);
-      }
+      const meus = new Set(ligacoesGrupos.filter((l) => l.automation_id === a.id).map((l) => l.group_id));
+      const grupos = gruposDaContaTodos.filter((g) => meus.has(g.id));
+      const destinos = new Set<string>(grupos.flatMap((g) => destinosDoGrupo.get(g.id) ?? []));
       destinosPorAuto.set(a.id, destinos);
       const lojas = a.kind === 'mix' ? (a.mix_marketplaces.length ? a.mix_marketplaces : conectadas) : [...new Set(grupos.flatMap((g) => g.marketplaces))];
       lojasPorAuto.set(a.id, lojas);
@@ -161,27 +172,28 @@ export function rotasAutomacoes(deps: DepsRotasAutomacoes): Hono<ComConta> {
           active: boolean;
         }[])
       : [];
-    const usoDestinos = [];
-    for (const d of destinos) {
-      usoDestinos.push({
-        id: d.id,
-        name: d.name ?? d.external_id,
-        channel: d.channel,
-        active: d.active,
-        hoje: await enviadosNoDestino(deps.db, contaId, d.id, hoje),
-        teto_dia: d.channel === 'telegram' ? cfg.cap_day_tg : cfg.cap_day_wa,
-        ultima_hora: await enviadosNoDestino(deps.db, contaId, d.id, new Date(agora - 3_600_000).toISOString()),
-        teto_hora: d.channel === 'telegram' ? cfg.cap_hour_tg : cfg.cap_hour_wa,
-      });
-    }
+    const usoDestinos = await Promise.all(
+      destinos.map(async (d) => {
+        const [hojeN, ultimaHoraN] = await Promise.all([
+          enviadosNoDestino(deps.db, contaId, d.id, hoje),
+          enviadosNoDestino(deps.db, contaId, d.id, new Date(agora - 3_600_000).toISOString()),
+        ]);
+        return {
+          id: d.id,
+          name: d.name ?? d.external_id,
+          channel: d.channel,
+          active: d.active,
+          hoje: hojeN,
+          teto_dia: d.channel === 'telegram' ? cfg.cap_day_tg : cfg.cap_day_wa,
+          ultima_hora: ultimaHoraN,
+          teto_hora: d.channel === 'telegram' ? cfg.cap_hour_tg : cfg.cap_hour_wa,
+        };
+      }),
+    );
 
     // Cards do topo.
-    const frescos = await deps.db.from('queue_items').select('id', { count: 'exact', head: true }).eq('account_id', contaId).in('status', ['pendente', 'aprovado']);
-    checar(frescos);
     const buscadosHoje = rodadas.filter((r) => r.started_at >= hoje).reduce((n, r) => n + (r.fetched ?? 0), 0);
-    const ultimo = checar(
-      await deps.db.from('dispatches').select('created_at').eq('account_id', contaId).eq('status', 'enviado').order('created_at', { ascending: false }).limit(1),
-    ) as { created_at: string }[];
+    const ultimoDisparo = checar(ultimo) as { created_at: string }[];
 
     return c.json({
       ok: true,
@@ -189,7 +201,7 @@ export function rotasAutomacoes(deps: DepsRotasAutomacoes): Hono<ComConta> {
       configuracoes: cfg,
       automacoes: lista,
       destinos: usoDestinos,
-      cards: { frescos: (frescos as { count?: number | null }).count ?? 0, buscados_hoje: buscadosHoje, ultimo_disparo: ultimo[0]?.created_at ?? null },
+      cards: { frescos: (frescos as { count?: number | null }).count ?? 0, buscados_hoje: buscadosHoje, ultimo_disparo: ultimoDisparo[0]?.created_at ?? null },
       aviso_whatsapp: AVISO_WHATSAPP,
     });
   });

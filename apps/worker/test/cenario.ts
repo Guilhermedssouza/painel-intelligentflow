@@ -39,6 +39,7 @@ export function cenario(
     aleatorio?: () => number;
     /** Espera entre posts da rodada (o teste avança o relógio). */
     esperarRodada?: (ms: number, sinal: AbortSignal) => Promise<void>;
+    timeoutMarketplaceMs?: number;
   } = {},
 ) {
   const chave = randomBytes(32);
@@ -103,6 +104,7 @@ export function cenario(
     esperarEnvio: async (ms) => void esperas.push(ms),
     aleatorio: opcoes.aleatorio ?? (() => 0.5),
     esperarRodada: opcoes.esperarRodada,
+    timeoutMarketplaceMs: opcoes.timeoutMarketplaceMs,
   };
   const automacoes = criarServicoDoApp(depsApp);
   const app = criarApp({ ...depsApp, automacoes });
