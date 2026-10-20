@@ -287,8 +287,11 @@ Aceite da Fase 4:
 ## Fase 5 — Produção, Disparar, Convite automático, card de imagem
 - Produção (fila renderizada por grupo, aprovar/pular/editar/reordenar, "exigir aprovação").
 - Disparar por URL (AliExpress, Shopee primeiro; depois as outras conforme adaptadores).
-- Convite automático completo.
+- Convite automático completo, **com imagem opcional** (JPG/PNG/WebP até 5 MB, Storage) [20/10].
 - Card IntelligentFlow (Playwright) como opção de imagem no grupo.
+- [20/10] **Suporte via WhatsApp no rodapé da barra lateral** com o número real (`VITE_SUPORTE_WHATSAPP`, link `wa.me` com mensagem pronta). Hoje o card diz "em breve". **Falta o dono informar o número.** Pode ir antes da Fase 5 (mudança pequena).
+- [20/10] **Dashboard: "Pendências para começar"** (loja, WhatsApp, grupo) e **bloco de avisos**.
+- [20/10] **Central de ajuda / Blog "Dicas e tutoriais"** (`/ajuda`, Markdown no repo, texto nosso) ligada no rodapé e nos "Onde encontrar…" dos modais. Ver `01` §20.1.
 
 Aceite:
 - [ ] Item editado na Produção sai exatamente como no preview.
@@ -296,6 +299,7 @@ Aceite:
 
 ## Fase 6 — Lojas via Awin (KaBuM, Nike, Adidas)
 - Ingestão do feed, índice local, busca por desconto/categoria/keyword, link de afiliado Awin.
+- [20/10] Credencial = Publisher ID + **URL completa do feed** (Toolbox → Create-a-Feed, campos produto, preço atual, preço antigo, imagem, categoria), não uma "chave". Categorias do grupo vêm do próprio feed.
 
 Aceite:
 - [ ] Oferta real de KaBuM postada com link rastreado (conferir no painel Awin).
@@ -313,7 +317,7 @@ Dividida em **7A (Mercado Livre)** e **7B (Amazon)**, como nas Fases 2, 3 e 4. A
   - `POST /affiliate-program/api/v2/affiliates/createLink`, corpo `{"urls":["<url limpa>"],"tag":"<tag>"}` → `{"status":200,"urls":[{"short_url","long_url","origin_url",...}],"total_items","total_success","total_error"}`. Uma URL por chamada; URL só com `esquema+host+caminho` (sem `?query` nem `#`); `origin_url` pode vir sem `https://`.
   - **Não usar:** `GET /affiliate-program/api/affiliates/coupons?...` (e a variante `/v2/`) → **404** em 20/10 (era o teste de sessão de 16/10; "Testar e Salvar" nunca passava). `POST /affiliate-program/api/v2/stripe/user/links` → o próprio site levou **400** (`invalid_characters_in_input`) com corpo de 3 campos (`url`, `tag`, `buy_box_winner`) e URL longa de catálogo (`/p/MLB...?pdp_filters=...`).
   - `create-code` (cupons) segue só visto em 16/10, fora da 7A. A questão `in_use` dos **cupons** continua em aberto; em `stripe/user/tags`, `in_use: true` = "tag em uso" (outro objeto, observação, não conclusão).
-- Busca na API oficial (`api.mercadolibre.com`) **sem token devolve 403**: o caminho é OAuth com o app do dono.
+- Busca na API oficial (`api.mercadolibre.com`) **sem token devolve 403**: o caminho é OAuth com o app do dono. **[ERRADO — corrigido em 20/10/2026]:** com token `client_credentials` válido a busca por palavra-chave **também dá 403** (do PC do dono e da VPS); a documentação oficial só lista busca por vendedor. Ver "Correção de rota" abaixo.
 - Cupons (fase futura): o servidor ignora `items_per_page` > 14, não há filtro por seller, ~9 mil cupons (~640 páginas, ~400 ms entre páginas), `create-code` devolve `USER_ALREADY_ALIAS_COUPON` se já gerado. **Aberto:** `in_use` pode significar "já resgatado" ou "campanha ativa" — não assumir nenhum dos dois.
 
 **Feito na 7A:**
@@ -332,14 +336,30 @@ Dividida em **7A (Mercado Livre)** e **7B (Amazon)**, como nas Fases 2, 3 e 4. A
 1. Se o `createLink` aceita o `permalink` da API de busca (`https://produto.mercadolivre.com.br/MLB-...-_JM`, outro subdomínio): o dono só viu aceitar URL de `www.mercadolivre.com.br`.
 2. Se `tags` e `createLink` respondem quando chamados da **VPS** (WAF), e se `tags` exige o `X-Csrf-Token`.
 3. Tamanho máximo do lote de `urls` (por isso uma por chamada).
-4. Se o app aceita `client_credentials` e se a busca autenticada traz `original_price`; se `Referer`/`Origin`/`User-Agent` bastam; imagem só miniatura (`thumbnail`, `-I.jpg`); sem rebusca por id (`buscarPorId`) e sem modo geral para o ML. Se a busca não trouxer `original_price`, entra o caminho B (ScrapingAnt sobre `/ofertas`, com os dois bugs já pagos: fronteira de classe no regex e vendas abreviadas "5mil/1M").
+4. Se o app aceita `client_credentials` e se a busca autenticada traz `original_price`; se `Referer`/`Origin`/`User-Agent` bastam; imagem só miniatura (`thumbnail`, `-I.jpg`); sem rebusca por id (`buscarPorId`) e sem modo geral para o ML. Se a busca não trouxer `original_price`, entra o caminho B (ScrapingAnt sobre `/ofertas`, com os dois bugs já pagos: fronteira de classe no regex e vendas abreviadas "5mil/1M"). **[20/10] Respondido: o app aceita `client_credentials` (depois de ligar o fluxo no DevCenter), mas a busca dá 403. ScrapingAnt descartado pelo dono (pago). Substituído pela Fase 7A.3.**
 
 **Fora da 7A:** cupons do ML (catálogo + `create-code` + armazenamento), extensão do Chrome / página Extensão, renovação automática de cookie, Amazon.
 
+**Estado em 20/10/2026 (PR #10 e #11 mergeados e implantados; `main` em `f6bc977`):**
+- [x] Sessão validada na conta real a partir da VPS (`tags` respondeu; "Testar e Salvar" passou às ~14h10). `createLink` pela VPS ainda não aconteceu (só roda com oferta aprovada).
+- [ ] **Busca: não funciona.** `GET api.mercadolibre.com/sites/MLB/search?q=` → 403 `forbidden` com token de app válido, inclusive do IP residencial do dono. `/products/search` e `/highlights` respondem, mas `/products/{id}` veio **sem preço** (`buy_box_winner` vazio) em 15 de 15 produtos. Página `/ofertas` lida pela VPS sem cookie → redireciona para `/gz/account-verification`. **A 7A NÃO está aceita: o ML não posta nada.**
+
+**Correção de rota (20/10/2026, depois de reler o concorrente — ver `01-ESPECIFICACAO-TELAS.md` §2.1):**
+O erro foi nosso: a arquitetura mandava "descobrir a chamada que o painel de afiliados usa"; a 7A trocou isso pela API oficial sem testar ao vivo. A fonte certa é o **hub de afiliados**: `POST /affiliate-program/api/hub/search?is_affiliate=true&device=desktop` com o cookie de sessão — palavra-chave, categoria, mais vendidos, ganhos extras, 18 por página, com preço atual, preço antigo, nota, vendas e **% de comissão**. Testado só dentro do navegador logado.
+
+### Fase 7A.3 — Busca do ML pelo hub de afiliados (pendente; NÃO escrever código antes do item 1)
+1. [ ] **Teste da VPS (dono, sem código):** `POST hub/search` (a) só com `Cookie`, (b) com `Cookie` + `X-Csrf-Token`; e `GET /ofertas?promotion_type=lightning` com `Cookie`. Registrar status, nº de itens e se caiu em `account-verification`. Passou → itens 2–6. Não passou → extensão do Chrome (fonte = navegador do dono).
+2. [ ] Adaptador: trocar `search()` (API oficial) pela chamada ao hub; normalizar `polycards` (id `MLB...`, título, preço atual/antigo em centavos, desconto, nota e vendas do `alt_text` com "mil"/"M" convertidos, comissão %, imagem pelo id da foto, `url` limpa para o `createLink`). Ler o **JSON**, nunca regex no HTML.
+3. [ ] **Remover o app de desenvolvedor da conexão do ML** (Client ID/Secret, token `client_credentials`, "Testar busca" e textos). Credencial do ML = sessão + (opcional) tag. Sem migration nova se der para só ignorar os campos; senão, migration com RLS conforme a regra 8.
+4. [ ] Grupo: ML com **palavra-chave ou categoria** (categorias do próprio hub) + switches "só mais vendidos" e "só ganhos extras"; modo geral do ML = "mais vendidos" (igual à Shopee). `accept_without_discount` continua valendo (item sem `previous_price`).
+5. [ ] Frequência: coleta do ML espaçada (decidir: 2–4 por dia), para não marcar a conta (ver `01` §7, nota de 20/10).
+6. [ ] Conexão mais simples para o dono, só depois do 1: aceitar o JSON do Cookie-Editor **filtrando só cookies de `mercadolivre.com.br`** e descobrir se dá para dispensar o `X-Csrf-Token` (o concorrente não pede).
+Aceite da 7A.3: rodada real na VPS com ML trazendo ≥ 10 ofertas com preço antigo, 1 post no canal com `meli.la` gerado pela VPS, e o clique contando no painel de afiliados.
+
 ### Fase 7B — Amazon (pendente; a descoberta ainda não foi feita)
 - Antes de codar: sessão de descoberta com a conta real (DevTools) e registro em `docs/`.
-- Amazon: Ofertas do Dia por categoria + SiteStripe.
-- ML (resto): ofertas relâmpago / do dia por categoria e subcategoria (até 3×5, alternando), cupons, extensão do Chrome (Amazon e ML) + página Extensão.
+- Amazon: Ofertas do Dia por categoria + SiteStripe. [20/10] Como o concorrente: a busca **não usa a conta do usuário** (protege a conta); cookies (JSON do Cookie-Editor, opcionais) só para o link curto do SiteStripe. Antes de codar, ver se o painel de Associados tem vitrine interna parecida com o hub do ML.
+- ML (resto): ofertas relâmpago / do dia por categoria e subcategoria (até 3×5, alternando) **se** a página `/ofertas` passar no teste da 7A.3; cupons; extensão do Chrome (**Amazon, ML e Shopee**, publicada na Chrome Web Store) + página Extensão.
 
 Aceite da Fase 7:
 - [ ] 7 dias rodando com ML e Amazon; taxa de falha registrada no Histórico.
