@@ -260,7 +260,7 @@ async function loopDoCanal(
         primeiroWa = false;
       }
       p.tentou = true;
-      const r = await enviarAoDestino(deps, canais, contaId, p.item, grupo, d, render);
+      const r = await enviarAoDestino(deps, canais, contaId, p.item, d, render);
       await gravarResultado(deps, contaId, p.item, grupo, d, r, { automationId: auto.id, runId: ctx.runId });
       if (r.ok) {
         p.enviados++;

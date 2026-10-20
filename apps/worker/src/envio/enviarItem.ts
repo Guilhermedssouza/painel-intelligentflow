@@ -1,6 +1,6 @@
 // "Enviar agora": processa um item da fila para todos os destinos do grupo, em segundo plano.
 //
-// - Render: ÚNICA função do core (renderizarItemFila): template do grupo (ou custom_text), variante sorteada
+// - Render: ÚNICA montagem do core (montarEnvioItem → renderizarItemFila): template do grupo (ou custom_text), variante sorteada
 //   com semente = id do item (igual ao preview), texto extra da loja.
 // - Telegram: sendPhoto com legenda HTML; legenda > 1024 → foto e depois o texto; URL de imagem recusada →
 //   baixa e sobe como arquivo; se isso também falhar, só texto (o motivo vai para o Histórico).
@@ -14,7 +14,7 @@ import {
   marketplacesComCategoria,
   precisaRebuscar,
   removerDuplicados,
-  renderizarItemFila,
+  montarEnvioItem,
   type LinhaFila,
   type LinhaGrupo,
 } from '@intelligentflow/core';
@@ -104,11 +104,9 @@ export type ResultadoDestino =
 
 /** Render do item por canal (mesma função e mesma semente do preview). */
 export function renderPorCanal(item: LinhaFila, grupo: LinhaGrupo) {
-  const cache = new Map<'telegram' | 'whatsapp', ReturnType<typeof renderizarItemFila>>();
+  const cache = new Map<'telegram' | 'whatsapp', ReturnType<typeof montarEnvioItem>>();
   return (canal: 'telegram' | 'whatsapp') => {
-    if (!cache.has(canal)) {
-      cache.set(canal, renderizarItemFila({ templateGrupo: grupo.template, textoEditado: item.custom_text, item, textosExtras: grupo.extra_texts, canal }));
-    }
+    if (!cache.has(canal)) cache.set(canal, montarEnvioItem(item, grupo, canal));
     return cache.get(canal)!;
   };
 }
@@ -119,12 +117,11 @@ export async function enviarAoDestino(
   ctx: ContextoCanais,
   contaId: string,
   item: LinhaFila,
-  grupo: LinhaGrupo,
   d: Destino,
   render: ReturnType<typeof renderPorCanal>,
 ): Promise<ResultadoDestino> {
-  const foto = grupo.image_mode === 'foto' && item.image_url ? item.image_url : null;
   const msg = render(d.channel);
+  const foto = msg.fotoUrl;
   if (!d.active) return { ok: false, texto: null, motivo: 'Destino inativo' };
   if (d.channel === 'telegram') {
     if (!ctx.tokenTelegram) return { ok: false, texto: msg.texto, motivo: 'Bot do Telegram não conectado' };
@@ -280,7 +277,7 @@ export async function processarEnvio(deps: DepsEnvio, contaId: string, itemOrigi
       if (!primeiroWa) await deps.esperar(Math.round(INTERVALO_WA_MIN_MS + deps.aleatorio() * (INTERVALO_WA_MAX_MS - INTERVALO_WA_MIN_MS)));
       primeiroWa = false;
     }
-    const r = await enviarAoDestino(deps, ctx, contaId, item, grupo, d, render);
+    const r = await enviarAoDestino(deps, ctx, contaId, item, d, render);
     await gravarResultado(deps, contaId, item, grupo, d, r);
     if (r.ok) enviados++;
     else falhas.push({ canal: d.channel, destino: nomeDe(d), motivo: r.motivo });

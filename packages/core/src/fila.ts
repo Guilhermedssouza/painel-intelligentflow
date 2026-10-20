@@ -2,6 +2,7 @@
 // filtros rápidos da busca manual e os motivos de descarte mostrados na resposta da busca.
 
 import { aplicarFiltros, type FiltrosGrupo, type MotivoDescarte, type OrigemDesconto } from './filtros';
+import type { LinhaGrupo } from './grupo';
 import type { Marketplace, Offer } from './types';
 import { renderizar, type Canal, type SaidaTemplate } from './template/motor';
 
@@ -104,6 +105,24 @@ export function renderizarItemFila(e: EntradaRenderItem): SaidaTemplate {
     semente: e.item.id,
     textoExtra: e.textosExtras?.[e.item.marketplace] ?? null,
   });
+}
+
+/** Campos do grupo que mexem no que sai (template, textos extras por loja e se leva foto). */
+export type GrupoParaEnvio = Pick<LinhaGrupo, 'template' | 'extra_texts' | 'image_mode'>;
+
+export interface EnvioMontado extends SaidaTemplate {
+  /** Foto que acompanha a mensagem (modo foto do grupo e item com imagem); null = só texto. */
+  fotoUrl: string | null;
+}
+
+/**
+ * O que SAI de um item da fila num canal: texto, tamanho e foto. É a ÚNICA montagem usada pelo envio
+ * (Telegram e WhatsApp), pelo "Editar texto" e pela tela Produção: nunca reimplemente em outro lugar.
+ * `textoEditado` só é passado para pré-visualizar um rascunho; o padrão é o texto salvo no item.
+ */
+export function montarEnvioItem(item: LinhaFila, grupo: GrupoParaEnvio, canal: Canal, textoEditado: string | null = item.custom_text): EnvioMontado {
+  const saida = renderizarItemFila({ templateGrupo: grupo.template, textoEditado, item, textosExtras: grupo.extra_texts, canal });
+  return { ...saida, fotoUrl: grupo.image_mode === 'foto' && item.image_url ? item.image_url : null };
 }
 
 // ===== Filtros rápidos da busca manual =====
