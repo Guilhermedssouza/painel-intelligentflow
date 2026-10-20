@@ -1,14 +1,12 @@
 // Adaptador Mercado Livre — EXPERIMENTAL (regra 2 do CLAUDE.md): nada aqui foi chamado ao vivo pelo sandbox.
 //
-// São DUAS credenciais independentes, que expiram de formas diferentes:
+// Uma credencial só: a SESSÃO do navegador (cookie + X-Csrf-Token). Ela serve para BUSCAR ofertas (hub de afiliados) e para
+// gerar o LINK (createLink). A busca pela API oficial (api.mercadolibre.com) deu 403 mesmo com token de app em 20/10/2026 e saiu.
 //
-// 1) App de desenvolvedor (client_id + client_secret) → BUSCA de ofertas pela API oficial (api.mercadolibre.com).
-//    Confirmado em 16/10/2026: a busca SEM token devolve 403. Com token usamos `grant_type=client_credentials`
-//    (token do próprio app, ~6 h, pedido de novo quando vence: nada para guardar no banco). NÃO confirmado: se o app
-//    aceita esse fluxo e se a busca autenticada devolve `original_price`. Se não aceitar, o caminho é
-//    authorization_code + refresh_token (o refresh do ML é de uso único e exigiria regravar a credencial).
+// 1) Busca: POST /affiliate-program/api/hub/search?is_affiliate=true&device=desktop com o Cookie (SEM X-Csrf-Token: testado
+//    em 20/10/2026 na VPS, 200 com 18 itens). 18 por página, `offset` 18, 36…. NÃO CONFIRMADO: uso repetido várias vezes por dia.
 //
-// 2) Sessão do navegador (cookie + X-Csrf-Token) → LINK de afiliado. Não existe API de afiliados do ML. Endereços vistos
+// 2) LINK de afiliado (cookie + X-Csrf-Token). Não existe API de afiliados do ML. Endereços vistos
 //    ao vivo no DevTools em 20/10/2026 (não documentados, podem mudar sem aviso):
 //      GET  /affiliate-program/api/v2/stripe/user/tags    → { tags: [{ tag, in_use, generated_date }] } (teste de sessão e fonte da tag)
 //      POST /affiliate-program/api/v2/affiliates/createLink  corpo { urls: [url], tag } → { urls: [{ short_url, ... }], total_error, ... }
@@ -17,38 +15,44 @@
 //    O link a publicar é o `short_url` (meli.la) EXATAMENTE como veio: os termos do programa proíbem editar o link. Cada
 //    link gerado cria um item na wishlist da conta: só geramos para o que já passou pelo filtro (pipeline → `linksCurtos`).
 //
-// NÃO CONFIRMADO (por isso `experimental`): se o `createLink` aceita o `permalink` da API de busca (outro subdomínio,
-// `produto.mercadolivre.com.br`; só viram aceitas URLs de www.mercadolivre.com.br); se `tags` e `createLink` respondem
-// quando chamados da VPS (WAF); o tamanho máximo do lote de `urls` (por isso mandamos uma URL por chamada).
+// NÃO CONFIRMADO (por isso `experimental`): `createLink` pela VPS (no gerador do dono, em 20/10, as 3 formas de URL —
+// `/p/MLB…`, `produto.mercadolivre.com.br/MLB-…` e `/up/MLBU…` — geraram meli.la); `tags` pela VPS; o tamanho máximo do lote
+// de `urls` (por isso uma URL por chamada); `.webp` como imagem do post; hub/search repetido várias vezes por dia.
 
 import { createHash } from 'node:crypto';
 import { type Offer } from '@intelligentflow/core';
 import { log } from '../log';
 import { chamarJson } from './http';
+import { limparUrlProduto, normalizarRespostaHub } from './mercadolivrePolycard';
 import { ErroMarketplace, type Busca, type Campos, type FetchFn, type MarketplaceAdapter, type ResultadoTeste } from './tipos';
-import { centavosDeDecimal, numero, texto, urlHttps } from './valores';
+import { numero, texto, urlHttps } from './valores';
+
+export { limparUrlProduto };
 
 export const HOST_ML = 'https://www.mercadolivre.com.br';
 export const URL_TAGS = `${HOST_ML}/affiliate-program/api/v2/stripe/user/tags`;
 export const URL_GERAR_LINK = `${HOST_ML}/affiliate-program/api/v2/affiliates/createLink`;
-export const URL_TOKEN_ML = 'https://api.mercadolibre.com/oauth/token';
-export const URL_BUSCA_ML = 'https://api.mercadolibre.com/sites/MLB/search';
+export const URL_HUB_BUSCA = `${HOST_ML}/affiliate-program/api/hub/search?is_affiliate=true&device=desktop`;
+export const REFERER_HUB = `${HOST_ML}/afiliados/hub`;
+/** O hub devolve 18 cards por página; `offset` anda de 18 em 18. */
+export const ITENS_POR_PAGINA_HUB = 18;
+/** No máximo 3 páginas por rodada e pausa mínima entre duas chamadas ao hub. */
+export const MAX_PAGINAS_HUB = 3;
+export const PAUSA_ENTRE_PAGINAS_MS = 1_500;
+/** Palavra da busca de teste ao salvar a credencial. */
+export const PALAVRA_DE_TESTE = 'fone';
 /** Quanto tempo a tag da conta fica em memória (ela quase não muda; evita uma chamada extra por link). */
 export const VALIDADE_TAG_MS = 60 * 60 * 1000;
 
 /** Pausa entre dois links seguidos (API interna sem documentação de limite) e prazo do lote (< 35 s da rodada). */
 export const PAUSA_ENTRE_LINKS_MS = 400;
 export const PRAZO_LOTE_LINKS_MS = 28_000;
-export const LIMITE_MAX_ML = 50;
 
-const USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
+const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36';
 
 export interface CredencialMl {
   cookie: string;
   csrf_token: string;
-  /** Opcionais: sem o app não há busca, mas dá para validar só o link de afiliado. */
-  client_id?: string;
-  client_secret?: string;
 }
 
 export const MSG_RENOVAR_SESSAO =
@@ -89,17 +93,6 @@ export function jsonDaSessao(status: number, json: unknown): Json {
 
 export const CODIGO_BLOQUEIO_403 = 'bloqueio_403';
 
-/** Só `esquema + host + caminho`: sem `?query` e sem `#fragmento` (a URL longa de catálogo deu 400 no site). */
-export function limparUrlProduto(url: string): string {
-  let u: URL;
-  try {
-    u = new URL(url);
-  } catch {
-    throw new ErroMarketplace('A URL do produto do Mercado Livre é inválida.', 'temporario', 'url_invalida');
-  }
-  return `${u.protocol}//${u.host}${u.pathname}`;
-}
-
 /** Tag do afiliado a partir da resposta de `tags`: a `in_use`, senão a primeira. */
 export function tagDaResposta(j: Json): string {
   if (!Array.isArray(j.tags)) throw new ErroMarketplace('O Mercado Livre respondeu num formato inesperado ao buscar a tag de afiliado.', 'temporario', 'formato');
@@ -109,55 +102,6 @@ export function tagDaResposta(j: Json): string {
   return texto(escolhida.tag)!;
 }
 
-/** Fim da busca de ofertas: o app não conseguiu falar com a API oficial. */
-function erroApp(status: number, json: unknown, o: string): ErroMarketplace {
-  const j = (json ?? {}) as Json;
-  const det = [status ? `HTTP ${status}` : '', texto(j.error), texto(j.message)].filter(Boolean).join(': ');
-  if (status === 429) return new ErroMarketplace('A API do Mercado Livre bloqueou por limite de chamadas. Espere alguns minutos.', 'temporario', 'limite');
-  if (j.error === 'unsupported_grant_type') {
-    return new ErroMarketplace(`O app do Mercado Livre não aceita o login de aplicativo (client_credentials) (${det}). Precisa do fluxo com autorização do dono: avise o desenvolvedor.`, 'credencial', 'grant');
-  }
-  return new ErroMarketplace(`O Mercado Livre recusou ${o} (${det}). Confira o Client ID e o Client Secret do app e se o app tem permissão para buscar.`, 'credencial', `app_${status}`);
-}
-
-// ===== Normalização =====
-
-/** Item da busca → Offer. Sem id, título, preço em BRL ou link do anúncio → null. Sem imagem vem com imageUrl vazio. */
-export function normalizarItemMl(n: Json): Offer | null {
-  const id = texto(n.id);
-  const titulo = texto(n.title);
-  const preco = centavosDeDecimal(n.price);
-  const link = urlHttps(n.permalink);
-  if (!id || !titulo || preco === undefined || !link) return null;
-  if (n.currency_id !== undefined && n.currency_id !== 'BRL') return null;
-  if (n.condition !== undefined && n.condition !== 'new') return null;
-  const antigo = centavosDeDecimal(n.original_price);
-  const miniatura = texto(n.thumbnail)?.replace(/^http:\/\//, 'https://');
-  const vendas = numero(n.sold_quantity);
-  return {
-    marketplace: 'mercadolivre',
-    externalId: id,
-    title: titulo,
-    url: link,
-    // O link de afiliado só nasce depois do filtro (linksCurtos): aqui é a URL do produto, sem tag.
-    affiliateUrl: undefined,
-    imageUrl: urlHttps(n.secure_thumbnail) ?? urlHttps(miniatura) ?? '',
-    price: preco,
-    // Só vale como "De R$ X" se for maior que o preço atual; o desconto é CALCULADO por quem filtra.
-    originalPrice: antigo !== undefined && antigo > preco ? antigo : undefined,
-    // A busca do ML não traz nota nem avaliações: ficam vazias (o filtro só barra "quando a loja informa").
-    rating: undefined,
-    sales: vendas !== undefined && vendas >= 0 ? Math.floor(vendas) : undefined,
-    raw: { condition: n.condition, available_quantity: n.available_quantity, free_shipping: n.shipping?.free_shipping },
-  };
-}
-
-export function separarProdutosMl(resposta: unknown): Offer[] {
-  const r = (resposta ?? {}) as Json;
-  if (!Array.isArray(r.results)) throw new ErroMarketplace('O Mercado Livre respondeu a busca num formato inesperado.', 'temporario', 'formato');
-  return (r.results as Json[]).map(normalizarItemMl).filter((o): o is Offer => o !== null);
-}
-
 // ===== Adaptador =====
 
 export function criarAdaptadorMercadoLivre(
@@ -165,8 +109,6 @@ export function criarAdaptadorMercadoLivre(
 ): MarketplaceAdapter<CredencialMl> {
   const agora = o.agora ?? Date.now;
   const pausa = o.pausa ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const tokens = new Map<string, { token: string; venceEm: number }>();
-
   const tags = new Map<string, { tag: string; venceEm: number }>();
 
   const http = (montar: () => { url: string; init?: RequestInit }, tentativas?: number) => chamarJson(montar, { fetchFn: o.fetchFn, loja: 'Mercado Livre', tentativas });
@@ -219,39 +161,42 @@ export function criarAdaptadorMercadoLivre(
     return curto;
   }
 
-  async function tokenDoApp(c: CredencialMl, renovar = false): Promise<string> {
-    if (!c.client_id || !c.client_secret) {
-      throw new ErroMarketplace('Para buscar ofertas no Mercado Livre, preencha o Client ID e o Client Secret do app em Marketplaces.', 'credencial', 'sem_app');
+  /** A busca usa SÓ o cookie: o teste de 20/10 na VPS passou sem o `X-Csrf-Token`. */
+  const cabecalhosHub = (c: CredencialMl): Record<string, string> => ({
+    cookie: c.cookie,
+    'content-type': 'application/json',
+    accept: 'application/json',
+    'accept-language': 'pt-BR,pt;q=0.9',
+    origin: HOST_ML,
+    referer: REFERER_HUB,
+    'user-agent': USER_AGENT,
+  });
+
+  let fimDaUltimaChamadaHub = 0;
+
+  /** Uma página do hub (18 cards), uma tentativa só. Palavra vazia = mais vendidos. Respeita a pausa entre chamadas. */
+  async function paginaDoHub(c: CredencialMl, palavra: string, pagina: number): Promise<Offer[]> {
+    if (pagina > MAX_PAGINAS_HUB) return [];
+    const espera = fimDaUltimaChamadaHub ? fimDaUltimaChamadaHub + PAUSA_ENTRE_PAGINAS_MS - agora() : 0;
+    if (espera > 0) await pausa(espera);
+    const corpo = JSON.stringify({
+      search: palavra,
+      sort: 'relevance',
+      filters: palavra ? [] : [{ id: 'best_seller', value: true }],
+      offset: (pagina - 1) * ITENS_POR_PAGINA_HUB,
+    });
+    try {
+      const r = await http(() => ({ url: URL_HUB_BUSCA, init: { method: 'POST', headers: cabecalhosHub(c), body: corpo, redirect: 'manual' } }), 1);
+      return normalizarRespostaHub(jsonDaSessao(r.status, r.json));
+    } finally {
+      fimDaUltimaChamadaHub = agora();
     }
-    const guardado = tokens.get(c.client_id);
-    if (!renovar && guardado && guardado.venceEm > agora()) return guardado.token;
-    const corpo = new URLSearchParams({ grant_type: 'client_credentials', client_id: c.client_id, client_secret: c.client_secret }).toString();
-    const r = await http(() => ({
-      url: URL_TOKEN_ML,
-      init: { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body: corpo },
-    }));
-    const j = (r.json ?? {}) as Json;
-    const token = texto(j.access_token);
-    if (r.status !== 200 || !token) throw erroApp(r.status, r.json, 'o login do app');
-    // Pede de novo 5 min antes de vencer (expires_in em segundos; padrão do ML: 6 h).
-    const segundos = numero(j.expires_in) ?? 3600;
-    tokens.set(c.client_id, { token, venceEm: agora() + Math.max(60, segundos - 300) * 1000 });
-    return token;
   }
 
-  async function buscarApi(c: CredencialMl, url: string): Promise<unknown> {
-    for (let tentativa = 1; ; tentativa++) {
-      const token = await tokenDoApp(c, tentativa > 1);
-      const r = await http(() => ({ url, init: { method: 'GET', headers: { accept: 'application/json', authorization: `Bearer ${token}` } } }));
-      // 401 = token vencido antes da hora: pede outro e repete uma vez.
-      if (r.status === 401 && tentativa === 1) continue;
-      if (r.status !== 200) throw erroApp(r.status, r.json, 'a busca');
-      return r.json;
-    }
-  }
-
-  const urlBusca = (palavra: string, limite: number, pagina: number) =>
-    `${URL_BUSCA_ML}?${new URLSearchParams({ q: palavra, limit: String(limite), offset: String((pagina - 1) * limite), condition: 'new' }).toString()}`;
+  const falhaDoTeste = (e: unknown, prefixo = ''): ResultadoTeste => {
+    if (e instanceof ErroMarketplace) return { ok: false, tipo: e.tipo, mensagem: prefixo + e.mensagem, ...(e.codigo ? { codigo: e.codigo } : {}) };
+    return { ok: false, tipo: 'temporario', mensagem: 'Erro inesperado ao falar com o Mercado Livre. Tente de novo.' };
+  };
 
   return {
     id: 'mercadolivre',
@@ -264,36 +209,36 @@ export function criarAdaptadorMercadoLivre(
       // recusa cabeçalho com caractere acima de 255. Os outros pares seguem intactos.
       const cookie = colado.split(';').map((p) => p.trim()).filter((p) => p && /^[\x20-\x7E]+$/.test(p)).join('; ');
       const csrf_token = (campos.csrf_token ?? '').trim();
-      const client_id = (campos.client_id ?? '').trim();
-      const client_secret = (campos.client_secret ?? '').trim();
       if (cookie.length < 20) {
         return { ok: false, erro: 'Cookie inválido: cole o valor inteiro do cabeçalho "Cookie" (texto longo) copiado do DevTools.' };
       }
       if (!/^[\x21-\x7E]{8,512}$/.test(csrf_token)) {
         return { ok: false, erro: 'X-Csrf-Token inválido: copie o valor do cabeçalho "X-Csrf-Token" (não é o cookie _csrf).' };
       }
-      if (!!client_id !== !!client_secret) return { ok: false, erro: 'Preencha o Client ID e o Client Secret do app juntos (ou deixe os dois em branco).' };
-      if (client_id && !/^\d{6,20}$/.test(client_id)) return { ok: false, erro: 'Client ID inválido: são só números (Minhas aplicações no site de desenvolvedores do Mercado Livre).' };
-      if (client_secret && !/^[\x21-\x7E]{16,128}$/.test(client_secret)) return { ok: false, erro: 'Client Secret inválido: copie de novo do app no site de desenvolvedores.' };
-      return { ok: true, credencial: { cookie, csrf_token, ...(client_id ? { client_id, client_secret } : {}) } };
+      return { ok: true, credencial: { cookie, csrf_token } };
     },
 
     async testCredentials(c): Promise<ResultadoTeste> {
       try {
         await testarSessao(c);
-        if (!c.client_id) return { ok: true, mensagem: 'Sessão do Mercado Livre confirmada (link de afiliado). Falta o app para buscar ofertas.' };
-        await buscarApi(c, urlBusca('fone', 1, 1));
-        return { ok: true, mensagem: 'Sessão e app do Mercado Livre confirmados (link de afiliado e busca).' };
       } catch (e) {
-        if (e instanceof ErroMarketplace) return { ok: false, tipo: e.tipo, mensagem: e.mensagem, ...(e.codigo ? { codigo: e.codigo } : {}) };
-        return { ok: false, tipo: 'temporario', mensagem: 'Erro inesperado ao falar com o Mercado Livre. Tente de novo.' };
+        return falhaDoTeste(e);
+      }
+      try {
+        const achou = await paginaDoHub(c, PALAVRA_DE_TESTE, 1);
+        if (!achou.length) {
+          return { ok: false, tipo: 'temporario', mensagem: `A sessão está válida, mas a busca de teste ("${PALAVRA_DE_TESTE}") não trouxe nenhum produto do Mercado Livre. Tente de novo em alguns minutos.` };
+        }
+        return { ok: true, mensagem: 'Sessão do Mercado Livre confirmada (busca de ofertas e link de afiliado).' };
+      } catch (e) {
+        // Sessão vencida no hub mantém a mensagem de renovar; qualquer outra falha diz claramente que foi a BUSCA.
+        return falhaDoTeste(e, ehSessaoExpirada(e) ? '' : 'A sessão está válida, mas a busca de ofertas do Mercado Livre falhou: ');
       }
     },
 
     async search(c, busca: Busca) {
-      if (!busca.keyword.trim()) throw new ErroMarketplace('O Mercado Livre busca por palavra-chave: preencha "Keywords obrigatórias" no grupo.', 'temporario', 'sem_palavra');
-      const limite = Math.min(LIMITE_MAX_ML, Math.max(1, Math.floor(busca.limite)));
-      return separarProdutosMl(await buscarApi(c, urlBusca(busca.keyword.trim(), limite, Math.max(1, busca.pagina ?? 1))));
+      // Palavra vazia = modo geral = mais vendidos. O tamanho da página é fixo (18): `busca.limite` não muda a chamada.
+      return paginaDoHub(c, busca.keyword.trim(), Math.max(1, Math.floor(busca.pagina ?? 1)));
     },
 
     async linksCurtos(c, ofertas) {

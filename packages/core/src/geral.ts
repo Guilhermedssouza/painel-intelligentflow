@@ -25,6 +25,9 @@ export const CATEGORIAS_GERAIS_ALIEXPRESS: readonly string[] = [
 /** Origem dos itens da Shopee no modo geral (a loja não diz a categoria na consulta usada). */
 export const ORIGEM_GERAL_SHOPEE = 'mais vendidos';
 
+/** Origem dos itens do Mercado Livre no modo geral: hub de afiliados com o filtro `best_seller` e sem palavra. */
+export const ORIGEM_GERAL_MERCADOLIVRE = 'mais vendidos';
+
 /**
  * Próxima categoria do rodízio: a seguinte à anterior, em ordem (nunca repete a anterior e passa por todas).
  * Anterior desconhecida (primeira rodada ou lista mudou) → a primeira.
@@ -36,11 +39,12 @@ export function proximaCategoria(anterior: string | null | undefined, lista: rea
 }
 
 /**
- * Palavras de busca de uma loja num grupo GERAL. Shopee: '' (sem palavra). AliExpress: a categoria da vez.
+ * Palavras de busca de uma loja num grupo GERAL. Shopee e Mercado Livre: '' (sem palavra, mais vendidos). AliExpress: a categoria da vez.
  * Outras lojas ainda não têm modo geral (Fases 6 e 7): lista vazia.
  */
 export function palavrasGerais(m: Marketplace, categoriaAliExpress: string): { palavra: string; origem: string }[] {
   if (m === 'shopee') return [{ palavra: '', origem: ORIGEM_GERAL_SHOPEE }];
+  if (m === 'mercadolivre') return [{ palavra: '', origem: ORIGEM_GERAL_MERCADOLIVRE }];
   if (m === 'aliexpress') return [{ palavra: categoriaAliExpress, origem: categoriaAliExpress }];
   return [];
 }

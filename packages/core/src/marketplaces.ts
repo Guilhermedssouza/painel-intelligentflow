@@ -47,8 +47,6 @@ export interface MarketplaceInfo {
   ondeEncontrar: { titulo: string; passos: string[] };
 }
 
-const BLOCO_ML_APP = '1. App de desenvolvedor (busca de ofertas)';
-const BLOCO_ML_SESSAO = '2. Sessão do navegador (link de afiliado)';
 
 const CAMPOS_AWIN: CampoCredencial[] = [
   { chave: 'publisher_id', rotulo: 'Publisher ID', segredo: false, obrigatorio: true, placeholder: 'ex: 1234567' },
@@ -101,29 +99,14 @@ export const MARKETPLACES: readonly MarketplaceInfo[] = [
     nomeCurto: 'Mercado Livre',
     cta: 'COMPRAR NO MERCADO LIVRE',
     nome: 'Mercado Livre',
-    credencial: 'App de desenvolvedor (busca de ofertas) e sessão do navegador (link de afiliado).',
-    blocos: [
-      {
-        titulo: BLOCO_ML_APP,
-        descricao:
-          'Serve para BUSCAR ofertas pela API oficial do Mercado Livre. Vem do seu app em developers.mercadolivre.com.br. Não expira por si só: o worker pede um token novo sozinho. Opcional para testar só o link de afiliado, mas sem ele a loja não busca nada.',
-      },
-      {
-        titulo: BLOCO_ML_SESSAO,
-        descricao:
-          'Serve para GERAR o link de afiliado (meli.la). O Mercado Livre não tem API de afiliados, então usamos a sessão do seu navegador logado. Diferente das outras lojas, isto EXPIRA (dias ou semanas) e você precisa colar de novo quando o painel avisar "sessão expirada".',
-      },
-    ],
+    credencial: 'Sessão do navegador (busca de ofertas e link de afiliado).',
     campos: [
-      { chave: 'client_id', rotulo: 'Client ID do app', segredo: false, obrigatorio: false, placeholder: 'ex: 1234567890123456', bloco: BLOCO_ML_APP },
-      { chave: 'client_secret', rotulo: 'Client Secret do app', segredo: true, obrigatorio: false, bloco: BLOCO_ML_APP },
       {
         chave: 'cookie',
         rotulo: 'Cookie da sessão',
         segredo: true,
         obrigatorio: true,
         tipo: 'textarea',
-        bloco: BLOCO_ML_SESSAO,
         ajuda: 'Texto longo (mais de 3 mil caracteres). No gerador de afiliados, gere um link com o DevTools (F12) aberto na aba Network, clique na chamada "createLink" → Request Headers → copie o valor inteiro de "Cookie". Se tiver acento em algum cookie (ex.: LAST_SEARCH), o painel descarta só esse.',
       },
       {
@@ -131,7 +114,6 @@ export const MARKETPLACES: readonly MarketplaceInfo[] = [
         rotulo: 'X-Csrf-Token',
         segredo: true,
         obrigatorio: true,
-        bloco: BLOCO_ML_SESSAO,
         ajuda: 'Na mesma chamada "createLink", em Request Headers, copie o valor de "X-Csrf-Token". Não é o cookie "_csrf": é um valor diferente.',
       },
     ],
@@ -141,7 +123,7 @@ export const MARKETPLACES: readonly MarketplaceInfo[] = [
     fase: 7,
     urlPlataforma: 'https://www.mercadolivre.com.br/afiliados',
     observacao:
-      'Experimental: o gerador de link usa endereços internos do Mercado Livre (não documentados) e a busca ainda não foi confirmada com a sua conta. Cada link gerado cria um item na lista de favoritos da conta.',
+      'Experimental: a busca (hub de afiliados) e o gerador de link usam a mesma sessão do navegador e endereços internos do Mercado Livre (não documentados, podem mudar sem aviso). Cada link gerado cria um item na lista de favoritos da conta.',
     ondeEncontrar: {
       titulo: 'Onde encontrar o cookie e o X-Csrf-Token (DevTools)',
       passos: [
@@ -149,7 +131,7 @@ export const MARKETPLACES: readonly MarketplaceInfo[] = [
         'Abra as ferramentas do navegador (F12) e vá na aba Network (Rede).',
         'No gerador, cole o endereço de um produto e gere o link. Na aba Network, clique na chamada "createLink" (filtre por "createLink").',
         'Em Headers → Request Headers, copie o valor inteiro de "Cookie" e o valor de "X-Csrf-Token" e cole nos dois campos. A tag de afiliado o painel descobre sozinho.',
-        'Quando o painel avisar "sessão expirada", repita estes passos. Client ID e Secret do app (bloco de cima): developers.mercadolivre.com.br → Minhas aplicações → seu app.',
+        'Quando o painel avisar "sessão expirada", repita estes passos.',
       ],
     },
   },
