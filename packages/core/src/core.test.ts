@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contarDescartes, MARKETPLACE_IDS, MARKETPLACES, marketplaceAtivo, marketplaceInfo, temRecurso, totalDescartados } from './index';
+import { contarDescartes, MARKETPLACE_IDS, MARKETPLACES, marketplaceAtivo, marketplaceInfo, ORIGEM_GERAL_MERCADOLIVRE, palavrasGerais, temRecurso, totalDescartados } from './index';
 
 describe('catálogo de marketplaces', () => {
   it('tem exatamente as 9 lojas do enum do banco, na mesma ordem', () => {
@@ -14,15 +14,14 @@ describe('catálogo de marketplaces', () => {
     expect(MARKETPLACES.filter(marketplaceAtivo).map((m) => m.id)).toEqual(['mercadolivre', 'shopee', 'aliexpress']);
   });
 
-  it('Mercado Livre tem dois blocos de credencial (app e sessão) e só a sessão é obrigatória', () => {
+  it('Mercado Livre: só a sessão (cookie + csrf), sem app de desenvolvedor e sem blocos', () => {
     const ml = marketplaceInfo('mercadolivre');
-    expect(ml.blocos).toHaveLength(2);
-    expect(ml.campos.map((c) => [c.chave, c.segredo, c.obrigatorio, c.bloco === ml.blocos![c.chave.startsWith('client') ? 0 : 1]!.titulo])).toEqual([
-      ['client_id', false, false, true],
-      ['client_secret', true, false, true],
-      ['cookie', true, true, true],
-      ['csrf_token', true, true, true],
+    expect(ml.blocos).toBeUndefined();
+    expect(ml.campos.map((c) => [c.chave, c.segredo, c.obrigatorio])).toEqual([
+      ['cookie', true, true],
+      ['csrf_token', true, true],
     ]);
+    expect(JSON.stringify(ml)).not.toMatch(/client_id|client_secret|developers\.mercadolivre/i);
     expect(ml.campos.find((c) => c.chave === 'cookie')!.tipo).toBe('textarea');
     expect(ml.avisoCartao).toMatch(/DevTools.*EXPIRAM/);
   });
@@ -44,5 +43,12 @@ describe('recursos do plano', () => {
     expect(temRecurso(['transmissao'], 'links')).toBe(false);
     expect(temRecurso([], 'links')).toBe(false);
     expect(temRecurso(null, 'links')).toBe(false);
+  });
+
+  it('modo geral: Mercado Livre busca "mais vendidos" sem palavra; Shopee e AliExpress seguem como antes; as outras lojas não têm', () => {
+    expect(palavrasGerais('mercadolivre', 'fone')).toEqual([{ palavra: '', origem: ORIGEM_GERAL_MERCADOLIVRE }]);
+    expect(palavrasGerais('shopee', 'fone')).toEqual([{ palavra: '', origem: 'mais vendidos' }]);
+    expect(palavrasGerais('aliexpress', 'fone')).toEqual([{ palavra: 'fone', origem: 'fone' }]);
+    expect(palavrasGerais('amazon', 'fone')).toEqual([]);
   });
 });

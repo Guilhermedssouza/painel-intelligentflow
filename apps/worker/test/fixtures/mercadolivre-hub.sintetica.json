@@ -1,0 +1,318 @@
+{
+ "polycard_client_model": {
+  "polycards": [
+   {
+    "metadata": {
+     "id": "MLB000000001",
+     "type": "product",
+     "url": "www.mercadolivre.com.br/fone-bluetooth-ficticio-um/p/MLB000000001",
+     "extra_commission": "false"
+    },
+    "components": [
+     {
+      "type": "title",
+      "title": {
+       "text": "Fone Bluetooth Fictício Um"
+      }
+     },
+     {
+      "type": "price",
+      "price": {
+       "current_price": {
+        "value": 59.9,
+        "currency": "BRL"
+       },
+       "previous_price": {
+        "value": 119.8,
+        "currency": "BRL"
+       },
+       "discount_label": {
+        "text": "50% OFF"
+       }
+      }
+     },
+     {
+      "type": "review_compacted",
+      "review_compacted": {
+       "alt_text": "Classificação 4.8 de 5 estrelas. Mais de 5mil produtos vendidos."
+      }
+     },
+     {
+      "type": "chip",
+      "chip": {
+       "pill": {
+        "text": "GANHOS 5%"
+       }
+      }
+     }
+    ],
+    "pictures": {
+     "pictures": [
+      {
+       "id": "000000-001_102026"
+      }
+     ]
+    }
+   },
+   {
+    "metadata": {
+     "id": "MLB000000002",
+     "type": "item",
+     "url": "produto.mercadolivre.com.br/MLB-000000002-fone-com-fio-ficticio-_JM",
+     "extra_commission": "true"
+    },
+    "components": [
+     {
+      "type": "title",
+      "title": {
+       "text": "Fone Com Fio Fictício Dois"
+      }
+     },
+     {
+      "type": "price",
+      "price": {
+       "current_price": {
+        "value": 19.99,
+        "currency": "BRL"
+       },
+       "discount_label": {}
+      }
+     },
+     {
+      "type": "review_compacted",
+      "review_compacted": {
+       "alt_text": "Classificação 4.6 de 5 estrelas. Mais de 250 produtos vendidos."
+      }
+     },
+     {
+      "type": "chip",
+      "chip": {
+       "pill": {
+        "text": "GANHOS EXTRAS 31%"
+       }
+      }
+     }
+    ],
+    "pictures": {
+     "pictures": [
+      {
+       "id": "000000-002_102026"
+      }
+     ]
+    }
+   },
+   {
+    "metadata": {
+     "id": "MLBU000000003",
+     "type": "user_product",
+     "url": "www.mercadolivre.com.br/fone-gamer-ficticio-tres/up/MLBU000000003",
+     "extra_commission": "false"
+    },
+    "components": [
+     {
+      "type": "title",
+      "title": {
+       "text": "Fone Gamer Fictício Três"
+      }
+     },
+     {
+      "type": "price",
+      "price": {
+       "current_price": {
+        "value": 120.0,
+        "currency": "BRL"
+       },
+       "previous_price": {
+        "value": 150.0,
+        "currency": "BRL"
+       },
+       "discount_label": {
+        "text": "50% OFF"
+       }
+      }
+     },
+     {
+      "type": "review_compacted",
+      "review_compacted": {
+       "alt_text": "Classificação 4.7 de 5 estrelas. Mais de 1M produtos vendidos."
+      }
+     },
+     {
+      "type": "chip",
+      "chip": {
+       "pill": {
+        "text": "GANHOS 8%"
+       }
+      }
+     }
+    ],
+    "pictures": {
+     "pictures": [
+      {
+       "id": "000000-003_102026"
+      }
+     ]
+    }
+   },
+   {
+    "metadata": {
+     "id": "MLB000000004",
+     "type": "product",
+     "url": "www.mercadolivre.com.br/fone-sem-avaliacao-ficticio/p/MLB000000004",
+     "extra_commission": "false"
+    },
+    "components": [
+     {
+      "type": "title",
+      "title": {
+       "text": "Fone Sem Avaliação Fictício Quatro"
+      }
+     },
+     {
+      "type": "price",
+      "price": {
+       "current_price": {
+        "value": 30.0,
+        "currency": "BRL"
+       },
+       "previous_price": {
+        "value": 30.0,
+        "currency": "BRL"
+       },
+       "discount_label": {
+        "text": "50% OFF"
+       }
+      }
+     }
+    ],
+    "pictures": {
+     "pictures": [
+      {
+       "id": "000000-004_102026"
+      }
+     ]
+    }
+   },
+   {
+    "metadata": {
+     "id": "MLB000000005",
+     "type": "item",
+     "url": "produto.mercadolivre.com.br/MLB-000000005-fone-preco-antigo-menor-_JM",
+     "extra_commission": "false"
+    },
+    "components": [
+     {
+      "type": "title",
+      "title": {
+       "text": "Fone Preço Antigo Menor Fictício Cinco"
+      }
+     },
+     {
+      "type": "price",
+      "price": {
+       "current_price": {
+        "value": 100.0,
+        "currency": "BRL"
+       },
+       "previous_price": {
+        "value": 80.0,
+        "currency": "BRL"
+       },
+       "discount_label": {
+        "text": "50% OFF"
+       }
+      }
+     },
+     {
+      "type": "review_compacted",
+      "review_compacted": {
+       "alt_text": "Classificação 4.2 de 5 estrelas. Mais de 1000 produtos vendidos."
+      }
+     },
+     {
+      "type": "chip",
+      "chip": {
+       "pill": {
+        "text": "GANHOS 5%"
+       }
+      }
+     }
+    ],
+    "pictures": {
+     "pictures": [
+      {
+       "id": "000000-005_102026"
+      }
+     ]
+    }
+   },
+   {
+    "metadata": {
+     "id": "MLB000000006",
+     "type": "product",
+     "url": "www.mercadolivre.com.br/fone-sem-preco-ficticio/p/MLB000000006",
+     "extra_commission": "false"
+    },
+    "components": [
+     {
+      "type": "title",
+      "title": {
+       "text": "Fone Sem Preço Fictício Seis"
+      }
+     },
+     {
+      "type": "price",
+      "price": {}
+     }
+    ],
+    "pictures": {
+     "pictures": [
+      {
+       "id": "000000-006_102026"
+      }
+     ]
+    }
+   },
+   {
+    "metadata": {
+     "id": "MLB000000007",
+     "type": "product",
+     "url": "www.mercadolivre.com.br/fone-sem-foto-ficticio/p/MLB000000007",
+     "extra_commission": "false"
+    },
+    "components": [
+     {
+      "type": "title",
+      "title": {
+       "text": "Fone Sem Foto Fictício Sete"
+      }
+     },
+     {
+      "type": "price",
+      "price": {
+       "current_price": {
+        "value": 45.5,
+        "currency": "BRL"
+       },
+       "discount_label": {}
+      }
+     },
+     {
+      "type": "review_compacted",
+      "review_compacted": {
+       "alt_text": "Classificação 4.4 de 5 estrelas. Mais de 10mil produtos vendidos."
+      }
+     },
+     {
+      "type": "chip",
+      "chip": {
+       "pill": {
+        "text": "GANHOS 5%"
+       }
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -24,6 +24,7 @@ import {
 } from '@intelligentflow/core';
 import { log } from '../log';
 import { ErroTempoEsgotado } from '../marketplaces/comTimeout';
+import { CODIGO_BLOQUEIO_403, ehSessaoExpirada } from '../marketplaces/mercadolivre';
 import { ErroMarketplace, type MarketplaceAdapter } from '../marketplaces/tipos';
 
 /** Páginas por palavra-chave (até juntar candidatos suficientes) e teto de chamadas por loja. */
@@ -119,11 +120,12 @@ async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Pro
   if (!buscas.length) {
     resultado.erro = ehGrupoGeral(grupo)
       ? 'Esta loja ainda não tem modo geral. Preencha "Keywords obrigatórias" no grupo.'
-      : 'O grupo não tem palavras-chave obrigatórias. A Shopee e a AliExpress buscam por palavra-chave: edite o grupo e preencha "Keywords obrigatórias".';
+      : 'O grupo não tem palavras-chave obrigatórias. Esta loja busca por palavra-chave: edite o grupo e preencha "Keywords obrigatórias".';
     return resultado;
   }
 
   // 1) Candidatas: palavra por palavra, página por página (até 3), parando quando já há aprovadas suficientes.
+  const motivos: MotivoBusca[] = [];
   const candidatas = new Map<string, Offer>();
   const origens = new Map<string, string>();
   const limite = tamanhoPagina(e.quantidade);
@@ -131,9 +133,11 @@ async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Pro
   let aprovadas = 0;
   let reservas = 0;
   let semRespostaNaBusca = false;
+  // Mercado Livre: hub de afiliados, no máximo 3 chamadas (páginas) por rodada no total, não por palavra.
+  const maxChamadas = loja.marketplace === 'mercadolivre' ? MAX_PAGINAS : MAX_CHAMADAS_POR_LOJA;
   busca: for (const { palavra, origem } of buscas) {
     for (let pagina = 1; pagina <= MAX_PAGINAS; pagina++) {
-      if (chamadas >= MAX_CHAMADAS_POR_LOJA) break busca;
+      if (chamadas >= maxChamadas) break busca;
       chamadas++;
       let pagina_: Offer[];
       try {
@@ -142,9 +146,18 @@ async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Pro
         if (!(err instanceof ErroMarketplace)) throw err;
         log.aviso(`[busca] erro na loja: loja=${loja.marketplace} codigo=${err.codigo ?? '-'}`);
         const semResposta = err instanceof ErroTempoEsgotado;
+        // Mercado Livre: a sessão (ou o 403) pode falhar já na busca; quem chama marca a credencial / conta os 403.
+        const sessao = ehSessaoExpirada(err);
+        const bloqueio = err.codigo === CODIGO_BLOQUEIO_403;
+        if (sessao) {
+          resultado.sessaoExpirada = true;
+          resultado.mensagemSessao = err.mensagem;
+          motivos.push('sessao_expirada');
+        } else if (bloqueio) resultado.bloqueio403 = true;
         if (candidatas.size === 0) {
           resultado.erro = err.mensagem;
-          if (semResposta) resultado.descartes = contarDescartes(['loja_sem_resposta']);
+          if (semResposta) motivos.push('loja_sem_resposta');
+          resultado.descartes = contarDescartes(motivos);
           return resultado;
         }
         resultado.avisos.push(err.mensagem);
@@ -169,7 +182,7 @@ async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Pro
 
   // 2) Triagem final: sem imagem, repetido, desconto, preço, vendas, nota, palavras.
   const t = triagem([...candidatas.values()]);
-  const motivos: MotivoBusca[] = t.descartadas.map((d) => d.motivo);
+  motivos.push(...t.descartadas.map((d) => d.motivo));
   for (let i = 0; i < reservas; i++) motivos.push('fallback_ordenacao');
   if (semRespostaNaBusca) motivos.push('loja_sem_resposta');
 
@@ -186,7 +199,7 @@ async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Pro
   for (let rodada = 0; rodada < MAX_RODADAS_LINK && resultado.aceitas.length < meta && fila.length; rodada++) {
     const lote = fila.splice(0, meta - resultado.aceitas.length);
     let curtos = new Map<string, string>();
-    if (loja.adaptador.linksCurtos) {
+    if (loja.adaptador.linksCurtos && !resultado.sessaoExpirada && !resultado.bloqueio403) {
       try {
         const r = await loja.adaptador.linksCurtos(loja.credencial, lote.map((l) => l.oferta));
         curtos = r.links;

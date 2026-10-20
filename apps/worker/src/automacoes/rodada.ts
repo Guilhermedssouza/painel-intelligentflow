@@ -377,7 +377,7 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
             log.erro(`[automacao] não consegui marcar a sessão do Mercado Livre como expirada: ${(e as Error).message}`),
           );
         } else if (l.bloqueio403) {
-          nota(ctx, 'Mercado Livre: o site respondeu 403 ao gerar links (sessão vencida ou bloqueio). Os links dessa rodada ficaram de fora.');
+          nota(ctx, 'Mercado Livre: o site respondeu 403 ao buscar ofertas ou gerar links (sessão vencida ou bloqueio). O que dependia dele ficou de fora desta rodada.');
           if (registrar403(contaId)) {
             await marcarFalhaMl(deps.db, contaId, MSG_BLOQUEIO_403, new Date(deps.agora()).toISOString()).catch((e) =>
               log.erro(`[automacao] não consegui marcar o bloqueio do Mercado Livre: ${(e as Error).message}`),

@@ -1,12 +1,11 @@
-// Adaptador do Mercado Livre (EXPERIMENTAL) com fixtures sintéticas: validação, teste de sessão, busca pela API
-// oficial (com token do app), link de afiliado (short_url) e sessão expirada nos três jeitos que ela aparece.
+// Adaptador do Mercado Livre (EXPERIMENTAL) com fixtures sintéticas: validação, teste de sessão + busca de teste,
+// busca pelo hub de afiliados, link de afiliado (short_url) e sessão expirada nos três jeitos que ela aparece.
 
 import { describe, expect, it } from 'vitest';
-import { criarAdaptadorMercadoLivre, limparUrlProduto, normalizarItemMl, PRAZO_LOTE_LINKS_MS, URL_GERAR_LINK, URL_TAGS, VALIDADE_TAG_MS, type CredencialMl } from '../src/marketplaces/mercadolivre';
+import { criarAdaptadorMercadoLivre, limparUrlProduto, PAUSA_ENTRE_PAGINAS_MS, PRAZO_LOTE_LINKS_MS, URL_GERAR_LINK, URL_HUB_BUSCA, URL_TAGS, VALIDADE_TAG_MS, type CredencialMl } from '../src/marketplaces/mercadolivre';
 import { ML_CERTA, TAG_FICTICIA, mlFalso } from './mlFalso';
 
 const credencial = (extra: Partial<CredencialMl> = {}): CredencialMl => ({ ...ML_CERTA, ...extra });
-const semApp = (): CredencialMl => ({ cookie: ML_CERTA.cookie, csrf_token: ML_CERTA.csrf_token });
 const oferta = (id: string) => ({ marketplace: 'mercadolivre' as const, externalId: id, title: id, url: `https://produto.mercadolivre.com.br/${id}-_JM`, imageUrl: '', price: 100 });
 
 function preparar(agora?: () => number) {
@@ -21,17 +20,13 @@ describe('validar', () => {
     const r = adaptador.validar({ cookie: 'Cookie: a=1; b=2;\n c=3; ' + 'x'.repeat(30), csrf_token: ' csrf-0123456789 ' });
     expect(r).toMatchObject({ ok: true, credencial: { cookie: 'a=1; b=2; c=3; ' + 'x'.repeat(30), csrf_token: 'csrf-0123456789' } });
   });
-  it('aceita só a sessão (sem o app) e devolve a credencial sem client_id', () => {
-    const r = adaptador.validar({ cookie: ML_CERTA.cookie, csrf_token: ML_CERTA.csrf_token, client_id: '', client_secret: '' });
+  it('credencial antiga com client_id/client_secret não quebra: os campos desconhecidos são ignorados e não voltam', () => {
+    const r = adaptador.validar({ cookie: ML_CERTA.cookie, csrf_token: ML_CERTA.csrf_token, client_id: '1234567890123456', client_secret: 'SEGREDOANTIGO0123456789' });
     expect(r).toEqual({ ok: true, credencial: { cookie: ML_CERTA.cookie, csrf_token: ML_CERTA.csrf_token } });
   });
-  it('recusa cookie curto, token curto e app pela metade', () => {
+  it('recusa cookie curto e token curto', () => {
     expect(adaptador.validar({ cookie: 'curto', csrf_token: ML_CERTA.csrf_token })).toMatchObject({ ok: false });
     expect(adaptador.validar({ cookie: ML_CERTA.cookie, csrf_token: 'abc' })).toMatchObject({ ok: false });
-    expect(adaptador.validar({ cookie: ML_CERTA.cookie, csrf_token: ML_CERTA.csrf_token, client_id: '1234567890123456' })).toMatchObject({
-      ok: false,
-      erro: expect.stringContaining('juntos'),
-    });
   });
 
   const base = '_d2id=abc123; ssid=ghijkl; ' + 'x'.repeat(30);
@@ -59,20 +54,59 @@ describe('validar', () => {
 });
 
 describe('testCredentials', () => {
-  it('sessão válida + app: confirma os dois, com cookie e X-Csrf-Token e sem Authorization na chamada interna', async () => {
+  it('sessão válida: confirma no `tags` (cookie + X-Csrf-Token) e faz UMA busca de teste ("fone", 1 página) no hub, sem X-Csrf-Token', async () => {
     const { f, adaptador } = preparar();
     const r = await adaptador.testCredentials(credencial());
-    expect(r).toMatchObject({ ok: true, mensagem: expect.stringContaining('link de afiliado e busca') });
+    expect(r).toMatchObject({ ok: true, mensagem: expect.stringContaining('busca de ofertas e link de afiliado') });
     const interna = f.chamadas.find((c) => c.url === URL_TAGS)!;
     expect(interna.metodo).toBe('GET');
+    expect(interna.headers['x-csrf-token']).toBe(ML_CERTA.csrf_token);
     expect(interna.headers.authorization).toBeUndefined();
+    const hub = f.chamadas.filter((c) => c.url === URL_HUB_BUSCA);
+    expect(hub).toHaveLength(1);
+    expect(JSON.parse(hub[0]!.corpo!)).toEqual({ search: 'fone', sort: 'relevance', filters: [], offset: 0 });
+    expect(hub[0]!.headers['x-csrf-token']).toBeUndefined();
   });
 
-  it('sem o app: confirma só a sessão e avisa que falta o app para buscar', async () => {
+  it('sessão boa mas o hub falha: erro claro dizendo que foi a BUSCA (403 mantém o código bloqueio_403)', async () => {
     const { f, adaptador } = preparar();
-    const r = await adaptador.testCredentials(semApp());
-    expect(r).toMatchObject({ ok: true, mensagem: expect.stringContaining('Falta o app') });
-    expect(f.chamadas.some((c) => c.url.includes('api.mercadolibre.com'))).toBe(false);
+    f.estado.buscaStatus = 403;
+    const r = await adaptador.testCredentials(credencial());
+    expect(r).toMatchObject({ ok: false, tipo: 'temporario', codigo: 'bloqueio_403', mensagem: expect.stringContaining('a busca de ofertas do Mercado Livre falhou') });
+    if (!r.ok) expect(r.mensagem).toContain('A sessão está válida');
+  });
+
+  it.each([
+    [429, 'excesso de chamadas'],
+    [500, 'erro no servidor'],
+  ])('hub com HTTP %s no teste: falha temporária, sem repetir a chamada', async (status, trecho) => {
+    const { f, adaptador } = preparar();
+    f.estado.buscaStatus = status;
+    const r = await adaptador.testCredentials(credencial());
+    expect(r).toMatchObject({ ok: false, tipo: 'temporario', mensagem: expect.stringContaining(trecho) });
+    expect(f.hubChamadas()).toBe(1); // uma tentativa por chamada
+  });
+
+  it('hub 200 sem nenhum produto na busca de teste: não confirma', async () => {
+    const { f, adaptador } = preparar();
+    f.estado.hubVazio = true;
+    expect(await adaptador.testCredentials(credencial())).toMatchObject({ ok: false, tipo: 'temporario', mensagem: expect.stringContaining('não trouxe nenhum produto') });
+  });
+
+  it('hub respondendo com a sessão vencida (401) mantém a mensagem de renovar o cookie', async () => {
+    const { f } = preparar();
+    // tags passa e só o hub devolve 401: troca o estado depois da 1ª chamada.
+    const original = f.fetchFn;
+    const a = criarAdaptadorMercadoLivre({
+      fetchFn: (u, i) => (String(u).includes('/hub/search') ? Promise.resolve(new Response('unauthorized', { status: 401 })) : original(u, i)),
+      pausa: async () => undefined,
+    });
+    const r = await a.testCredentials(credencial());
+    expect(r).toMatchObject({ ok: false, tipo: 'credencial' });
+    if (!r.ok) {
+      expect(r.mensagem.startsWith('A sessão do Mercado Livre expirou')).toBe(true);
+      expect(r.mensagem).not.toContain('A sessão está válida');
+    }
   });
 
   it.each([
@@ -89,12 +123,12 @@ describe('testCredentials', () => {
     expect(r.mensagem).toContain(trecho);
     expect(r.mensagem).toContain('DevTools');
     expect(r.mensagem).toContain('X-Csrf-Token');
-    expect(f.chamadas.some((c) => c.url.includes('api.mercadolibre.com'))).toBe(false); // nem chega no app
+    expect(f.hubChamadas()).toBe(0); // sessão vencida no `tags`: nem chega na busca
   });
 
   it('JSON sem `tags` (array) não prova sessão válida: erro temporário, não "expirada"', async () => {
     const a = criarAdaptadorMercadoLivre({ fetchFn: async () => Response.json({ outra: 'coisa' }), pausa: async () => undefined });
-    expect(await a.testCredentials(semApp())).toMatchObject({ ok: false, tipo: 'temporario' });
+    expect(await a.testCredentials(credencial())).toMatchObject({ ok: false, tipo: 'temporario' });
   });
 
   it('404 NÃO é sessão expirada: erro temporário dizendo que o endereço de teste pode ter mudado', async () => {
@@ -112,90 +146,107 @@ describe('testCredentials', () => {
     expect(r).toMatchObject({ ok: false, tipo: 'temporario', codigo: 'bloqueio_403' });
     if (!r.ok) expect(r.mensagem).toMatch(/expirado.*bloqueando/);
   });
-
-  it('app recusado (secret errado): falha como credencial citando o Client ID/Secret', async () => {
-    const { adaptador } = preparar();
-    const r = await adaptador.testCredentials(credencial({ client_secret: 'OUTROSEGREDO0123456789ABCDEFGH' }));
-    expect(r).toMatchObject({ ok: false, tipo: 'credencial', mensagem: expect.stringContaining('Client ID') });
-  });
 });
 
-describe('search (API oficial, com token do app)', () => {
-  it('manda Bearer, pagina por offset e normaliza: centavos, preço antigo, imagem https; descarta USD, sem link e sem preço', async () => {
+describe('search (hub de afiliados)', () => {
+  it('POST no hub só com o cookie (sem X-Csrf-Token), com os cabeçalhos testados em 20/10; corpo com palavra e filters vazio', async () => {
     const { f, adaptador } = preparar();
-    const ofertas = await adaptador.search(credencial(), { keyword: 'fone bluetooth', limite: 5, pagina: 2 });
-
-    const busca = f.chamadas.find((c) => c.url.startsWith('https://api.mercadolibre.com/sites/MLB/search'))!;
-    expect(busca.headers.authorization).toMatch(/^Bearer APP_USR-/);
-    const q = new URL(busca.url).searchParams;
-    expect([q.get('q'), q.get('limit'), q.get('offset'), q.get('condition')]).toEqual(['fone bluetooth', '5', '5', 'new']);
-
-    expect(ofertas.map((o) => o.externalId)).toEqual(['MLB1111111111', 'MLB2222222222', 'MLB5555555555']);
-    expect(ofertas[0]).toMatchObject({
-      marketplace: 'mercadolivre',
-      title: 'Fone De Ouvido Bluetooth Sem Fio',
-      price: 5990,
-      originalPrice: 11980,
-      sales: 5000,
-      imageUrl: 'http://http2.mlstatic.com/D_NQ_NP_111111-MLB11111111111_111111-I.jpg'.replace('http:', 'https:'),
-      url: 'https://produto.mercadolivre.com.br/MLB-1111111111-fone-bluetooth-_JM',
-    });
-    expect(ofertas[0]!.rating).toBeUndefined(); // a busca do ML não traz nota
-    expect(ofertas[1]).toMatchObject({ price: 1999, originalPrice: undefined, imageUrl: expect.stringMatching(/^https:/) });
-    // Preço antigo MENOR que o atual não vira "De R$ X".
-    expect(ofertas[2]).toMatchObject({ price: 10000, originalPrice: undefined, sales: 1200 });
+    await adaptador.search(credencial(), { keyword: ' fone bluetooth ', limite: 5 });
+    const c = f.chamadas.find((x) => x.url.startsWith('https://www.mercadolivre.com.br/affiliate-program/api/hub/search'))!;
+    expect(c.url).toBe('https://www.mercadolivre.com.br/affiliate-program/api/hub/search?is_affiliate=true&device=desktop');
+    expect(c.metodo).toBe('POST');
+    expect(c.headers['x-csrf-token']).toBeUndefined();
+    expect(c.headers.cookie).toBe(ML_CERTA.cookie);
+    expect(c.headers.referer).toBe('https://www.mercadolivre.com.br/afiliados/hub');
+    expect(JSON.parse(c.corpo!)).toEqual({ search: 'fone bluetooth', sort: 'relevance', filters: [], offset: 0 });
   });
 
-  it('o link devolvido na busca é a URL do produto SEM tag e a busca NÃO chama o gerador de link (wishlist)', async () => {
+  it('palavra vazia = modo geral = mais vendidos: filters best_seller e search vazio (não lança mais "sem_palavra")', async () => {
+    const { f, adaptador } = preparar();
+    const ofertas = await adaptador.search(credencial(), { keyword: '', limite: 5 });
+    expect(ofertas.length).toBeGreaterThan(0);
+    expect(JSON.parse(f.chamadas.at(-1)!.corpo!)).toEqual({ search: '', sort: 'relevance', filters: [{ id: 'best_seller', value: true }], offset: 0 });
+  });
+
+  it('página N pede offset (N-1)×18; depois da página 3 não chama mais o hub', async () => {
+    const { f, adaptador } = preparar();
+    for (const pagina of [1, 2, 3]) await adaptador.search(credencial(), { keyword: 'fone', limite: 5, pagina });
+    expect(f.chamadas.map((c) => JSON.parse(c.corpo!).offset)).toEqual([0, 18, 36]);
+    expect(await adaptador.search(credencial(), { keyword: 'fone', limite: 5, pagina: 4 })).toEqual([]);
+    expect(f.hubChamadas()).toBe(3);
+  });
+
+  it('espera pelo menos 1,5 s entre duas chamadas ao hub (e não espera na primeira)', async () => {
+    let agora = 10_000;
+    const esperas: number[] = [];
+    const f = mlFalso();
+    const a = criarAdaptadorMercadoLivre({ fetchFn: f.fetchFn, agora: () => agora, pausa: async (ms) => void (esperas.push(ms), (agora += ms)) });
+    await a.search(credencial(), { keyword: 'fone', limite: 5, pagina: 1 });
+    expect(esperas).toEqual([]);
+    agora += 300; // só 300 ms desde o fim da chamada anterior
+    await a.search(credencial(), { keyword: 'fone', limite: 5, pagina: 2 });
+    expect(esperas).toEqual([PAUSA_ENTRE_PAGINAS_MS - 300]);
+    agora += 5_000; // já passou o intervalo: sem pausa
+    await a.search(credencial(), { keyword: 'fone', limite: 5, pagina: 3 });
+    expect(esperas).toHaveLength(1);
+  });
+
+  it('normaliza o hub: centavos, preço antigo só se maior, nota e vendas, imagem .webp, URL limpa e sem tag; descarta o card sem preço', async () => {
     const { f, adaptador } = preparar();
     const ofertas = await adaptador.search(credencial(), { keyword: 'fone', limite: 5 });
-    expect(ofertas.every((o) => o.affiliateUrl === undefined && !o.url.includes('matt_'))).toBe(true);
-    expect(f.chamadas.some((c) => c.url.includes('/affiliate-program/'))).toBe(false);
+    expect(ofertas.map((o) => o.externalId)).toEqual(['MLB000000001', 'MLB000000002', 'MLBU000000003', 'MLB000000004', 'MLB000000005', 'MLB000000007']);
+    expect(ofertas[0]).toMatchObject({
+      marketplace: 'mercadolivre',
+      title: 'Fone Bluetooth Fictício Um',
+      price: 5990,
+      originalPrice: 11980,
+      rating: 4.8,
+      sales: 5000,
+      url: 'https://www.mercadolivre.com.br/fone-bluetooth-ficticio-um/p/MLB000000001',
+      imageUrl: 'https://http2.mlstatic.com/D_NQ_NP_000000-001_102026-F.webp',
+      raw: { tipo: 'product', extra_commission: false, comissao_pct: 5, comissao_extra: false },
+    });
+    expect(ofertas[1]).toMatchObject({ price: 1999, originalPrice: undefined, sales: 250, url: 'https://produto.mercadolivre.com.br/MLB-000000002-fone-com-fio-ficticio-_JM', raw: { tipo: 'item', extra_commission: true, comissao_pct: 31, comissao_extra: true } });
+    expect(ofertas[2]).toMatchObject({ price: 12000, originalPrice: 15000, sales: 1_000_000, url: 'https://www.mercadolivre.com.br/fone-gamer-ficticio-tres/up/MLBU000000003' });
+    expect(ofertas[3]).toMatchObject({ originalPrice: undefined, rating: undefined, sales: undefined }); // preço antigo igual e sem avaliação
+    expect(ofertas[4]).toMatchObject({ price: 10000, originalPrice: undefined, sales: 1000 }); // antigo MENOR que o atual
+    expect(ofertas[5]).toMatchObject({ imageUrl: '', sales: 10_000 }); // sem foto: quem descarta é o pipeline
+    expect(ofertas.every((o) => o.affiliateUrl === undefined && !o.url.includes('matt_') && !o.url.includes('?'))).toBe(true);
+    expect(f.chamadas.some((c) => c.url.includes('createLink'))).toBe(false); // a busca NÃO gera link (wishlist)
     expect(f.linksPedidos()).toBe(0);
   });
 
-  it('reaproveita o token entre buscas e pede outro quando vence', async () => {
-    let agora = 1_000_000;
-    const { f, adaptador } = preparar(() => agora);
-    await adaptador.search(credencial(), { keyword: 'fone', limite: 5 });
-    await adaptador.search(credencial(), { keyword: 'fone', limite: 5, pagina: 2 });
-    expect(f.tokensPedidos()).toBe(1);
-    agora += 6 * 3600 * 1000; // passou das 6 h do token
-    await adaptador.search(credencial(), { keyword: 'fone', limite: 5 });
-    expect(f.tokensPedidos()).toBe(2);
-  });
-
-  it('sem Client ID/Secret: erro de credencial pedindo o app; não chama a API', async () => {
+  it.each([
+    [401, 'sessao_expirada', 'credencial'],
+    [403, 'bloqueio_403', 'temporario'],
+    [429, 'limite', 'temporario'],
+    [500, '5', 'temporario'],
+  ])('HTTP %s no hub: erro em português, uma tentativa só (%s)', async (status, codigo, tipo) => {
     const { f, adaptador } = preparar();
-    await expect(adaptador.search(semApp(), { keyword: 'fone', limite: 5 })).rejects.toMatchObject({ tipo: 'credencial', codigo: 'sem_app' });
-    expect(f.chamadas).toHaveLength(0);
+    f.estado.buscaStatus = status;
+    const e = (await adaptador.search(credencial(), { keyword: 'fone', limite: 5 }).catch((x: Error) => x)) as Error & { codigo?: string; tipo?: string };
+    expect(e).toMatchObject({ tipo });
+    expect(e.codigo).toContain(codigo === '5' ? 'HTTP 500' : codigo);
+    expect(e.message).toMatch(/[a-zç]/);
+    expect(e.message).not.toContain(ML_CERTA.cookie);
+    expect(f.hubChamadas()).toBe(1);
   });
 
-  it('API recusando a busca (403 mesmo com token) vira erro de credencial em português, sem vazar o secret', async () => {
+  it('login por redirecionamento ou HTML vira sessão expirada', async () => {
+    for (const modo of ['redirecionamento', 'html_de_login'] as const) {
+      const { f, adaptador } = preparar();
+      f.estado.sessao = modo;
+      await expect(adaptador.search(credencial(), { keyword: 'fone', limite: 5 })).rejects.toMatchObject({ codigo: 'sessao_expirada', tipo: 'credencial' });
+    }
+  });
+
+  it('resposta sem polycard_client_model: erro temporário de formato; lista vazia: devolve []', async () => {
     const { f, adaptador } = preparar();
-    f.estado.buscaStatus = 403;
-    const e = await adaptador.search(credencial(), { keyword: 'fone', limite: 5 }).catch((x: Error) => x);
-    expect(e).toMatchObject({ tipo: 'credencial' });
-    expect((e as Error).message).toContain('HTTP 403');
-    expect((e as Error).message).not.toContain(ML_CERTA.client_secret);
-  });
-
-  it('exige palavra-chave', async () => {
-    const { adaptador } = preparar();
-    await expect(adaptador.search(credencial(), { keyword: ' ', limite: 5 })).rejects.toMatchObject({ codigo: 'sem_palavra' });
-  });
-});
-
-describe('normalizarItemMl', () => {
-  const item = { id: 'MLB1', title: 'x', price: 10, permalink: 'https://produto.mercadolivre.com.br/MLB1' };
-  it('descarta o que não é novo; condition ausente é aceito', () => {
-    expect(normalizarItemMl({ ...item, condition: 'used' })).toBeNull();
-    expect(normalizarItemMl({ ...item, condition: 'not_specified' })).toBeNull();
-    expect(normalizarItemMl({ ...item, condition: 'new' })).not.toBeNull();
-    expect(normalizarItemMl(item)).not.toBeNull();
-  });
-  it('sem imagem vem com imageUrl vazio (quem descarta é o pipeline)', () => {
-    expect(normalizarItemMl({ id: 'MLB1', title: 'x', price: 10, permalink: 'https://produto.mercadolivre.com.br/MLB1' })).toMatchObject({ imageUrl: '' });
+    f.estado.hubSemCards = true;
+    await expect(adaptador.search(credencial(), { keyword: 'fone', limite: 5 })).rejects.toMatchObject({ codigo: 'formato', tipo: 'temporario' });
+    f.estado.hubSemCards = false;
+    f.estado.hubVazio = true;
+    expect(await adaptador.search(credencial(), { keyword: 'fone', limite: 5 })).toEqual([]);
   });
 });
 
@@ -282,7 +333,7 @@ describe('createLink: URL limpa, uma por chamada, tag do `tags`, uma tentativa s
       fetchFn: async (u) => (String(u).endsWith('/tags') ? Response.json({ tags: [{ tag: TAG_FICTICIA, in_use: true }] }) : Response.json({ status: 200, urls: [{ short_url: 'https://meli.la/x' }], total_error: 1 })),
       pausa: async () => undefined,
     });
-    expect((await c.linksCurtos!(semApp(), [oferta('MLB1')])).links.size).toBe(0);
+    expect((await c.linksCurtos!(credencial(), [oferta('MLB1')])).links.size).toBe(0);
   });
 
   it('a tag vem do `tags` (a in_use) e fica em memória por 1 h: um GET de tags para vários links', async () => {
@@ -318,7 +369,7 @@ describe('createLink: URL limpa, uma por chamada, tag do `tags`, uma tentativa s
       },
       pausa: async () => undefined,
     });
-    const r = await a.linksCurtos!(semApp(), [oferta('MLB1')]);
+    const r = await a.linksCurtos!(credencial(), [oferta('MLB1')]);
     expect(r.links.size).toBe(0);
     expect(posts).toBe(1);
     expect(gets).toBe(2);

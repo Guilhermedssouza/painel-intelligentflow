@@ -44,7 +44,7 @@ function preparar() {
 }
 
 describe('credencial do Mercado Livre', () => {
-  it('Testar e Salvar com cookie de 3,5 KB: cabe no bodyLimit, grava cifrado, client_id fica visível e o resto nunca aparece', async () => {
+  it('Testar e Salvar com cookie de 3,5 KB: cabe no bodyLimit, grava cifrado e nada secreto aparece', async () => {
     const t = preparar();
     expect(ML_CERTA.cookie.length).toBeGreaterThan(3000);
     const r = await t.salvar();
@@ -52,12 +52,12 @@ describe('credencial do Mercado Livre', () => {
     expect(r.status).toBe(200);
     expect(JSON.parse(texto)).toMatchObject({ ok: true, status: 'conectado' });
     const l = t.linha()!;
-    expect(l).toMatchObject({ status: 'conectado', last_test_ok: true, public_fields: { client_id: ML_CERTA.client_id } });
+    expect(l).toMatchObject({ status: 'conectado', last_test_ok: true, public_fields: {} });
     const aberto = JSON.parse(
       decifrar({ ciphertext: deBytea(l.secret_ciphertext), iv: deBytea(l.secret_iv), tag: deBytea(l.secret_tag) }, t.chave, contextoCredencial(A.conta, 'mercadolivre')),
     );
-    expect(aberto).toEqual({ client_secret: ML_CERTA.client_secret, cookie: ML_CERTA.cookie, csrf_token: ML_CERTA.csrf_token });
-    for (const segredo of [ML_CERTA.cookie, ML_CERTA.csrf_token, ML_CERTA.client_secret]) {
+    expect(aberto).toEqual({ cookie: ML_CERTA.cookie, csrf_token: ML_CERTA.csrf_token });
+    for (const segredo of [ML_CERTA.cookie, ML_CERTA.csrf_token]) {
       expect(texto).not.toContain(segredo);
       expect(JSON.stringify(l)).not.toContain(segredo);
       expect(logs.join('\n')).not.toContain(segredo);
@@ -210,11 +210,55 @@ describe('busca manual: link só para quem passou no filtro', () => {
     expect(JSON.stringify(fila)).not.toContain('matt_');
   });
 
-  it('sessão cai ao gerar o link: ninguém entra na fila, motivo próprio no resumo, credencial em ERRO e aviso aberto', async () => {
+  it('sessão cai já na BUSCA (hub 401): 502 em português, credencial em ERRO e aviso aberto; nada vai para a fila', async () => {
     const t = preparar();
     await t.salvar();
     t.passar(11_000);
     t.f.estado.sessao = 'http_401';
+    const g = await t.grupo({ min_discount: 30 });
+    const r = await t.pedir(A, 'POST', '/search', { group_id: g, marketplace: 'todos', quantidade: 10 });
+    expect(r.status).toBe(502);
+    expect((await json(r)).erro).toContain('A sessão do Mercado Livre expirou');
+    expect(t.linha()).toMatchObject({ status: 'erro', last_error: expect.stringContaining('expirou') });
+    expect(t.alertas()).toHaveLength(1);
+    expect(t.banco.linhas('queue_items').filter((i) => i.account_id === A.conta)).toHaveLength(0);
+    expect(t.f.linksPedidos()).toBe(0);
+  });
+
+  it('grupo SEM palavra-chave (modo geral) busca os mais vendidos no ML; no máximo 3 páginas por busca', async () => {
+    const t = preparar();
+    await t.salvar();
+    t.passar(11_000);
+    t.f.estado.paginasCheias = true;
+    t.f.chamadas.length = 0; // o "Testar e Salvar" já fez a sua busca de teste
+    const g = await t.grupo({ keywords_required: [], min_discount: 0, accept_without_discount: true });
+    const r = await t.pedir(A, 'POST', '/search', { group_id: g, marketplace: 'mercadolivre', quantidade: 50 });
+    const c = await json(r);
+    expect(r.status).toBe(200);
+    expect(c.resumo.vieram).toBeGreaterThan(0);
+    const corpos = t.f.chamadas.filter((x) => x.url.includes('/hub/search')).map((x) => JSON.parse(x.corpo!));
+    expect(corpos.length).toBeLessThanOrEqual(3);
+    expect(corpos.length).toBeGreaterThan(1);
+    expect(corpos.every((b) => b.search === '' && JSON.stringify(b.filters) === '[{"id":"best_seller","value":true}]')).toBe(true);
+    expect(corpos.map((b) => b.offset)).toEqual([0, 18, 36].slice(0, corpos.length));
+  });
+
+  it('palavra-chave com várias palavras no grupo: o hub é chamado no máximo 3 vezes no total, não 3 por palavra', async () => {
+    const t = preparar();
+    await t.salvar();
+    t.passar(11_000);
+    t.f.estado.paginasCheias = true;
+    const antes = t.f.hubChamadas(); // o "Testar e Salvar" já fez a sua busca de teste
+    const g = await t.grupo({ keywords_required: ['fone', 'carregador', 'cabo'], min_discount: 99 });
+    await t.pedir(A, 'POST', '/search', { group_id: g, marketplace: 'mercadolivre', quantidade: 50 });
+    expect(t.f.hubChamadas() - antes).toBe(3);
+  });
+
+  it('sessão cai ao gerar o link: ninguém entra na fila, motivo próprio no resumo, credencial em ERRO e aviso aberto', async () => {
+    const t = preparar();
+    await t.salvar();
+    t.passar(11_000);
+    t.f.estado.sessaoCaiNoLink = 1;
     const g = await t.grupo({ min_discount: 30 });
     const r = await t.pedir(A, 'POST', '/search', { group_id: g, marketplace: 'todos', quantidade: 10 });
     const c = await json(r);
@@ -277,12 +321,12 @@ describe('rodada da automação: sessão expirada descarta só o Mercado Livre',
     expect(JSON.stringify(x.notes)).toMatch(/sessão expirada/);
   });
 
-  it('abrirCredencial segue abrindo a credencial em ERRO (dá para renovar sem perder o app)', async () => {
+  it('abrirCredencial segue abrindo a credencial em ERRO (dá para renovar)', async () => {
     const t = await comRodada();
     t.f.estado.sessao = 'http_401';
     await t.rodar();
     const l = t.linha()!;
     const salva = { publicos: l.public_fields as Record<string, string>, segredo: { ciphertext: deBytea(l.secret_ciphertext), iv: deBytea(l.secret_iv), tag: deBytea(l.secret_tag) }, status: 'erro', last_test_at: null, last_error: null };
-    expect(abrirCredencial(t.chave, A.conta, 'mercadolivre', salva)?.client_secret).toBe(ML_CERTA.client_secret);
+    expect(abrirCredencial(t.chave, A.conta, 'mercadolivre', salva)?.cookie).toBe(ML_CERTA.cookie);
   });
 });
