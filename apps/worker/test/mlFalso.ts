@@ -1,6 +1,7 @@
 // Mercado Livre falso, no nível HTTP, com as respostas SINTÉTICAS montadas a partir do que foi capturado ao vivo em
-// 20/10/2026 (tags e createLink) e do formato público da API de busca (que NÃO foi chamada: o sandbox não alcança o ML).
-// Confere o que o adaptador manda: cookie + X-Csrf-Token (sem Authorization) nas chamadas internas; Bearer na API.
+// 20/10/2026 (tags, createLink e hub/search); valores fictícios. O sandbox não alcança o ML: nada foi chamado ao vivo.
+// Confere o que o adaptador manda: cookie + X-Csrf-Token (sem Authorization) no tags/createLink; só o cookie, SEM
+// X-Csrf-Token, no hub/search.
 
 import { readFileSync } from 'node:fs';
 import { criarAdaptadorMercadoLivre } from '../src/marketplaces/mercadolivre';
@@ -13,10 +14,7 @@ export const ML_CERTA = {
   // Cookie real passa de 3 KB: o teste de rota prova que cabe no bodyLimit de 64 KB do worker.
   cookie: '_d2id=abc123; ssid=ghijkl; ' + 'x'.repeat(3500),
   csrf_token: 'csrf-ficticio-0123456789',
-  client_id: '1234567890123456',
-  client_secret: 'SEGREDOAPPFICTICIO0123456789ABCDEF',
 };
-export const TOKEN_ML = 'APP_USR-token-ficticio-1234567890';
 export const SHORT_URL = 'https://meli.la/AbC1xYz';
 export const TAG_FICTICIA = 'afiliado-ficticio';
 
@@ -31,12 +29,19 @@ export function mlFalso() {
     semShortUrl: new Set<string>(),
     /** Resposta de `tags`: troca por { tags: [] } para a conta sem tag. */
     tagsVazias: false,
+    /** Status do hub/search (200 = normal). */
     buscaStatus: 200,
+    /** Páginas seguintes (offset > 0) vêm cheias, com ids novos; por padrão vêm vazias. */
+    paginasCheias: false,
+    /** Resposta do hub sem `polycard_client_model` (formato inesperado). */
+    hubSemCards: false,
+    /** Hub 200 com a lista de cards vazia. */
+    hubVazio: false,
   };
   const chamadas: { url: string; metodo: string; headers: Record<string, string>; corpo?: string }[] = [];
   let links = 0;
   let tagsPedidas = 0;
-  let tokens = 0;
+  let hubChamadas = 0;
 
   const respostaSessao = (): Response | null => {
     if (estado.sessao === 'html_de_login') return new Response(arquivo('mercadolivre-login.sintetica.html'), { status: 200, headers: { 'content-type': 'text/html' } });
@@ -52,6 +57,38 @@ export function mlFalso() {
     const headers = Object.fromEntries(Object.entries((init?.headers ?? {}) as Record<string, string>).map(([k, v]) => [k.toLowerCase(), v]));
     chamadas.push({ url, metodo: String(init?.method ?? 'GET'), headers, corpo: typeof init?.body === 'string' ? init.body : undefined });
 
+    if (url.startsWith('https://www.mercadolivre.com.br/affiliate-program/api/hub/search?is_affiliate=true&device=desktop')) {
+      hubChamadas++;
+      if (init?.method !== 'POST') throw new Error('hub/search é POST');
+      if (headers['x-csrf-token'] !== undefined) throw new Error('a busca NÃO envia X-Csrf-Token');
+      if (headers.authorization) throw new Error('o hub não usa Authorization');
+      if (init?.redirect !== 'manual') throw new Error('a chamada com sessão precisa de redirect: manual para enxergar o login');
+      if (headers.cookie !== ML_CERTA.cookie) return new Response('unauthorized', { status: 401 });
+      const esperados: Record<string, string> = {
+        'content-type': 'application/json',
+        accept: 'application/json',
+        'accept-language': 'pt-BR,pt;q=0.9',
+        origin: 'https://www.mercadolivre.com.br',
+        referer: 'https://www.mercadolivre.com.br/afiliados/hub',
+      };
+      for (const [k, v] of Object.entries(esperados)) if (headers[k] !== v) throw new Error(`cabeçalho ${k} diferente do testado em 20/10: ${headers[k]}`);
+      if (!/Chrome\/141/.test(headers['user-agent'] ?? '')) throw new Error('User-Agent precisa ser o Chrome 141');
+      const corpo = JSON.parse(String(init?.body)) as { search?: string; sort?: string; filters?: { id: string; value: boolean }[]; offset?: number };
+      if (typeof corpo.search !== 'string' || corpo.sort !== 'relevance' || !Array.isArray(corpo.filters) || typeof corpo.offset !== 'number') return Response.json({ error: 'bad_request' }, { status: 400 });
+      const geral = corpo.search === '';
+      if (JSON.stringify(corpo.filters) !== JSON.stringify(geral ? [{ id: 'best_seller', value: true }] : [])) return Response.json({ error: 'bad_request' }, { status: 400 });
+      if (estado.buscaStatus !== 200) return Response.json({ message: 'x' }, { status: estado.buscaStatus });
+      const falha = respostaSessao();
+      if (falha) return falha;
+      if (estado.hubSemCards) return Response.json({ outra: 'coisa' });
+      if (estado.hubVazio) return Response.json({ polycard_client_model: { polycards: [] } });
+      const base = JSON.parse(arquivo('mercadolivre-hub.sintetica.json')) as { polycard_client_model: { polycards: { metadata: { id: string } }[] } };
+      if (corpo.offset > 0) {
+        if (!estado.paginasCheias) return Response.json({ polycard_client_model: { polycards: [] } });
+        for (const card of base.polycard_client_model.polycards) card.metadata.id = `${card.metadata.id}P${corpo.offset}`;
+      }
+      return Response.json(base);
+    }
     if (url.startsWith('https://www.mercadolivre.com.br/affiliate-program/')) {
       // Autentica com cookie + X-Csrf-Token; Authorization não existe nessas chamadas.
       if (headers.authorization) throw new Error('as chamadas internas não usam Authorization');
@@ -78,23 +115,9 @@ export function mlFalso() {
         return Response.json({ ...base, urls: [{ ...base.urls[0], origin_url: alvo.replace(/^https:\/\//, ''), short_url: `https://meli.la/${links}${String(base.urls[0]!.id)}` }] });
       }
     }
-    if (url === 'https://api.mercadolibre.com/oauth/token') {
-      tokens++;
-      const f = new URLSearchParams(String(init?.body));
-      if (f.get('grant_type') !== 'client_credentials' || f.get('client_id') !== ML_CERTA.client_id || f.get('client_secret') !== ML_CERTA.client_secret || !estado.appValido) {
-        return Response.json({ error: 'invalid_client', message: 'client_id or client_secret invalid' }, { status: 401 });
-      }
-      return json('mercadolivre-token.sintetica.json');
-    }
-    if (url.startsWith('https://api.mercadolibre.com/sites/MLB/search')) {
-      // Sem token a busca devolve 403 (confirmado em 16/10/2026).
-      if (headers.authorization !== `Bearer ${TOKEN_ML}`) return Response.json({ message: 'forbidden', error: 'forbidden', status: 403 }, { status: 403 });
-      if (estado.buscaStatus !== 200) return Response.json({ message: 'x' }, { status: estado.buscaStatus });
-      return json('mercadolivre-busca.sintetica.json');
-    }
     throw new Error(`URL inesperada: ${url}`);
   };
 
   const adaptadores: Adaptadores = { mercadolivre: criarAdaptadorMercadoLivre({ fetchFn, pausa: async () => undefined }) };
-  return { fetchFn, adaptadores, estado, chamadas, tokensPedidos: () => tokens, linksPedidos: () => links, tagsPedidas: () => tagsPedidas };
+  return { fetchFn, adaptadores, estado, chamadas, hubChamadas: () => hubChamadas, linksPedidos: () => links, tagsPedidas: () => tagsPedidas };
 }
