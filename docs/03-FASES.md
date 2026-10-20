@@ -285,13 +285,15 @@ Aceite da Fase 4:
 - [ ] Desligar o WhatsApp gera aviso crítico em até 5 min. — código e teste com Evolution falsa prontos em 07/10/2026; falta o número de WhatsApp.
 
 ## Fase 5 — Produção, Disparar, Convite automático, card de imagem
-- Produção (fila renderizada por grupo, aprovar/pular/editar/reordenar, "exigir aprovação").
-- Disparar por URL (AliExpress, Shopee primeiro; depois as outras conforme adaptadores).
-- Convite automático completo.
-- Card IntelligentFlow (Playwright) como opção de imagem no grupo.
+**Fase 5 reduzida — feita em 20/10/2026 (código e testes; telas só com build e typecheck, sem navegador contra o worker real):**
+- [x] **Disparar por URL (AliExpress e Shopee).** `POST /manual/lookup` e `POST /manual/queue` (`apps/worker/src/manual/rotas.ts`). `identificarProduto` (core, pura, testada) extrai loja e id **só de endereço completo** (AliExpress `/item/<id>.html`; Shopee `/product/<shop>/<item>` e `-i.<shop>.<item>`); link curto, página que não é de produto e lojas sem `buscarPorId` respondem "ainda não suportado; cole o endereço completo da página do produto" — **nenhum redirecionamento é seguido**. O servidor refaz a busca (`buscarPorId`) ao enfileirar: preço, título, imagem e link nunca vêm do navegador; só cupom e texto da mensagem são editáveis. Cria um item por grupo (`source = 'disparo_manual'`, já permitido pelo banco); "Disparar agora" envia pelo MESMO caminho do "Enviar agora" (`reivindicarItem` + `processarEnvio`, um envio manual por vez por conta, compartilhado com `/queue/:id/send`). Os filtros do grupo não se aplicam (quem cola escolheu o produto); o dedupe por destino do envio continua valendo (destino que já recebeu fica "pulado"). Só entram grupos que incluem a loja do produto.
+- [x] **Produção básica.** Uma coluna por grupo com os próximos 5 itens pendentes, cada um renderizado como vai sair (foto + texto, aba TG/WA), com editar texto (`/queue/:id/texto`), remover e **pular** (`POST /queue/:id/pular`: `pendente/aprovado → pulado`, "Voltar à fila" desfaz; usa o status `pulado` que já existia — **sem migration**). A automação só pega `pendente/aprovado`, então item pulado sai da vez sem ser apagado.
+- [x] **Aceite "item editado na Produção sai exatamente como no preview".** `montarEnvioItem` (core) é a única montagem do que sai (texto, tamanho, foto): o envio (`renderPorCanal`), o "Editar texto" e a Produção/Disparar chamam a mesma função. `apps/worker/test/manual.test.ts` prova, para os 7 modelos prontos, com e sem texto editado, que o texto e a foto da prévia são os que o Telegram e a Evolution (WhatsApp) recebem e o que fica gravado no Histórico.
+- **Decisão:** "texto extra editável" do Disparar = campo **Cupom** + opção **Editar a mensagem** (vira o `custom_text` do item). O `extra_texts` por loja continua sendo do grupo.
+- **Pendente da Fase 5:** convite automático completo, card de imagem (Playwright), "exigir aprovação antes de enviar", reordenar itens, IA, Disparar para Amazon/KaBuM/Mercado Livre, link curto resolvido por redirecionamento, ver o resultado do disparo na tela Histórico (hoje o Disparar mostra o status por grupo).
 
 Aceite:
-- [ ] Item editado na Produção sai exatamente como no preview.
+- [x] Item editado na Produção sai exatamente como no preview (teste automatizado acima; falta conferir uma vez no canal real).
 - [ ] Convite sai nos horários marcados, com o link certo de cada grupo.
 
 ## Fase 6 — Lojas via Awin (KaBuM, Nike, Adidas)
