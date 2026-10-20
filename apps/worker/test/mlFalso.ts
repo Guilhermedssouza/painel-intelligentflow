@@ -1,5 +1,5 @@
 // Mercado Livre falso, no nível HTTP, com as respostas SINTÉTICAS montadas a partir do que foi capturado ao vivo em
-// 16/10/2026 (link) e do formato público da API de busca (que NÃO foi chamada: o sandbox não alcança o ML).
+// 20/10/2026 (tags e createLink) e do formato público da API de busca (que NÃO foi chamada: o sandbox não alcança o ML).
 // Confere o que o adaptador manda: cookie + X-Csrf-Token (sem Authorization) nas chamadas internas; Bearer na API.
 
 import { readFileSync } from 'node:fs';
@@ -13,13 +13,14 @@ export const ML_CERTA = {
   // Cookie real passa de 3 KB: o teste de rota prova que cabe no bodyLimit de 64 KB do worker.
   cookie: '_d2id=abc123; ssid=ghijkl; ' + 'x'.repeat(3500),
   csrf_token: 'csrf-ficticio-0123456789',
-  client_id: '1837130730024759',
+  client_id: '1234567890123456',
   client_secret: 'SEGREDOAPPFICTICIO0123456789ABCDEF',
 };
 export const TOKEN_ML = 'APP_USR-token-ficticio-1234567890';
-export const SHORT_URL = 'https://meli.la/2p78ThS';
+export const SHORT_URL = 'https://meli.la/AbC1xYz';
+export const TAG_FICTICIA = 'afiliado-ficticio';
 
-export type EstadoSessao = 'valida' | 'html_de_login' | 'http_403' | 'redirecionamento';
+export type EstadoSessao = 'valida' | 'html_de_login' | 'http_401' | 'http_403' | 'http_404' | 'redirecionamento';
 
 export function mlFalso() {
   const estado = {
@@ -28,15 +29,20 @@ export function mlFalso() {
     /** Falha só na N-ésima chamada de link em diante (1 = todas). 0 = nunca. */
     sessaoCaiNoLink: 0,
     semShortUrl: new Set<string>(),
+    /** Resposta de `tags`: troca por { tags: [] } para a conta sem tag. */
+    tagsVazias: false,
     buscaStatus: 200,
   };
   const chamadas: { url: string; metodo: string; headers: Record<string, string>; corpo?: string }[] = [];
   let links = 0;
+  let tagsPedidas = 0;
   let tokens = 0;
 
   const respostaSessao = (): Response | null => {
     if (estado.sessao === 'html_de_login') return new Response(arquivo('mercadolivre-login.sintetica.html'), { status: 200, headers: { 'content-type': 'text/html' } });
+    if (estado.sessao === 'http_401') return new Response('unauthorized', { status: 401 });
     if (estado.sessao === 'http_403') return new Response('forbidden', { status: 403 });
+    if (estado.sessao === 'http_404') return Response.json({ status: 404, message: 'Not Found' }, { status: 404 });
     if (estado.sessao === 'redirecionamento') return new Response(null, { status: 302, headers: { location: 'https://www.mercadolivre.com.br/jms/mlb/lgz/login' } });
     return null;
   };
@@ -49,18 +55,27 @@ export function mlFalso() {
     if (url.startsWith('https://www.mercadolivre.com.br/affiliate-program/')) {
       // Autentica com cookie + X-Csrf-Token; Authorization não existe nessas chamadas.
       if (headers.authorization) throw new Error('as chamadas internas não usam Authorization');
-      if (headers.cookie !== ML_CERTA.cookie || headers['x-csrf-token'] !== ML_CERTA.csrf_token) return new Response('forbidden', { status: 403 });
+      if (headers.cookie !== ML_CERTA.cookie || headers['x-csrf-token'] !== ML_CERTA.csrf_token) return new Response('unauthorized', { status: 401 });
       if (init?.redirect !== 'manual') throw new Error('a chamada com sessão precisa de redirect: manual para enxergar o login');
-      if (url.includes('/affiliates/coupons')) return respostaSessao() ?? json('mercadolivre-cupons.sintetica.json');
-      if (url.endsWith('/v2/stripe/user/links')) {
+      if (url.endsWith('/v2/stripe/user/tags')) {
+        tagsPedidas++;
+        if (init?.method && init.method !== 'GET') throw new Error('tags é GET');
+        return respostaSessao() ?? (estado.tagsVazias ? Response.json({ tags: [] }) : json('mercadolivre-tags.sintetica.json'));
+      }
+      if (url.endsWith('/v2/affiliates/createLink')) {
         links++;
-        if (estado.sessaoCaiNoLink && links >= estado.sessaoCaiNoLink) return new Response('forbidden', { status: 403 });
+        if (init?.method !== 'POST') throw new Error('createLink é POST');
+        if (estado.sessaoCaiNoLink && links >= estado.sessaoCaiNoLink) return new Response('unauthorized', { status: 401 });
         const falha = respostaSessao();
         if (falha) return falha;
-        const alvo = (JSON.parse(String(init?.body)) as { url: string }).url;
-        if ([...estado.semShortUrl].some((p) => alvo.includes(p))) return Response.json({ id: 'x', created: false });
-        const base = JSON.parse(arquivo('mercadolivre-gerar-link.sintetica.json')) as Record<string, string>;
-        return Response.json({ ...base, origin_url: alvo, short_url: `https://meli.la/${links}${base.id}` });
+        const corpo = JSON.parse(String(init?.body)) as { urls?: string[]; tag?: string };
+        // Corpo real: lista `urls` + `tag`. Qualquer outro formato o site recusa (400), como o `url` singular.
+        if (!Array.isArray(corpo.urls) || corpo.urls.length !== 1 || typeof corpo.tag !== 'string') return Response.json({ code: 400, error: 'invalid_characters_in_input' }, { status: 400 });
+        if (corpo.tag !== TAG_FICTICIA || corpo.urls[0]!.includes('?') || corpo.urls[0]!.includes('#')) return Response.json({ code: 400, error: 'invalid_characters_in_input' }, { status: 400 });
+        const alvo = corpo.urls[0]!;
+        const base = JSON.parse(arquivo('mercadolivre-gerar-link.sintetica.json')) as { urls: Record<string, unknown>[] } & Record<string, unknown>;
+        if ([...estado.semShortUrl].some((p) => alvo.includes(p))) return Response.json({ status: 200, urls: [], total_items: 1, total_success: 0, total_error: 1 });
+        return Response.json({ ...base, urls: [{ ...base.urls[0], origin_url: alvo.replace(/^https:\/\//, ''), short_url: `https://meli.la/${links}${String(base.urls[0]!.id)}` }] });
       }
     }
     if (url === 'https://api.mercadolibre.com/oauth/token') {
@@ -81,5 +96,5 @@ export function mlFalso() {
   };
 
   const adaptadores: Adaptadores = { mercadolivre: criarAdaptadorMercadoLivre({ fetchFn, pausa: async () => undefined }) };
-  return { fetchFn, adaptadores, estado, chamadas, tokensPedidos: () => tokens, linksPedidos: () => links };
+  return { fetchFn, adaptadores, estado, chamadas, tokensPedidos: () => tokens, linksPedidos: () => links, tagsPedidas: () => tagsPedidas };
 }

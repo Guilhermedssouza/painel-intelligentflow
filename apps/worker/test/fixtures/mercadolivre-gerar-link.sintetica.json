@@ -1,13 +1,22 @@
 {
-  "id": "2p78ThS",
-  "created": true,
-  "tag": "afiliado-ficticio",
-  "short_url": "https://meli.la/2p78ThS",
-  "long_url": "https://www.mercadolivre.com.br/social/afiliado-ficticio?matt_word=afiliado-ficticio&matt_tool=80986916&forceInApp=true&ref=BLOB-CIFRADO-FICTICIO",
-  "type_url": "SOCIAL_PROFILE_ENCRYPTED",
-  "generated_date": "2026-10-17T01:44:56Z",
-  "origin_url": "https://produto.mercadolivre.com.br/MLB-1111111111-fone-bluetooth-_JM",
-  "regex": "NH47DC-04LR",
-  "list_url": "https://myaccount.mercadolivre.com.br/bookmarks/wishlist/hub/detail/00000000-0000-4000-8000-000000000000",
-  "deeplink_list_url": "meli://webview/?url=ficticio"
+  "status": 200,
+  "urls": [
+    {
+      "id": "AbC1xYz",
+      "created": true,
+      "tag": "afiliado-ficticio",
+      "text": "Olha essa oferta! (texto de compartilhamento fictício)",
+      "short_url": "https://meli.la/AbC1xYz",
+      "long_url": "https://www.mercadolivre.com.br/social/afiliado-ficticio?matt_word=afiliado-ficticio&matt_tool=00000000&forceInApp=true&ref=BLOB-CIFRADO-FICTICIO",
+      "type_url": "SOCIAL_PROFILE_ENCRYPTED",
+      "generated_date": "2026-10-20T12:00:00Z",
+      "origin_url": "www.mercadolivre.com.br/produto-ficticio/p/MLB0000000",
+      "regex": "AA00BB-C0DE",
+      "list_url": "https://myaccount.mercadolivre.com.br/bookmarks/wishlist/hub/detail/00000000-0000-4000-8000-000000000000",
+      "deeplink_list_url": "meli://webview/?url=ficticio"
+    }
+  ],
+  "total_items": 1,
+  "total_success": 1,
+  "total_error": 0
 }
