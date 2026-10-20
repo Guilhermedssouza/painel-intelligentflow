@@ -1,4 +1,4 @@
-import { FASE_MARKETPLACES_ATIVA, MARKETPLACES, type MarketplaceInfo, type MarketplaceStatus } from '@intelligentflow/core';
+import { marketplaceAtivo, MARKETPLACES, type MarketplaceInfo, type MarketplaceStatus } from '@intelligentflow/core';
 import { Loader2, RefreshCw, Search, ShieldCheck, Unplug } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { PageHeader } from '@/components/PageHeader';
@@ -39,7 +39,7 @@ function CartaoLoja({ loja, status, recarregar }: { loja: MarketplaceInfo; statu
   const st = status?.configured ? status.status : 'nao_configurado';
   const rotulo = ROTULO_STATUS[st];
   const conectada = !!status?.configured;
-  const ativa = loja.fase <= FASE_MARKETPLACES_ATIVA;
+  const ativa = marketplaceAtivo(loja);
 
   async function testarDeNovo() {
     setOcupado('retest');
@@ -87,6 +87,7 @@ function CartaoLoja({ loja, status, recarregar }: { loja: MarketplaceInfo; statu
             Tracking ID: <span className="font-mono text-foreground">{status.public_fields.tracking_id}</span>
           </p>
         )}
+        {loja.avisoCartao && <p className="rounded-md border bg-muted p-2 text-foreground/80">{loja.avisoCartao}</p>}
         {!ativa && <p>Disponível na Fase {loja.fase}</p>}
         <Mensagem aviso={aviso} />
       </CardContent>

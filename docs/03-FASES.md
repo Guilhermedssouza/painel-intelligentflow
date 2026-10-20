@@ -301,15 +301,36 @@ Aceite:
 - [ ] Oferta real de KaBuM postada com link rastreado (conferir no painel Awin).
 
 ## Fase 7 — Lojas frágeis: Amazon e Mercado Livre
-- Antes de codar: sessão de descoberta com a conta real (DevTools) e registro em `docs/` de como a página de ofertas e o gerador de link funcionam hoje.
-- Amazon: Ofertas do Dia por categoria + SiteStripe.
-- ML: ofertas relâmpago / do dia por categoria e subcategoria (até 3×5, alternando) + link meli.la via cookie.
-- Teste diário das credenciais; aviso de cookie expirado.
-- Extensão do Chrome (Amazon e ML) + página Extensão.
 
-Aceite:
+Dividida em **7A (Mercado Livre)** e **7B (Amazon)**, como nas Fases 2, 3 e 4. A sessão de descoberta do Mercado Livre foi feita ao vivo em 16/10/2026 (DevTools, conta real) e está registrada abaixo; a da Amazon **não foi feita**.
+
+### Fase 7A — Mercado Livre (código pronto em 17/10/2026; sem chamada real ao Mercado Livre — adaptador `experimental`)
+
+**Descoberta de 16/10/2026 (confirmada ao vivo, não redescobrir):**
+- Não existe API de afiliados do ML. Os escopos do app de desenvolvedor (`CDs IntelligentFlow`) são todos do lado vendedor.
+- Três endpoints internos em `www.mercadolivre.com.br`, autenticados por `Cookie` + `X-Csrf-Token` (sem `Authorization`; o token **não** é o cookie `_csrf`): `POST /affiliate-program/api/v2/stripe/user/links` (gera link), `GET /affiliate-program/api/affiliates/coupons?items_per_page=14&page=N` (catálogo de cupons) e `POST /affiliate-program/api/affiliates/create-code` (corpo `{"couponId","code"}`). **A 7A usa só o primeiro** (e o segundo, só como teste barato de sessão).
+- A resposta do gerador traz `short_url` (meli.la), `long_url` (com `ref` cifrado pelo servidor: **não dá para montar o link à mão** e os termos proíbem editar), `origin_url`, `list_url`... Publicamos o `short_url` como veio. Cada link gerado cria um item na wishlist da conta.
+- Busca na API oficial (`api.mercadolibre.com`) **sem token devolve 403**: o caminho é OAuth com o app do dono.
+- Cupons (fase futura): o servidor ignora `items_per_page` > 14, não há filtro por seller, ~9 mil cupons (~640 páginas, ~400 ms entre páginas), `create-code` devolve `USER_ALREADY_ALIAS_COUPON` se já gerado. **Aberto:** `in_use` pode significar "já resgatado" ou "campanha ativa" — não assumir nenhum dos dois.
+
+**Feito na 7A:**
+- [x] **Credenciais em dois blocos** (`mercadolivre` no catálogo do core): app de desenvolvedor (`client_id` público, `client_secret` secreto, **opcionais**) e sessão do navegador (`cookie` em `textarea` e `csrf_token`, secretos, **obrigatórios**). Mesmo padrão da 3A: AES-256-GCM, só grava se o teste passar, nunca volta ao painel. Cookie de 3,5 KB testado contra o `bodyLimit` de 64 KB. Card e modal explicam que os valores saem do DevTools (aba Network) e **expiram**. (17/10/2026)
+- [x] **Adaptador `mercadolivre`** (`apps/worker/src/marketplaces/mercadolivre.ts`), `experimental`: busca por palavra-chave via API oficial com token do app (`client_credentials`, em memória, renovado ao vencer), preço/preço antigo em centavos, `sold_quantity` → vendas, sem nota (a busca do ML não traz). Link = URL do produto, **sem tag**. (17/10/2026)
+- [x] **Link de afiliado só depois do filtro** (`linksCurtos`, uma chamada por item aprovado, 400 ms entre elas, prazo do lote 28 s < 35 s da rodada); usa `short_url`; sem `short_url` = falha só daquele item. (17/10/2026)
+- [x] **Sessão expirada**: detectada por 401/403, redirecionamento ao login e HTML de login com status 200. "Testar de novo"/salvar → mensagem em português com o passo a passo; teste **diário** no agendador; credencial vira `erro` + aviso crítico `ml_sessao_expirada` (fecha sozinho ao colar de novo). Na rodada só o ML sai (motivo próprio "Sessão do Mercado Livre expirada" no resumo, nota, não conta como descarte de produto). Sem migration: reaproveita `status = 'erro'` + `last_error` e a tabela `alerts`. (17/10/2026)
+
+**Pendente da 7A (só o dono consegue, com a conta real):** ver "Como validar em produção" no PR. Em especial: (1) o **nome do campo da URL** no corpo do POST de links (`CAMPO_URL_NO_CORPO = 'url'` é suposição: só a resposta foi capturada); (2) se o app aceita `client_credentials` e se a busca autenticada traz `original_price`; (3) se o `Referer`/`Origin`/`User-Agent` que mandamos bastam para o ML não bloquear; (4) imagem: a busca só dá miniatura (`thumbnail`, `-I.jpg`); (5) sem rebusca por id (`buscarPorId`) e sem modo geral para o ML. Se a busca autenticada **não** trouxer `original_price`, entra o caminho B (ScrapingAnt sobre `/ofertas`, com os dois bugs já pagos: fronteira de classe no regex e vendas abreviadas "5mil/1M" no texto de acessibilidade).
+
+**Fora da 7A:** cupons do ML (catálogo + `create-code` + armazenamento), extensão do Chrome / página Extensão, renovação automática de cookie, Amazon.
+
+### Fase 7B — Amazon (pendente; a descoberta ainda não foi feita)
+- Antes de codar: sessão de descoberta com a conta real (DevTools) e registro em `docs/`.
+- Amazon: Ofertas do Dia por categoria + SiteStripe.
+- ML (resto): ofertas relâmpago / do dia por categoria e subcategoria (até 3×5, alternando), cupons, extensão do Chrome (Amazon e ML) + página Extensão.
+
+Aceite da Fase 7:
 - [ ] 7 dias rodando com ML e Amazon; taxa de falha registrada no Histórico.
-- [ ] Cookie expirado detectado e avisado no mesmo dia.
+- [ ] Cookie expirado detectado e avisado no mesmo dia. — código e testes prontos em 17/10/2026 (teste diário + aviso); falta produção.
 
 ## Fase 8 — Recursos "Profissional": Transmissão, Monitoramento, IA
 - Transmissão (agora / agendada, todos ou selecionados).

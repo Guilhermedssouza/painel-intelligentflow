@@ -59,6 +59,7 @@ import {
   type DepsEnvio,
 } from '../envio/enviarItem';
 import { log } from '../log';
+import { marcarFalhaMl, sessaoMlExpirada } from '../marketplaces/sessaoMl';
 import { TIMEOUT_CHAMADA_RODADA_MS } from '../marketplaces/comTimeout';
 import { lojaPronta, type LojaPronta } from '../marketplaces/lojaPronta';
 import type { Adaptadores } from '../marketplaces/registro';
@@ -331,6 +332,11 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
     const l = await lojaPronta(deps.db, deps.chave, deps.adaptadores, contaId, m, deps.timeoutMarketplaceMs ?? TIMEOUT_CHAMADA_RODADA_MS);
     if (l) lojas.push(l);
   }
+  // Mercado Livre com a sessão vencida (o teste diário marcou erro): sai só ele da rodada, com motivo próprio no resumo.
+  if (lojasDoGrupo.includes('mercadolivre') && grupo.marketplaces.includes('mercadolivre') && !lojas.some((l) => l.marketplace === 'mercadolivre') && (await sessaoMlExpirada(deps.db, contaId))) {
+    somarDescartes(ctx, contarDescartes(['sessao_expirada']));
+    nota(ctx, 'Mercado Livre: sessão expirada. A rodada seguiu sem ele; renove o cookie em Marketplaces.');
+  }
   const frescos: string[] = [];
   if (lojas.length) {
     const estado: EstadoAutomacao = { ...(auto.state ?? {}) };
@@ -364,6 +370,12 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
       for (const l of r.lojas) {
         ctx.lojas.add(l.marketplace);
         if (l.erro) nota(ctx, `${marketplaceInfo(l.marketplace).nome}: ${l.erro}`);
+        if (l.sessaoExpirada) {
+          nota(ctx, 'Mercado Livre: sessão expirada durante a rodada. A rodada seguiu com as outras lojas; renove o cookie em Marketplaces.');
+          await marcarFalhaMl(deps.db, contaId, l.avisos[0] ?? 'A sessão do Mercado Livre expirou.', new Date(deps.agora()).toISOString()).catch((e) =>
+            log.erro(`[automacao] não consegui marcar a sessão do Mercado Livre como expirada: ${(e as Error).message}`),
+          );
+        }
       }
       for (const a of aceitas) if (a.origem) ctx.origens.add(a.origem);
       if (categoriaAliExpress) ctx.origens.add(categoriaAliExpress);

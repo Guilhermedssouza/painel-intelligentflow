@@ -5,6 +5,7 @@
 //   1. para cada automação ligada (de todas as contas): decidirTick (core) → agenda / roda / pula fora da janela.
 //      A próxima rodada é gravada ANTES de rodar, a partir do horário programado (atraso não desloca a agenda).
 //      "Pausar todas" ligado: não roda, só mantém a agenda andando.
+//   3. teste diário da sessão do Mercado Livre (marketplaces/sessaoMl.ts): expirou → erro + aviso crítico.
 //   2. monitor do WhatsApp: conta com automação ligada que manda no WhatsApp e WhatsApp fora do ar →
 //      aviso crítico (no máximo 1 minuto depois; a regra pede até 5). Voltou → resolve o aviso.
 // recuperarRodadas (ao subir o worker): rodada 'rodando' ficou presa (o processo caiu) → 'interrompida' com motivo;
@@ -41,6 +42,8 @@ export interface DepsAgendador {
   agora: () => number;
   /** Põe a rodada na fila (pg-boss) ou roda em segundo plano (modo sem DATABASE_URL). */
   enfileirarRodada: (p: PedidoRodada) => Promise<void>;
+  /** Teste diário das credenciais que expiram (Mercado Livre). Ausente = não testa. */
+  testeDiario?: () => Promise<void>;
 }
 
 export const CODIGO_ALERTA_WA = 'wa_desconectado';
@@ -75,6 +78,7 @@ export async function tick(deps: DepsAgendador): Promise<{ enfileiradas: PedidoR
     }
   }
   await monitorarWhatsapp(deps).catch((e) => log.erro(`[agendador] monitor do WhatsApp: ${(e as Error).message}`));
+  await deps.testeDiario?.().catch((e) => log.erro(`[agendador] teste diário das credenciais: ${(e as Error).message}`));
   return { enfileiradas };
 }
 
