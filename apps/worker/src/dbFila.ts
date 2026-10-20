@@ -6,6 +6,10 @@ import { checar, type Db } from './db';
 
 /** Item novo da busca. Os campos de preço/oferta vêm do Offer já filtrado. */
 export interface NovoItemFila {
+  /** Só o Disparo manual escolhe o id (o painel mostra a prévia com a mesma semente de variante). */
+  id?: string;
+  /** Texto editado à mão (custom_text). */
+  custom_text?: string | null;
   marketplace: Marketplace;
   external_id: string;
   title: string;
@@ -126,7 +130,7 @@ export async function inserirItens(
   groupId: string,
   itens: NovoItemFila[],
   agoraIso: string,
-  origem: 'busca_manual' | 'automacao' = 'busca_manual',
+  origem: 'busca_manual' | 'automacao' | 'disparo_manual' = 'busca_manual',
 ): Promise<LinhaFila[]> {
   if (!itens.length) return [];
   const linhas = itens.map((i) => ({
@@ -189,6 +193,22 @@ export async function atualizarTextoItem(db: Db, contaId: string, id: string, te
     .eq('account_id', contaId)
     .eq('id', id)
     .in('status', REENVIAVEIS)
+    .select('id');
+  return (checar(r) as unknown[]).length > 0;
+}
+
+/**
+ * Pular = tirar da vez sem apagar: pendente/aprovado → 'pulado' (a rodada só pega pendente/aprovado). Voltar = 'pulado' → 'pendente'.
+ * Usa o status 'pulado' que já existe no banco; item enviando/enviado não muda. false = o item não estava no status esperado.
+ */
+export async function pularItem(db: Db, contaId: string, id: string, pular: boolean): Promise<boolean> {
+  const campos = pular ? { status: 'pulado', error: 'Pulado na Produção' } : { status: 'pendente', error: null };
+  const r = await db
+    .from('queue_items')
+    .update(campos)
+    .eq('account_id', contaId)
+    .eq('id', id)
+    .in('status', pular ? ['pendente', 'aprovado'] : ['pulado'])
     .select('id');
   return (checar(r) as unknown[]).length > 0;
 }

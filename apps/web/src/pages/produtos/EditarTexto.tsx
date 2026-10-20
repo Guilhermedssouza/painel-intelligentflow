@@ -1,4 +1,4 @@
-import { renderizarItemFila } from '@intelligentflow/core';
+import { montarEnvioItem } from '@intelligentflow/core';
 import { Loader2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { HtmlTelegram, TextoWhatsapp } from '@/components/TextoMensagem';
@@ -20,7 +20,7 @@ export function EditarTexto({ item, grupo, aoFechar, aoSalvar }: { item: ItemFil
   const [aviso, setAviso] = useState<Aviso>(null);
 
   const saida = useMemo(
-    () => renderizarItemFila({ templateGrupo: grupo?.template ?? '', textoEditado: texto, item, textosExtras: grupo?.extra_texts ?? {}, canal }),
+    () => montarEnvioItem(item, { template: grupo?.template ?? '', extra_texts: grupo?.extra_texts ?? {}, image_mode: grupo?.image_mode ?? 'foto' }, canal, texto),
     [texto, item, grupo, canal],
   );
 

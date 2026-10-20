@@ -3,6 +3,7 @@
 //
 // POST   /queue/:id/send    Enviar agora: valida a conta → marca 'enviando' → 202 → processa em segundo plano
 // POST   /queue/:id/texto   { texto } editar o texto do item (custom_text; vazio = volta ao template do grupo)
+// POST   /queue/:id/pular   { pular: true | false } tirar da vez (status 'pulado') sem apagar / voltar para a fila
 // DELETE /queue/:id         remover
 // POST   /queue/limpar      { escopo: 'enviados' | 'todos' }
 //
@@ -18,6 +19,7 @@ import {
   finalizarItem,
   haEnvioEmAndamento,
   itemDaConta,
+  pularItem,
   reivindicarItem,
   removerItem,
   removerItens,
@@ -30,6 +32,8 @@ import { inicioDoDiaBrasilia } from '../tempo';
 export interface DepsFila extends DepsEnvio {
   /** Onde o processamento em segundo plano é registrado (o teste espera por ele; produção ignora). */
   segundoPlano: (p: Promise<unknown>) => void;
+  /** Quem divide o "um envio manual por vez por conta" com as rotas do Disparo manual. Ausente = só esta rota. */
+  envios?: EnvioPorConta;
 }
 
 /** Contas com envio manual em andamento (um por vez por conta). */
@@ -49,7 +53,7 @@ const MAX_TEXTO = 6000;
 
 export function rotasFila(deps: DepsFila): Hono<ComConta> {
   const app = new Hono<ComConta>();
-  const envios = new EnvioPorConta();
+  const envios = deps.envios ?? new EnvioPorConta();
   const iso = () => new Date(deps.agora()).toISOString();
 
   app.post('/queue/:id/send', async (c) => {
@@ -123,6 +127,15 @@ export function rotasFila(deps: DepsFila): Hono<ComConta> {
     if (!ehUuid(c.req.param('id'))) return c.json({ ok: false, erro: 'Item não encontrado.' }, 404);
     const ok = await atualizarTextoItem(deps.db, contaId, c.req.param('id'), texto && texto.trim() ? texto : null);
     return ok ? c.json({ ok: true }) : c.json({ ok: false, erro: 'Item não encontrado, ou já enviado/em envio.' }, 404);
+  });
+
+  app.post('/queue/:id/pular', async (c) => {
+    const contaId = contaDaRequisicao(c);
+    const b = (await c.req.json().catch(() => ({}))) as { pular?: unknown };
+    if (typeof b.pular !== 'boolean') return c.json({ ok: false, erro: 'Pedido inválido.' }, 400);
+    if (!ehUuid(c.req.param('id'))) return c.json({ ok: false, erro: 'Item não encontrado.' }, 404);
+    const ok = await pularItem(deps.db, contaId, c.req.param('id'), b.pular);
+    return ok ? c.json({ ok: true }) : c.json({ ok: false, erro: b.pular ? 'Só dá para pular um item pendente.' : 'Esse item não está pulado.' }, 409);
   });
 
   app.delete('/queue/:id', async (c) => {
