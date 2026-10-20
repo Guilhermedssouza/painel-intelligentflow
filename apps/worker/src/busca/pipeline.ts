@@ -71,6 +71,10 @@ export interface ResultadoLoja {
   avisos: string[];
   /** A sessão do navegador da loja (Mercado Livre) venceu durante o link: quem chama marca a credencial e abre o aviso. */
   sessaoExpirada?: boolean;
+  /** Mensagem de sessão expirada, vinda do adaptador (não depende da posição em `avisos`). */
+  mensagemSessao?: string;
+  /** O site respondeu 403 ao gerar link (sessão vencida OU bloqueio): quem chama conta repetições antes de marcar erro. */
+  bloqueio403?: boolean;
 }
 
 export interface ResultadoBusca {
@@ -189,8 +193,12 @@ async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Pro
         if (r.sessaoExpirada) {
           // Só esta loja sai da rodada (aviso, não descarte de produto); os links que já saíram valem.
           resultado.sessaoExpirada = true;
+          resultado.mensagemSessao = r.erro;
           resultado.avisos.push(r.erro ?? 'Sessão expirada.');
           motivos.push('sessao_expirada');
+        } else if (r.bloqueio403) {
+          resultado.bloqueio403 = true;
+          resultado.avisos.push(r.erro ?? 'O site respondeu 403.');
         } else if (r.erro) resultado.avisos.push(`Não consegui gerar o link curto de algumas ofertas: ${r.erro}`);
       } catch (err) {
         // Só o prazo da rodada é isolado aqui: a loja pendurou, o lote fica sem link curto e as outras lojas seguem.
@@ -202,12 +210,12 @@ async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Pro
     }
     for (const a of lote) {
       const link = curtos.get(a.oferta.externalId) ?? a.oferta.affiliateUrl;
-      if (!link && resultado.sessaoExpirada) continue;
+      if (!link && (resultado.sessaoExpirada || resultado.bloqueio403)) continue;
       if (!link) motivos.push('sem_link');
       else if (!linkCurtoOk(link)) motivos.push('link_longo');
       else resultado.aceitas.push({ oferta: a.oferta, link, desconto: a.desconto, origemDesconto: a.origemDesconto, origem: origens.get(a.oferta.externalId) ?? '' });
     }
-    if (resultado.sessaoExpirada) break; // sem sessão, nenhum outro lote consegue link
+    if (resultado.sessaoExpirada || resultado.bloqueio403) break; // sem sessão, nenhum outro lote consegue link
   }
   // O que sobrou sem precisar de link não é descarte: só não coube na quantidade pedida.
   resultado.descartes = contarDescartes(motivos);

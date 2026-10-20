@@ -9,7 +9,7 @@ import type { Marketplace, Offer } from '@intelligentflow/core';
  */
 export type TipoFalha = 'credencial' | 'temporario';
 
-export type ResultadoTeste = { ok: true; mensagem: string } | { ok: false; tipo: TipoFalha; mensagem: string };
+export type ResultadoTeste = { ok: true; mensagem: string } | { ok: false; tipo: TipoFalha; mensagem: string; /** Código cru do erro (ex.: bloqueio_403), para quem decide por contagem. */ codigo?: string };
 
 export class ErroMarketplace extends Error {
   constructor(
@@ -52,10 +52,10 @@ export interface MarketplaceAdapter<C = Campos> {
   search(c: C, busca: Busca): Promise<Offer[]>;
   /**
    * Link de afiliado FINAL (curto), em lote, só para as ofertas que vão entrar na fila (ou aparecer no "Testar busca").
-   * Chave do mapa = externalId. Quem não aparece no mapa não ganhou link curto. `erro` = a loja recusou algum lote. `sessaoExpirada` = a sessão do navegador (Mercado Livre) venceu no meio: o que já saiu em `links` vale, o resto não.
+   * Chave do mapa = externalId. Quem não aparece no mapa não ganhou link curto. `erro` = a loja recusou algum lote. `sessaoExpirada` = a sessão do navegador (Mercado Livre) venceu no meio: o que já saiu em `links` vale, o resto não. `bloqueio403` = o site respondeu 403 (sessão vencida OU bloqueio): o lote parou, quem chama conta quantas vezes seguidas antes de marcar erro.
    * Lojas cujo link da busca já é curto não implementam.
    */
-  linksCurtos?(c: C, ofertas: readonly Offer[]): Promise<{ links: Map<string, string>; erro?: string; sessaoExpirada?: boolean }>;
+  linksCurtos?(c: C, ofertas: readonly Offer[]): Promise<{ links: Map<string, string>; erro?: string; sessaoExpirada?: boolean; bloqueio403?: boolean }>;
   affiliateLink(c: C, offer: Offer): Promise<string>;
   /**
    * Rebusca de UM produto pelo id (item há mais de 2 h na fila, antes de enviar): preço, imagem e disponibilidade.

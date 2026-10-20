@@ -9,7 +9,7 @@ import { credenciaisDaLoja, credencialMarketplace, registrarTesteMarketplace, ty
 import { log } from '../log';
 import type { Adaptadores } from './registro';
 import { abrirCredencial } from './rotas';
-import { PREFIXO_SESSAO_EXPIRADA } from './mercadolivre';
+import { CODIGO_BLOQUEIO_403, PREFIXO_SESSAO_EXPIRADA } from './mercadolivre';
 
 export const CODIGO_ALERTA_ML_SESSAO = 'ml_sessao_expirada';
 export const CODIGO_ALERTA_ML_RECUSADA = 'ml_credencial_recusada';
@@ -19,6 +19,26 @@ export const UM_DIA_MS = 24 * 60 * 60 * 1000;
 export const REPETIR_APOS_FALHA_TEMPORARIA_MS = 60 * 60 * 1000;
 /** De quanto em quanto tempo o agendador olha se há teste vencido (o tick roda todo minuto). */
 export const VARREDURA_MS = 10 * 60 * 1000;
+
+/** Quantos 403 seguidos (teste diário ou rodada) antes de marcar erro e abrir o aviso crítico. */
+export const LIMITE_403_SEGUIDOS = 2;
+const seguidos403 = new Map<string, number>();
+
+/** Registra um 403 da conta; true quando já são `LIMITE_403_SEGUIDOS` seguidos (hora de marcar erro). Contagem só em memória. */
+export function registrar403(contaId: string): boolean {
+  const n = (seguidos403.get(contaId) ?? 0) + 1;
+  if (n >= LIMITE_403_SEGUIDOS) {
+    seguidos403.delete(contaId); // vai marcar erro: a sequência recomeça do zero depois da renovação
+    return true;
+  }
+  seguidos403.set(contaId, n);
+  return false;
+}
+/** Qualquer resposta que não seja 403 quebra a sequência. */
+export const zerar403 = (contaId: string): void => void seguidos403.delete(contaId);
+
+export const MSG_BLOQUEIO_403 =
+  'O Mercado Livre respondeu 403 em chamadas seguidas: a sessão expirou OU o site está bloqueando as chamadas do servidor. Cole o cookie e o X-Csrf-Token de novo; se continuar, avise o desenvolvedor.';
 
 export const ehMensagemSessaoExpirada = (m: string | null | undefined) => !!m && m.startsWith(PREFIXO_SESSAO_EXPIRADA);
 
@@ -87,6 +107,16 @@ export function criarTesteDiarioMl(deps: DepsTesteDiario): () => Promise<void> {
           continue;
         }
         const teste = await adaptador.testCredentials(valido.credencial);
+        if (!teste.ok && teste.codigo === CODIGO_BLOQUEIO_403) {
+          // 403 pode ser bloqueio do site: só vira erro (e aviso crítico) no 2º teste seguido.
+          if (registrar403(c.account_id)) await marcarFalhaMl(deps.db, c.account_id, MSG_BLOQUEIO_403, iso);
+          else {
+            log.aviso(`[mercadolivre] teste diário com 403 (1º): conta=${c.account_id} (nova tentativa em 1 h)`);
+            proximaTentativa.set(c.account_id, agora + REPETIR_APOS_FALHA_TEMPORARIA_MS);
+          }
+          continue;
+        }
+        zerar403(c.account_id);
         if (teste.ok) {
           await registrarTesteMarketplace(deps.db, c.account_id, 'mercadolivre', { ok: true, erro: null, testadoEm: iso, status: 'conectado' });
           await limparAvisosMl(deps.db, c.account_id, iso);

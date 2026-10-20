@@ -2,8 +2,8 @@
 // oficial (com token do app), link de afiliado (short_url) e sessão expirada nos três jeitos que ela aparece.
 
 import { describe, expect, it } from 'vitest';
-import { criarAdaptadorMercadoLivre, normalizarItemMl, PRAZO_LOTE_LINKS_MS, URL_GERAR_LINK, type CredencialMl } from '../src/marketplaces/mercadolivre';
-import { ML_CERTA, SHORT_URL, mlFalso } from './mlFalso';
+import { criarAdaptadorMercadoLivre, limparUrlProduto, normalizarItemMl, PRAZO_LOTE_LINKS_MS, URL_GERAR_LINK, URL_TAGS, VALIDADE_TAG_MS, type CredencialMl } from '../src/marketplaces/mercadolivre';
+import { ML_CERTA, TAG_FICTICIA, mlFalso } from './mlFalso';
 
 const credencial = (extra: Partial<CredencialMl> = {}): CredencialMl => ({ ...ML_CERTA, ...extra });
 const semApp = (): CredencialMl => ({ cookie: ML_CERTA.cookie, csrf_token: ML_CERTA.csrf_token });
@@ -25,14 +25,36 @@ describe('validar', () => {
     const r = adaptador.validar({ cookie: ML_CERTA.cookie, csrf_token: ML_CERTA.csrf_token, client_id: '', client_secret: '' });
     expect(r).toEqual({ ok: true, credencial: { cookie: ML_CERTA.cookie, csrf_token: ML_CERTA.csrf_token } });
   });
-  it('recusa cookie curto ou com acento, token curto e app pela metade', () => {
+  it('recusa cookie curto, token curto e app pela metade', () => {
     expect(adaptador.validar({ cookie: 'curto', csrf_token: ML_CERTA.csrf_token })).toMatchObject({ ok: false });
-    expect(adaptador.validar({ cookie: ML_CERTA.cookie + 'ç', csrf_token: ML_CERTA.csrf_token })).toMatchObject({ ok: false });
     expect(adaptador.validar({ cookie: ML_CERTA.cookie, csrf_token: 'abc' })).toMatchObject({ ok: false });
-    expect(adaptador.validar({ cookie: ML_CERTA.cookie, csrf_token: ML_CERTA.csrf_token, client_id: '1837130730024759' })).toMatchObject({
+    expect(adaptador.validar({ cookie: ML_CERTA.cookie, csrf_token: ML_CERTA.csrf_token, client_id: '1234567890123456' })).toMatchObject({
       ok: false,
       erro: expect.stringContaining('juntos'),
     });
+  });
+
+  const base = '_d2id=abc123; ssid=ghijkl; ' + 'x'.repeat(30);
+  it('cookie com LAST_SEARCH codificado (ASCII): fica inteiro, sem alterar valor', () => {
+    const cookie = `${base}; LAST_SEARCH=escrit%C3%B3rio`;
+    expect(adaptador.validar({ cookie, csrf_token: ML_CERTA.csrf_token })).toMatchObject({ ok: true, credencial: { cookie } });
+  });
+  it('cookie com LAST_SEARCH com acento: descarta SÓ esse par e mantém os outros intactos', () => {
+    const r = adaptador.validar({ cookie: `${base}; LAST_SEARCH=escritório; _csrf=zz9`, csrf_token: ML_CERTA.csrf_token });
+    expect(r).toMatchObject({ ok: true, credencial: { cookie: `${base}; _csrf=zz9` } });
+  });
+  it('o cookie que sai da validação nunca tem caractere acima de 255 (o fetch do Node recusa) nem fora de 0x20–0x7E', async () => {
+    for (const bruto of [`${base}; LAST_SEARCH=escritório`, `LAST_SEARCH=escritório; ${base}`, `${base}; X=日本語; Y=ok`]) {
+      const r = adaptador.validar({ cookie: bruto, csrf_token: ML_CERTA.csrf_token });
+      if (!r.ok) throw new Error(r.erro);
+      expect(/^[\x20-\x7E]+$/.test((r.credencial as CredencialMl).cookie)).toBe(true);
+      // De ponta a ponta: um fetch de verdade recusa cabeçalho com caractere > 255; este não pode recusar.
+      expect(() => new Headers({ cookie: (r.credencial as CredencialMl).cookie })).not.toThrow();
+    }
+    expect(() => new Headers({ cookie: 'LAST_SEARCH=escritório\u0141' })).toThrow(); // prova que o guarda faz sentido
+  });
+  it('se depois de descartar sobrar menos de 20 caracteres, rejeita', () => {
+    expect(adaptador.validar({ cookie: 'a=1; LAST_SEARCH=escritório', csrf_token: ML_CERTA.csrf_token })).toMatchObject({ ok: false });
   });
 });
 
@@ -41,7 +63,7 @@ describe('testCredentials', () => {
     const { f, adaptador } = preparar();
     const r = await adaptador.testCredentials(credencial());
     expect(r).toMatchObject({ ok: true, mensagem: expect.stringContaining('link de afiliado e busca') });
-    const interna = f.chamadas.find((c) => c.url.includes('/affiliates/coupons?items_per_page=14&page=1'))!;
+    const interna = f.chamadas.find((c) => c.url === URL_TAGS)!;
     expect(interna.metodo).toBe('GET');
     expect(interna.headers.authorization).toBeUndefined();
   });
@@ -55,7 +77,7 @@ describe('testCredentials', () => {
 
   it.each([
     ['html_de_login', 'página de login'],
-    ['http_403', 'HTTP 403'],
+    ['http_401', 'HTTP 401'],
     ['redirecionamento', 'mandou para a página de login'],
   ] as const)('sessão expirada (%s): falha como credencial, em português, dizendo como renovar', async (modo, trecho) => {
     const { f, adaptador } = preparar();
@@ -70,9 +92,25 @@ describe('testCredentials', () => {
     expect(f.chamadas.some((c) => c.url.includes('api.mercadolibre.com'))).toBe(false); // nem chega no app
   });
 
-  it('JSON sem total_items não prova sessão válida: erro temporário, não "expirada"', async () => {
+  it('JSON sem `tags` (array) não prova sessão válida: erro temporário, não "expirada"', async () => {
     const a = criarAdaptadorMercadoLivre({ fetchFn: async () => Response.json({ outra: 'coisa' }), pausa: async () => undefined });
     expect(await a.testCredentials(semApp())).toMatchObject({ ok: false, tipo: 'temporario' });
+  });
+
+  it('404 NÃO é sessão expirada: erro temporário dizendo que o endereço de teste pode ter mudado', async () => {
+    const { f, adaptador } = preparar();
+    f.estado.sessao = 'http_404';
+    const r = await adaptador.testCredentials(credencial());
+    expect(r).toMatchObject({ ok: false, tipo: 'temporario', mensagem: expect.stringContaining('o endereço de teste do Mercado Livre pode ter mudado') });
+    if (!r.ok) expect(r.mensagem).not.toContain('expirou');
+  });
+
+  it('403 NÃO é sempre sessão expirada: erro temporário (bloqueio_403) citando as duas causas', async () => {
+    const { f, adaptador } = preparar();
+    f.estado.sessao = 'http_403';
+    const r = await adaptador.testCredentials(credencial());
+    expect(r).toMatchObject({ ok: false, tipo: 'temporario', codigo: 'bloqueio_403' });
+    if (!r.ok) expect(r.mensagem).toMatch(/expirado.*bloqueando/);
   });
 
   it('app recusado (secret errado): falha como credencial citando o Client ID/Secret', async () => {
@@ -90,7 +128,7 @@ describe('search (API oficial, com token do app)', () => {
     const busca = f.chamadas.find((c) => c.url.startsWith('https://api.mercadolibre.com/sites/MLB/search'))!;
     expect(busca.headers.authorization).toMatch(/^Bearer APP_USR-/);
     const q = new URL(busca.url).searchParams;
-    expect([q.get('q'), q.get('limit'), q.get('offset')]).toEqual(['fone bluetooth', '5', '5']);
+    expect([q.get('q'), q.get('limit'), q.get('offset'), q.get('condition')]).toEqual(['fone bluetooth', '5', '5', 'new']);
 
     expect(ofertas.map((o) => o.externalId)).toEqual(['MLB1111111111', 'MLB2222222222', 'MLB5555555555']);
     expect(ofertas[0]).toMatchObject({
@@ -149,25 +187,31 @@ describe('search (API oficial, com token do app)', () => {
 });
 
 describe('normalizarItemMl', () => {
+  const item = { id: 'MLB1', title: 'x', price: 10, permalink: 'https://produto.mercadolivre.com.br/MLB1' };
+  it('descarta o que não é novo; condition ausente é aceito', () => {
+    expect(normalizarItemMl({ ...item, condition: 'used' })).toBeNull();
+    expect(normalizarItemMl({ ...item, condition: 'not_specified' })).toBeNull();
+    expect(normalizarItemMl({ ...item, condition: 'new' })).not.toBeNull();
+    expect(normalizarItemMl(item)).not.toBeNull();
+  });
   it('sem imagem vem com imageUrl vazio (quem descarta é o pipeline)', () => {
     expect(normalizarItemMl({ id: 'MLB1', title: 'x', price: 10, permalink: 'https://produto.mercadolivre.com.br/MLB1' })).toMatchObject({ imageUrl: '' });
   });
 });
 
 describe('linksCurtos (só depois do filtro)', () => {
-  it('publica o short_url COMO VEIO (nunca o long_url) e manda a URL do produto no corpo', async () => {
+  it('publica o short_url COMO VEIO (nunca o long_url); corpo = { urls: [url limpa], tag } com a tag do `tags`', async () => {
     const { f, adaptador } = preparar();
     const r = await adaptador.linksCurtos!(credencial(), [oferta('MLB1'), oferta('MLB2')]);
     expect(r.erro).toBeUndefined();
-    expect(r.links.get('MLB1')).toMatch(/^https:\/\/meli\.la\/1/);
-    expect(r.links.get('MLB2')).toMatch(/^https:\/\/meli\.la\/2/);
+    expect(r.links.get('MLB1')).toMatch(/^https:\/\/meli\.la\/1AbC1xYz$/);
+    expect(r.links.get('MLB2')).toMatch(/^https:\/\/meli\.la\/2AbC1xYz$/);
     for (const l of r.links.values()) expect(l).not.toContain('matt_');
     const post = f.chamadas.filter((c) => c.url === URL_GERAR_LINK);
     expect(post).toHaveLength(2);
-    expect(JSON.parse(post[0]!.corpo!)).toEqual({ url: 'https://produto.mercadolivre.com.br/MLB1-_JM' });
+    expect(JSON.parse(post[0]!.corpo!)).toEqual({ urls: ['https://produto.mercadolivre.com.br/MLB1-_JM'], tag: TAG_FICTICIA });
     expect(post[0]!.headers['x-csrf-token']).toBe(ML_CERTA.csrf_token);
     expect(post[0]!.headers.authorization).toBeUndefined();
-    expect(SHORT_URL).toMatch(/meli\.la/);
   });
 
   it('resposta sem short_url: aquele item fica sem link e o resto do lote segue', async () => {
@@ -212,6 +256,83 @@ describe('linksCurtos (só depois do filtro)', () => {
   });
 });
 
+describe('createLink: URL limpa, uma por chamada, tag do `tags`, uma tentativa só', () => {
+  it('limpa ?query e #fragmento (só esquema + host + caminho)', async () => {
+    expect(limparUrlProduto('https://www.mercadolivre.com.br/p/MLB123?pdp_filters=item_id%3AMLB1&a=b#polycard')).toBe('https://www.mercadolivre.com.br/p/MLB123');
+    const { f, adaptador } = preparar();
+    const o = { ...oferta('MLB1'), url: 'https://www.mercadolivre.com.br/p/MLB1?pdp_filters=x#frag' };
+    const r = await adaptador.linksCurtos!(credencial(), [o]);
+    expect(r.links.size).toBe(1); // o falso devolve 400 se a URL tiver ? ou #
+    expect(JSON.parse(f.chamadas.find((c) => c.url === URL_GERAR_LINK)!.corpo!).urls).toEqual(['https://www.mercadolivre.com.br/p/MLB1']);
+  });
+
+  it('origin_url sem https:// na resposta não atrapalha (não comparamos por igualdade)', async () => {
+    const { adaptador } = preparar();
+    const r = await adaptador.linksCurtos!(credencial(), [oferta('MLB1')]);
+    expect(r.links.get('MLB1')).toMatch(/^https:\/\/meli\.la\//);
+  });
+
+  it('total_error > 0 ou urls vazia: falha só daquele item (sem_short_url)', async () => {
+    const { f, adaptador } = preparar();
+    f.estado.semShortUrl.add('MLB2');
+    const r = await adaptador.linksCurtos!(credencial(), [oferta('MLB2')]);
+    expect(r.links.size).toBe(0);
+    expect(r.erro).toContain('short_url');
+    const c = criarAdaptadorMercadoLivre({
+      fetchFn: async (u) => (String(u).endsWith('/tags') ? Response.json({ tags: [{ tag: TAG_FICTICIA, in_use: true }] }) : Response.json({ status: 200, urls: [{ short_url: 'https://meli.la/x' }], total_error: 1 })),
+      pausa: async () => undefined,
+    });
+    expect((await c.linksCurtos!(semApp(), [oferta('MLB1')])).links.size).toBe(0);
+  });
+
+  it('a tag vem do `tags` (a in_use) e fica em memória por 1 h: um GET de tags para vários links', async () => {
+    let agora = 5_000_000;
+    const { f, adaptador } = preparar(() => agora);
+    await adaptador.linksCurtos!(credencial(), [oferta('MLB1'), oferta('MLB2')]);
+    await adaptador.linksCurtos!(credencial(), [oferta('MLB3')]);
+    expect(f.tagsPedidas()).toBe(1);
+    agora += VALIDADE_TAG_MS + 1;
+    await adaptador.linksCurtos!(credencial(), [oferta('MLB4')]);
+    expect(f.tagsPedidas()).toBe(2);
+  });
+
+  it('conta sem tag: erro claro em português, sem chamar o createLink', async () => {
+    const { f, adaptador } = preparar();
+    f.estado.tagsVazias = true;
+    await expect(adaptador.affiliateLink(credencial(), oferta('MLB1'))).rejects.toMatchObject({ codigo: 'sem_tag', mensagem: expect.stringContaining('não tem tag de afiliado') });
+    expect(f.linksPedidos()).toBe(0);
+  });
+
+  it('o POST do createLink tem UMA tentativa só (timeout ambíguo pode ter criado o link); o GET de tags repete', async () => {
+    let posts = 0;
+    let gets = 0;
+    const a = criarAdaptadorMercadoLivre({
+      fetchFn: async (_u, init) => {
+        if (init?.method === 'POST') {
+          posts++;
+          throw new TypeError('fetch failed');
+        }
+        gets++;
+        if (gets === 1) throw new TypeError('fetch failed');
+        return Response.json({ tags: [{ tag: TAG_FICTICIA, in_use: true }] });
+      },
+      pausa: async () => undefined,
+    });
+    const r = await a.linksCurtos!(semApp(), [oferta('MLB1')]);
+    expect(r.links.size).toBe(0);
+    expect(posts).toBe(1);
+    expect(gets).toBe(2);
+  });
+
+  it('403 no createLink para o lote e sinaliza bloqueio403 (sem marcar sessão expirada)', async () => {
+    const { f, adaptador } = preparar();
+    f.estado.sessao = 'http_403';
+    const r = await adaptador.linksCurtos!(credencial(), [oferta('MLB1'), oferta('MLB2')]);
+    expect(r).toMatchObject({ bloqueio403: true });
+    expect(r.sessaoExpirada).toBeUndefined();
+  });
+});
+
 describe('affiliateLink', () => {
   it('gera o link curto de um produto', async () => {
     const { adaptador } = preparar();
@@ -219,7 +340,7 @@ describe('affiliateLink', () => {
   });
   it('sessão expirada sobe como erro de credencial "sessao_expirada"', async () => {
     const { f, adaptador } = preparar();
-    f.estado.sessao = 'http_403';
+    f.estado.sessao = 'http_401';
     await expect(adaptador.affiliateLink(credencial(), oferta('MLB9'))).rejects.toMatchObject({ tipo: 'credencial', codigo: 'sessao_expirada' });
   });
 });

@@ -107,7 +107,7 @@ export function rotasBusca(deps: DepsBusca): Hono<ComConta> {
       const r = await executarBusca({ grupo, lojas, quantidade, filtroRapido, anteriores, anterioresDestinos, categoriaAliExpress, agora });
 
       for (const l of r.lojas) {
-        if (l.sessaoExpirada) await marcarFalhaMl(deps.db, contaId, l.avisos[0] ?? 'A sessão do Mercado Livre expirou.', agora.toISOString());
+        if (l.sessaoExpirada) await marcarFalhaMl(deps.db, contaId, l.mensagemSessao ?? 'A sessão do Mercado Livre expirou.', agora.toISOString());
       }
 
       if (r.lojas.every((l) => l.erro)) {

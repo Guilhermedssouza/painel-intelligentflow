@@ -59,7 +59,7 @@ import {
   type DepsEnvio,
 } from '../envio/enviarItem';
 import { log } from '../log';
-import { marcarFalhaMl, sessaoMlExpirada } from '../marketplaces/sessaoMl';
+import { MSG_BLOQUEIO_403, marcarFalhaMl, registrar403, sessaoMlExpirada, zerar403 } from '../marketplaces/sessaoMl';
 import { TIMEOUT_CHAMADA_RODADA_MS } from '../marketplaces/comTimeout';
 import { lojaPronta, type LojaPronta } from '../marketplaces/lojaPronta';
 import type { Adaptadores } from '../marketplaces/registro';
@@ -372,10 +372,18 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
         if (l.erro) nota(ctx, `${marketplaceInfo(l.marketplace).nome}: ${l.erro}`);
         if (l.sessaoExpirada) {
           nota(ctx, 'Mercado Livre: sessão expirada durante a rodada. A rodada seguiu com as outras lojas; renove o cookie em Marketplaces.');
-          await marcarFalhaMl(deps.db, contaId, l.avisos[0] ?? 'A sessão do Mercado Livre expirou.', new Date(deps.agora()).toISOString()).catch((e) =>
+          zerar403(contaId);
+          await marcarFalhaMl(deps.db, contaId, l.mensagemSessao ?? 'A sessão do Mercado Livre expirou.', new Date(deps.agora()).toISOString()).catch((e) =>
             log.erro(`[automacao] não consegui marcar a sessão do Mercado Livre como expirada: ${(e as Error).message}`),
           );
-        }
+        } else if (l.bloqueio403) {
+          nota(ctx, 'Mercado Livre: o site respondeu 403 ao gerar links (sessão vencida ou bloqueio). Os links dessa rodada ficaram de fora.');
+          if (registrar403(contaId)) {
+            await marcarFalhaMl(deps.db, contaId, MSG_BLOQUEIO_403, new Date(deps.agora()).toISOString()).catch((e) =>
+              log.erro(`[automacao] não consegui marcar o bloqueio do Mercado Livre: ${(e as Error).message}`),
+            );
+          }
+        } else if (l.marketplace === 'mercadolivre' && l.aceitas.length > 0) zerar403(contaId); // gerou link: a sequência de 403 acabou
       }
       for (const a of aceitas) if (a.origem) ctx.origens.add(a.origem);
       if (categoriaAliExpress) ctx.origens.add(categoriaAliExpress);

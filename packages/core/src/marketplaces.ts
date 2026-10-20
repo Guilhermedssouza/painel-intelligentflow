@@ -115,7 +115,7 @@ export const MARKETPLACES: readonly MarketplaceInfo[] = [
       },
     ],
     campos: [
-      { chave: 'client_id', rotulo: 'Client ID do app', segredo: false, obrigatorio: false, placeholder: 'ex: 1837130730024759', bloco: BLOCO_ML_APP },
+      { chave: 'client_id', rotulo: 'Client ID do app', segredo: false, obrigatorio: false, placeholder: 'ex: 1234567890123456', bloco: BLOCO_ML_APP },
       { chave: 'client_secret', rotulo: 'Client Secret do app', segredo: true, obrigatorio: false, bloco: BLOCO_ML_APP },
       {
         chave: 'cookie',
@@ -124,7 +124,7 @@ export const MARKETPLACES: readonly MarketplaceInfo[] = [
         obrigatorio: true,
         tipo: 'textarea',
         bloco: BLOCO_ML_SESSAO,
-        ajuda: 'Texto longo (mais de 3 mil caracteres). No DevTools (F12) → aba Network, clique em qualquer chamada para mercadolivre.com.br/affiliate-program/… → Request Headers → copie o valor inteiro de "Cookie".',
+        ajuda: 'Texto longo (mais de 3 mil caracteres). No gerador de afiliados, gere um link com o DevTools (F12) aberto na aba Network, clique na chamada "createLink" → Request Headers → copie o valor inteiro de "Cookie". Se tiver acento em algum cookie (ex.: LAST_SEARCH), o painel descarta só esse.',
       },
       {
         chave: 'csrf_token',
@@ -132,7 +132,7 @@ export const MARKETPLACES: readonly MarketplaceInfo[] = [
         segredo: true,
         obrigatorio: true,
         bloco: BLOCO_ML_SESSAO,
-        ajuda: 'Na mesma chamada, em Request Headers, copie o valor de "X-Csrf-Token". Não é o cookie "_csrf": é um valor diferente.',
+        ajuda: 'Na mesma chamada "createLink", em Request Headers, copie o valor de "X-Csrf-Token". Não é o cookie "_csrf": é um valor diferente.',
       },
     ],
     avisoCartao:
@@ -145,10 +145,10 @@ export const MARKETPLACES: readonly MarketplaceInfo[] = [
     ondeEncontrar: {
       titulo: 'Onde encontrar o cookie e o X-Csrf-Token (DevTools)',
       passos: [
-        'No navegador, entre em mercadolivre.com.br/afiliados com a conta de afiliado.',
+        'No navegador, entre no gerador de afiliados do Mercado Livre (mercadolivre.com.br/afiliados) com a conta de afiliado.',
         'Abra as ferramentas do navegador (F12) e vá na aba Network (Rede).',
-        'Recarregue a página e clique em qualquer chamada para mercadolivre.com.br/affiliate-program/api/… (filtre por "affiliate").',
-        'Em Headers → Request Headers, copie o valor inteiro de "Cookie" e o valor de "X-Csrf-Token" e cole nos dois campos.',
+        'No gerador, cole o endereço de um produto e gere o link. Na aba Network, clique na chamada "createLink" (filtre por "createLink").',
+        'Em Headers → Request Headers, copie o valor inteiro de "Cookie" e o valor de "X-Csrf-Token" e cole nos dois campos. A tag de afiliado o painel descobre sozinho.',
         'Quando o painel avisar "sessão expirada", repita estes passos. Client ID e Secret do app (bloco de cima): developers.mercadolivre.com.br → Minhas aplicações → seu app.',
       ],
     },

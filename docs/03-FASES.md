@@ -304,12 +304,15 @@ Aceite:
 
 Dividida em **7A (Mercado Livre)** e **7B (Amazon)**, como nas Fases 2, 3 e 4. A sessão de descoberta do Mercado Livre foi feita ao vivo em 16/10/2026 (DevTools, conta real) e está registrada abaixo; a da Amazon **não foi feita**.
 
-### Fase 7A — Mercado Livre (código pronto em 17/10/2026; sem chamada real ao Mercado Livre — adaptador `experimental`)
+### Fase 7A — Mercado Livre (código em 17/10/2026, endereços corrigidos em 20/10/2026; sem chamada real feita pelo sandbox — adaptador `experimental`)
 
 **Descoberta de 16/10/2026 (confirmada ao vivo, não redescobrir):**
 - Não existe API de afiliados do ML. Os escopos do app de desenvolvedor (`CDs IntelligentFlow`) são todos do lado vendedor.
-- Três endpoints internos em `www.mercadolivre.com.br`, autenticados por `Cookie` + `X-Csrf-Token` (sem `Authorization`; o token **não** é o cookie `_csrf`): `POST /affiliate-program/api/v2/stripe/user/links` (gera link), `GET /affiliate-program/api/affiliates/coupons?items_per_page=14&page=N` (catálogo de cupons) e `POST /affiliate-program/api/affiliates/create-code` (corpo `{"couponId","code"}`). **A 7A usa só o primeiro** (e o segundo, só como teste barato de sessão).
-- A resposta do gerador traz `short_url` (meli.la), `long_url` (com `ref` cifrado pelo servidor: **não dá para montar o link à mão** e os termos proíbem editar), `origin_url`, `list_url`... Publicamos o `short_url` como veio. Cada link gerado cria um item na wishlist da conta.
+- Endpoints internos em `www.mercadolivre.com.br`, autenticados por `Cookie` + `X-Csrf-Token` (sem `Authorization`; o token **não** é o cookie `_csrf`). **Corrigido em 20/10/2026 (validação ao vivo na conta real, DevTools):**
+  - `GET /affiliate-program/api/v2/stripe/user/tags` → `{"tags":[{"tag","in_use","generated_date"}]}`. Usado como **teste de sessão** e como **fonte da tag** (a `in_use: true`, senão a primeira; cache em memória 1 h). O dono não digita a tag.
+  - `POST /affiliate-program/api/v2/affiliates/createLink`, corpo `{"urls":["<url limpa>"],"tag":"<tag>"}` → `{"status":200,"urls":[{"short_url","long_url","origin_url",...}],"total_items","total_success","total_error"}`. Uma URL por chamada; URL só com `esquema+host+caminho` (sem `?query` nem `#`); `origin_url` pode vir sem `https://`.
+  - **Não usar:** `GET /affiliate-program/api/affiliates/coupons?...` (e a variante `/v2/`) → **404** em 20/10 (era o teste de sessão de 16/10; "Testar e Salvar" nunca passava). `POST /affiliate-program/api/v2/stripe/user/links` → o próprio site levou **400** (`invalid_characters_in_input`) com corpo de 3 campos (`url`, `tag`, `buy_box_winner`) e URL longa de catálogo (`/p/MLB...?pdp_filters=...`).
+  - `create-code` (cupons) segue só visto em 16/10, fora da 7A. A questão `in_use` dos **cupons** continua em aberto; em `stripe/user/tags`, `in_use: true` = "tag em uso" (outro objeto, observação, não conclusão).
 - Busca na API oficial (`api.mercadolibre.com`) **sem token devolve 403**: o caminho é OAuth com o app do dono.
 - Cupons (fase futura): o servidor ignora `items_per_page` > 14, não há filtro por seller, ~9 mil cupons (~640 páginas, ~400 ms entre páginas), `create-code` devolve `USER_ALREADY_ALIAS_COUPON` se já gerado. **Aberto:** `in_use` pode significar "já resgatado" ou "campanha ativa" — não assumir nenhum dos dois.
 
@@ -317,9 +320,19 @@ Dividida em **7A (Mercado Livre)** e **7B (Amazon)**, como nas Fases 2, 3 e 4. A
 - [x] **Credenciais em dois blocos** (`mercadolivre` no catálogo do core): app de desenvolvedor (`client_id` público, `client_secret` secreto, **opcionais**) e sessão do navegador (`cookie` em `textarea` e `csrf_token`, secretos, **obrigatórios**). Mesmo padrão da 3A: AES-256-GCM, só grava se o teste passar, nunca volta ao painel. Cookie de 3,5 KB testado contra o `bodyLimit` de 64 KB. Card e modal explicam que os valores saem do DevTools (aba Network) e **expiram**. (17/10/2026)
 - [x] **Adaptador `mercadolivre`** (`apps/worker/src/marketplaces/mercadolivre.ts`), `experimental`: busca por palavra-chave via API oficial com token do app (`client_credentials`, em memória, renovado ao vencer), preço/preço antigo em centavos, `sold_quantity` → vendas, sem nota (a busca do ML não traz). Link = URL do produto, **sem tag**. (17/10/2026)
 - [x] **Link de afiliado só depois do filtro** (`linksCurtos`, uma chamada por item aprovado, 400 ms entre elas, prazo do lote 28 s < 35 s da rodada); usa `short_url`; sem `short_url` = falha só daquele item. (17/10/2026)
-- [x] **Sessão expirada**: detectada por 401/403, redirecionamento ao login e HTML de login com status 200. "Testar de novo"/salvar → mensagem em português com o passo a passo; teste **diário** no agendador; credencial vira `erro` + aviso crítico `ml_sessao_expirada` (fecha sozinho ao colar de novo). Na rodada só o ML sai (motivo próprio "Sessão do Mercado Livre expirada" no resumo, nota, não conta como descarte de produto). Sem migration: reaproveita `status = 'erro'` + `last_error` e a tabela `alerts`. (17/10/2026)
+- [x] **Sessão expirada**: detectada por 401, redirecionamento ao login e HTML de login com status 200. "Testar de novo"/salvar → mensagem em português com o passo a passo; teste **diário** no agendador; credencial vira `erro` + aviso crítico `ml_sessao_expirada` (fecha sozinho ao colar de novo). Na rodada só o ML sai (motivo próprio "Sessão do Mercado Livre expirada" no resumo, nota, não conta como descarte de produto). Sem migration: reaproveita `status = 'erro'` + `last_error` e a tabela `alerts`. (17/10/2026)
 
-**Pendente da 7A (só o dono consegue, com a conta real):** ver "Como validar em produção" no PR. Em especial: (1) o **nome do campo da URL** no corpo do POST de links (`CAMPO_URL_NO_CORPO = 'url'` é suposição: só a resposta foi capturada); (2) se o app aceita `client_credentials` e se a busca autenticada traz `original_price`; (3) se o `Referer`/`Origin`/`User-Agent` que mandamos bastam para o ML não bloquear; (4) imagem: a busca só dá miniatura (`thumbnail`, `-I.jpg`); (5) sem rebusca por id (`buscarPorId`) e sem modo geral para o ML. Se a busca autenticada **não** trouxer `original_price`, entra o caminho B (ScrapingAnt sobre `/ofertas`, com os dois bugs já pagos: fronteira de classe no regex e vendas abreviadas "5mil/1M" no texto de acessibilidade).
+**Correção de 20/10/2026 (branch `fix/7a-ml-endpoints`):**
+- [x] Link pelo `createLink` (uma URL limpa por chamada, tag vinda do `tags`, **uma tentativa só** no POST, log de quantos links por rodada). (20/10/2026)
+- [x] Teste de sessão no `tags`: 401/login = sessão expirada; **404 = erro temporário** ("o endereço de teste pode ter mudado"); **403 = temporário `bloqueio_403`** (pode ser bloqueio do site) e só marca erro + aviso crítico no **2º seguido** (teste diário ou rodada; contagem em memória, sem migration). (20/10/2026)
+- [x] Cookie com caractere fora de 0x20–0x7E (ex.: `LAST_SEARCH=escritório`): descarta só esse par `nome=valor`; rejeita só se sobrar < 20 caracteres. (20/10/2026)
+- [x] Revisão do PR #10: `condition=new` na busca e no `normalizarItemMl`; `mensagemSessao` explícita no `ResultadoLoja` (não usa mais `avisos[0]`). (20/10/2026)
+
+**NÃO CONFIRMADO (adaptador continua `experimental`):**
+1. Se o `createLink` aceita o `permalink` da API de busca (`https://produto.mercadolivre.com.br/MLB-...-_JM`, outro subdomínio): o dono só viu aceitar URL de `www.mercadolivre.com.br`.
+2. Se `tags` e `createLink` respondem quando chamados da **VPS** (WAF), e se `tags` exige o `X-Csrf-Token`.
+3. Tamanho máximo do lote de `urls` (por isso uma por chamada).
+4. Se o app aceita `client_credentials` e se a busca autenticada traz `original_price`; se `Referer`/`Origin`/`User-Agent` bastam; imagem só miniatura (`thumbnail`, `-I.jpg`); sem rebusca por id (`buscarPorId`) e sem modo geral para o ML. Se a busca não trouxer `original_price`, entra o caminho B (ScrapingAnt sobre `/ofertas`, com os dois bugs já pagos: fronteira de classe no regex e vendas abreviadas "5mil/1M").
 
 **Fora da 7A:** cupons do ML (catálogo + `create-code` + armazenamento), extensão do Chrome / página Extensão, renovação automática de cookie, Amazon.
 

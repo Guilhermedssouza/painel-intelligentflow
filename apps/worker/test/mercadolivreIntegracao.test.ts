@@ -77,7 +77,7 @@ describe('credencial do Mercado Livre', () => {
     const t = preparar();
     await t.salvar();
     t.passar(11_000);
-    t.f.estado.sessao = 'http_403';
+    t.f.estado.sessao = 'http_401';
     const r = await t.pedir(A, 'POST', '/credentials/mercadolivre/retest');
     expect(r.status).toBe(400);
     expect(t.linha()).toMatchObject({ status: 'erro', last_test_ok: false, last_error: expect.stringContaining('A sessão do Mercado Livre expirou') });
@@ -96,7 +96,7 @@ describe('credencial do Mercado Livre', () => {
     const t = preparar();
     await t.salvar();
     t.passar(11_000);
-    t.f.estado.sessao = 'http_403';
+    t.f.estado.sessao = 'http_401';
     await t.pedir(A, 'POST', '/credentials/mercadolivre/retest');
     expect(t.linha(B.conta)).toBeUndefined();
     expect(t.alertas(B.conta)).toHaveLength(0);
@@ -124,6 +124,38 @@ describe('teste diário da sessão', () => {
     t.passar(VARREDURA_MS + 1);
     await testar();
     expect(t.alertas()).toHaveLength(1);
+  });
+
+  it('403 no teste diário: o 1º só tenta de novo em 1 h; o 2º seguido marca erro e abre o aviso', async () => {
+    const t = preparar();
+    await t.salvar();
+    const testar = t.diario();
+    t.f.estado.sessao = 'http_403';
+    t.passar(UM_DIA_MS + 1);
+    await testar();
+    expect(t.linha()).toMatchObject({ status: 'conectado' });
+    expect(t.alertas()).toHaveLength(0);
+    t.passar(REPETIR_APOS_FALHA_TEMPORARIA_MS + VARREDURA_MS + 1);
+    await testar();
+    expect(t.linha()).toMatchObject({ status: 'erro', last_error: expect.stringContaining('403') });
+    expect(t.alertas()).toHaveLength(0); // o aviso de bloqueio é o de "credencial recusada", não o de sessão
+    expect(t.banco.linhas('alerts').filter((a) => a.account_id === A.conta)).toHaveLength(1);
+  });
+
+  it('403 seguido de teste bom zera a contagem: um 403 depois não marca erro', async () => {
+    const t = preparar();
+    await t.salvar();
+    const testar = t.diario();
+    t.f.estado.sessao = 'http_403';
+    t.passar(UM_DIA_MS + 1);
+    await testar();
+    t.f.estado.sessao = 'valida';
+    t.passar(REPETIR_APOS_FALHA_TEMPORARIA_MS + VARREDURA_MS + 1);
+    await testar();
+    t.f.estado.sessao = 'http_403';
+    t.passar(UM_DIA_MS + 1);
+    await testar();
+    expect(t.linha()).toMatchObject({ status: 'conectado' });
   });
 
   it('sessão boa: renova a data do último teste e não abre aviso', async () => {
@@ -182,7 +214,7 @@ describe('busca manual: link só para quem passou no filtro', () => {
     const t = preparar();
     await t.salvar();
     t.passar(11_000);
-    t.f.estado.sessao = 'http_403';
+    t.f.estado.sessao = 'http_401';
     const g = await t.grupo({ min_discount: 30 });
     const r = await t.pedir(A, 'POST', '/search', { group_id: g, marketplace: 'todos', quantidade: 10 });
     const c = await json(r);
@@ -210,7 +242,7 @@ describe('rodada da automação: sessão expirada descarta só o Mercado Livre',
 
   it('sessão cai no meio da rodada: conclui (não aborta), motivo próprio, nota, aviso e credencial em ERRO', async () => {
     const t = await comRodada();
-    t.f.estado.sessao = 'http_403';
+    t.f.estado.sessao = 'http_401';
     const r = await t.rodar();
     expect(r).toMatchObject({ iniciada: true, status: 'concluida' });
     const x = run(t, (r as { runId: string }).runId);
@@ -221,9 +253,20 @@ describe('rodada da automação: sessão expirada descarta só o Mercado Livre',
     expect(t.alertas()).toHaveLength(1);
   });
 
-  it('rodada seguinte, com a credencial já em ERRO: nem tenta o Mercado Livre e diz o motivo no resumo', async () => {
+  it('403 ao gerar link na rodada: só o 2º seguido marca erro; a nota explica; a mensagem de sessão não vem de avisos[0]', async () => {
     const t = await comRodada();
     t.f.estado.sessao = 'http_403';
+    const r1 = await t.rodar();
+    expect(JSON.stringify(run(t, (r1 as { runId: string }).runId).notes)).toMatch(/respondeu 403/);
+    expect(t.linha()).toMatchObject({ status: 'conectado' });
+    const r2 = await t.rodar();
+    expect(r2).toMatchObject({ iniciada: true });
+    expect(t.linha()).toMatchObject({ status: 'erro', last_error: expect.stringContaining('403') });
+  });
+
+  it('rodada seguinte, com a credencial já em ERRO: nem tenta o Mercado Livre e diz o motivo no resumo', async () => {
+    const t = await comRodada();
+    t.f.estado.sessao = 'http_401';
     await t.rodar();
     const chamadasAntes = t.f.chamadas.length;
     const r = await t.rodar();
@@ -236,7 +279,7 @@ describe('rodada da automação: sessão expirada descarta só o Mercado Livre',
 
   it('abrirCredencial segue abrindo a credencial em ERRO (dá para renovar sem perder o app)', async () => {
     const t = await comRodada();
-    t.f.estado.sessao = 'http_403';
+    t.f.estado.sessao = 'http_401';
     await t.rodar();
     const l = t.linha()!;
     const salva = { publicos: l.public_fields as Record<string, string>, segredo: { ciphertext: deBytea(l.secret_ciphertext), iv: deBytea(l.secret_iv), tag: deBytea(l.secret_tag) }, status: 'erro', last_test_at: null, last_error: null };

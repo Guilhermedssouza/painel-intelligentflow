@@ -10,16 +10,18 @@ export interface OpcoesHttp {
   timeoutMs?: number;
   /** Nome da loja para a mensagem de erro. */
   loja: string;
+  /** Tentativas máximas (padrão 2). POST que cria algo no servidor usa 1: um timeout ambíguo pode ter criado o recurso. */
+  tentativas?: number;
 }
 
 /**
  * Faz a chamada e devolve o JSON. `montar` é chamado a cada tentativa (a Shopee assina com o horário).
- * Lança ErroMarketplace('temporario') em rede/timeout/5xx depois da segunda tentativa.
+ * Lança ErroMarketplace('temporario') em rede/timeout/5xx depois da última tentativa.
  */
 export async function chamarJson(montar: () => { url: string; init?: RequestInit }, o: OpcoesHttp): Promise<{ status: number; json: unknown }> {
   const fetchFn = o.fetchFn ?? fetch;
   let ultimo = '';
-  for (let tentativa = 1; tentativa <= 2; tentativa++) {
+  for (let tentativa = 1; tentativa <= (o.tentativas ?? 2); tentativa++) {
     const { url, init } = montar();
     let r: Response;
     try {
