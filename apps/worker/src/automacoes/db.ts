@@ -243,7 +243,14 @@ export async function reservarItens(
   }
   // `excluir`: itens do Mercado Livre que ESTA rodada acabou de coletar. A coleta não envia nada: eles esperam a próxima rodada.
   const elegiveis = candidatos.filter((c) => !d.excluir?.includes(c.id));
-  const ordem = [...elegiveis.filter((c) => d.primeiro.includes(c.id)), ...elegiveis.filter((c) => !d.primeiro.includes(c.id))];
+  // Ordem: 1º o que o dono APROVOU na mão (esperou e foi liberado de propósito; sem isso os itens frescos de outras lojas
+  // ocupam todas as vagas da rodada e o aprovado nunca sai), 2º os frescos desta rodada, 3º o resto pela idade.
+  const aprovadoNaMao = (c: LinhaFila) => c.status === 'aprovado';
+  const ordem = [
+    ...elegiveis.filter(aprovadoNaMao),
+    ...elegiveis.filter((c) => !aprovadoNaMao(c) && d.primeiro.includes(c.id)),
+    ...elegiveis.filter((c) => !aprovadoNaMao(c) && !d.primeiro.includes(c.id)),
+  ];
   const reservados: Reservado[] = [];
   for (const c of ordem) {
     if (reservados.length >= d.limite) break;
