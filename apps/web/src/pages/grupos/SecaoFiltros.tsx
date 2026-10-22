@@ -45,6 +45,9 @@ function BlocoMercadoLivre({ f, set }: { f: EstadoForm; set: (p: Partial<EstadoF
       <div>
         <p className="text-sm font-medium">Categorias e Subcategorias do Mercado Livre</p>
         <p className="text-xs text-muted-foreground">Até 3 categorias principais, até 5 subcategorias cada. O robô alterna entre elas a cada disparo. Use os códigos MLB (ex.: MLB1051).</p>
+        <p className="mt-1 text-xs text-warning">
+          Atenção: código errado NÃO dá erro. O Mercado Livre ignora e devolve os mais vendidos gerais. Teste o código em Marketplaces → Testar busca e confira o primeiro produto. O rodízio só vale em grupo sem palavras-chave; a coleta do Mercado Livre acontece no máximo a cada 12 horas.
+        </p>
       </div>
       {cats.map((c, i) => (
         <div key={i} className="grid gap-2 sm:grid-cols-[10rem_1fr_auto]">
@@ -65,11 +68,9 @@ function BlocoMercadoLivre({ f, set }: { f: EstadoForm; set: (p: Partial<EstadoF
           <Plus /> Adicionar categoria
         </Button>
       )}
-      <Campo id="ml-promo" rotulo="Tipo de promoção" ajuda="Opcional. Pode ser combinada com a categoria.">
-        <Select id="ml-promo" value={f.ml_promotion_type} onChange={(e) => set({ ml_promotion_type: e.target.value as TipoPromocaoMl })}>
-          <option value="todas">Todas as promoções</option>
-          <option value="relampago">Oferta relâmpago</option>
-          <option value="do_dia">Oferta do dia</option>
+      <Campo id="ml-promo" rotulo="Tipo de promoção" ajuda="Indisponível por enquanto: depende da página de ofertas do Mercado Livre, que ainda não é uma fonte estável.">
+        <Select id="ml-promo" value={f.ml_promotion_type} disabled onChange={(e) => set({ ml_promotion_type: e.target.value as TipoPromocaoMl })}>
+          <option value="todas">Indisponível por enquanto</option>
         </Select>
       </Campo>
     </div>

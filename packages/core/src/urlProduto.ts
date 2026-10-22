@@ -1,5 +1,6 @@
 // Disparo manual: endereço COMPLETO da página do produto → loja + id. Função pura, sem rede.
-// Link curto (s.shopee.com.br, a.aliexpress.com…) NÃO é resolvido: seguir redirecionamento é decisão de outra fase.
+// Link curto (s.shopee.com.br, a.aliexpress.com…) NÃO é resolvido aqui (esta função é pura, sem rede): o worker segue o redirecionamento
+// (apps/worker/src/manual/linkCurto.ts, só nesses dois hosts) e passa o endereço final para cá.
 // Só AliExpress e Shopee têm `buscarPorId` hoje; as outras lojas respondem "ainda não suportado".
 
 import type { Marketplace } from './types';

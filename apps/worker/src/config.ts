@@ -13,6 +13,14 @@ export interface Config {
   urlWebhookWa: string;
   /** Postgres do Supabase direto (pooler em modo SESSÃO, porta 5432) para o pg-boss. Sem ela: agendador em memória. */
   databaseUrl?: string;
+  /** Intervalo mínimo entre coletas do Mercado Livre por grupo, em horas (ML_COLETA_INTERVALO_HORAS, padrão 12). */
+  mlColetaIntervaloHoras: number;
+}
+
+/** Horas positivas (aceita fração); vazio ou inválido volta ao padrão. */
+function lerHoras(valor: string | undefined, padrao: number): number {
+  const n = Number(valor);
+  return valor && Number.isFinite(n) && n > 0 ? n : padrao;
 }
 
 /** Lê e valida o ambiente. Falta algo → erro com a lista do que falta (o container para e mostra no log). */
@@ -32,5 +40,6 @@ export function lerConfig(env: NodeJS.ProcessEnv = process.env): Config {
       : undefined,
     urlWebhookWa: (env.WA_WEBHOOK_URL || 'http://if-worker:3000').replace(/\/+$/, ''),
     databaseUrl: env.DATABASE_URL || undefined,
+    mlColetaIntervaloHoras: lerHoras(env.ML_COLETA_INTERVALO_HORAS, 12),
   };
 }

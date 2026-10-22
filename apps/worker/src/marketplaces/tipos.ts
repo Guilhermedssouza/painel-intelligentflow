@@ -28,6 +28,8 @@ export interface Busca {
   keyword: string;
   limite: number;
   pagina?: number;
+  /** Só o Mercado Livre usa: código da categoria (MLB…), filtro `category` do hub. Código inexistente NÃO dá erro: o hub devolve mais vendidos gerais. */
+  categoria?: string;
   /** Chamado quando a loja usou a consulta de reserva (Shopee: 1ª página vazia em "mais vendidos"). Vai para o log e o resumo. */
   aoUsarReserva?: (motivo: 'fallback_ordenacao') => void;
 }

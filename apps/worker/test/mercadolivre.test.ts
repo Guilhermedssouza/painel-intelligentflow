@@ -168,12 +168,12 @@ describe('search (hub de afiliados)', () => {
     expect(JSON.parse(f.chamadas.at(-1)!.corpo!)).toEqual({ search: '', sort: 'relevance', filters: [{ id: 'best_seller', value: true }], offset: 0 });
   });
 
-  it('página N pede offset (N-1)×18; depois da página 3 não chama mais o hub', async () => {
+  it('página N pede offset (N-1)×18; depois da página 2 não chama mais o hub (máx. 2 páginas por coleta)', async () => {
     const { f, adaptador } = preparar();
-    for (const pagina of [1, 2, 3]) await adaptador.search(credencial(), { keyword: 'fone', limite: 5, pagina });
-    expect(f.chamadas.map((c) => JSON.parse(c.corpo!).offset)).toEqual([0, 18, 36]);
-    expect(await adaptador.search(credencial(), { keyword: 'fone', limite: 5, pagina: 4 })).toEqual([]);
-    expect(f.hubChamadas()).toBe(3);
+    for (const pagina of [1, 2]) await adaptador.search(credencial(), { keyword: 'fone', limite: 5, pagina });
+    expect(f.chamadas.map((c) => JSON.parse(c.corpo!).offset)).toEqual([0, 18]);
+    expect(await adaptador.search(credencial(), { keyword: 'fone', limite: 5, pagina: 3 })).toEqual([]);
+    expect(f.hubChamadas()).toBe(2);
   });
 
   it('espera pelo menos 1,5 s entre duas chamadas ao hub (e não espera na primeira)', async () => {

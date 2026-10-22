@@ -148,7 +148,7 @@ export function Disparar() {
         </Button>
       </form>
       <p className="mb-6 text-xs text-muted-foreground">
-        Suportado agora: {LOJAS_DISPARO_MANUAL.map((m) => marketplaceInfo(m).nome).join(' · ')}. Cole o endereço <strong>completo</strong> da página do produto (link curto ainda não é aceito). Amazon, KaBuM e Mercado Livre chegam depois.
+        Suportado agora: {LOJAS_DISPARO_MANUAL.map((m) => marketplaceInfo(m).nome).join(' · ')}. Cole o endereço <strong>completo</strong> da página do produto (links curtos da Shopee e da AliExpress também funcionam, se a loja responder; senão cole o completo). Amazon, KaBuM e Mercado Livre chegam depois.
       </p>
       <div className="mb-4">
         <Mensagem aviso={aviso} />

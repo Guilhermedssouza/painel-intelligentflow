@@ -40,6 +40,8 @@ export function cenario(
     /** Espera entre posts da rodada (o teste avança o relógio). */
     esperarRodada?: (ms: number, sinal: AbortSignal) => Promise<void>;
     timeoutMarketplaceMs?: number;
+    fetchLinkCurto?: typeof fetch;
+    prazoLinkCurtoMs?: number;
   } = {},
 ) {
   const chave = randomBytes(32);
@@ -105,6 +107,8 @@ export function cenario(
     aleatorio: opcoes.aleatorio ?? (() => 0.5),
     esperarRodada: opcoes.esperarRodada,
     timeoutMarketplaceMs: opcoes.timeoutMarketplaceMs,
+    fetchLinkCurto: opcoes.fetchLinkCurto,
+    prazoLinkCurtoMs: opcoes.prazoLinkCurtoMs,
   };
   const automacoes = criarServicoDoApp(depsApp);
   const app = criarApp({ ...depsApp, automacoes });

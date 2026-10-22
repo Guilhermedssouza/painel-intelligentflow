@@ -29,6 +29,8 @@ import { ErroMarketplace, type MarketplaceAdapter } from '../marketplaces/tipos'
 
 /** Páginas por palavra-chave (até juntar candidatos suficientes) e teto de chamadas por loja. */
 export const MAX_PAGINAS = 3;
+/** Mercado Livre: no máximo 2 páginas do hub por coleta (18 por página), no total, não por palavra. */
+export const MAX_PAGINAS_ML = 2;
 export const MAX_CHAMADAS_POR_LOJA = 6;
 export const MAX_PALAVRAS = 5;
 export const MAX_RODADAS_LINK = 3;
@@ -50,6 +52,8 @@ export interface EntradaBusca {
   anterioresDestinos?: EnvioAnterior[];
   /** Modo geral: palavra ampla da AliExpress nesta busca (rodízio da automação). Ausente = a primeira da lista. */
   categoriaAliExpress?: string;
+  /** Modo geral: categoria (ou subcategoria) do Mercado Livre desta busca (rodízio de `alvosMl`). Ausente = mais vendidos geral. */
+  categoriaMl?: string;
   agora: Date;
 }
 
@@ -96,8 +100,13 @@ export function palavrasDeBusca(grupo: Pick<LinhaGrupo, 'keywords_required'>): s
 }
 
 /** Palavras (e a origem de cada uma) de uma loja: as keywords do grupo, ou, no grupo GERAL, as da loja. */
-export function buscasDaLoja(grupo: Pick<LinhaGrupo, 'keywords_required'>, m: Marketplace, categoriaAliExpress?: string): { palavra: string; origem: string }[] {
-  if (ehGrupoGeral(grupo)) return palavrasGerais(m, categoriaAliExpress ?? proximaCategoria(null));
+export function buscasDaLoja(
+  grupo: Pick<LinhaGrupo, 'keywords_required'>,
+  m: Marketplace,
+  categoriaAliExpress?: string,
+  categoriaMl?: string,
+): { palavra: string; origem: string; categoria?: string }[] {
+  if (ehGrupoGeral(grupo)) return palavrasGerais(m, categoriaAliExpress ?? proximaCategoria(null), categoriaMl);
   return palavrasDeBusca(grupo).map((p) => ({ palavra: p, origem: normalizarTexto(p) }));
 }
 
@@ -116,7 +125,7 @@ async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Pro
     });
   const resultado: ResultadoLoja = { marketplace: loja.marketplace, vieram: 0, aceitas: [], descartes: [], avisos: [] };
 
-  const buscas = buscasDaLoja(grupo, loja.marketplace, e.categoriaAliExpress);
+  const buscas = buscasDaLoja(grupo, loja.marketplace, e.categoriaAliExpress, e.categoriaMl);
   if (!buscas.length) {
     resultado.erro = ehGrupoGeral(grupo)
       ? 'Esta loja ainda não tem modo geral. Preencha "Keywords obrigatórias" no grupo.'
@@ -133,15 +142,15 @@ async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Pro
   let aprovadas = 0;
   let reservas = 0;
   let semRespostaNaBusca = false;
-  // Mercado Livre: hub de afiliados, no máximo 3 chamadas (páginas) por rodada no total, não por palavra.
-  const maxChamadas = loja.marketplace === 'mercadolivre' ? MAX_PAGINAS : MAX_CHAMADAS_POR_LOJA;
-  busca: for (const { palavra, origem } of buscas) {
+  // Mercado Livre: hub de afiliados, no máximo 2 chamadas (páginas) por coleta no total, não por palavra.
+  const maxChamadas = loja.marketplace === 'mercadolivre' ? MAX_PAGINAS_ML : MAX_CHAMADAS_POR_LOJA;
+  busca: for (const { palavra, origem, categoria } of buscas) {
     for (let pagina = 1; pagina <= MAX_PAGINAS; pagina++) {
       if (chamadas >= maxChamadas) break busca;
       chamadas++;
       let pagina_: Offer[];
       try {
-        pagina_ = await loja.adaptador.search(loja.credencial, { keyword: palavra, limite, pagina, aoUsarReserva: () => void reservas++ });
+        pagina_ = await loja.adaptador.search(loja.credencial, { keyword: palavra, limite, pagina, ...(categoria ? { categoria } : {}), aoUsarReserva: () => void reservas++ });
       } catch (err) {
         if (!(err instanceof ErroMarketplace)) throw err;
         log.aviso(`[busca] erro na loja: loja=${loja.marketplace} codigo=${err.codigo ?? '-'}`);
