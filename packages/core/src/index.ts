@@ -12,3 +12,4 @@ export * from './geral';
 export * from './agenda';
 export * from './rodada';
 export * from './urlProduto';
+export * from './avisos';
