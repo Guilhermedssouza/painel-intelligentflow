@@ -10,13 +10,13 @@ const T0 = Date.parse('2026-10-07T10:00:00-03:00');
 const H = 3600_000;
 type Corpo = Record<string, any>;
 
-async function montar() {
+async function montar(ofertasShopee: ReturnType<typeof oferta>[] = []) {
   const relogio = T0;
   const c = cenario(
     { sendPhoto: () => ({ message_id: 11 }), sendMessage: () => ({ message_id: 12 }) } as never,
     {
       agora: () => relogio,
-      adaptadores: { shopee: adaptadorFalso('shopee', []), mercadolivre: adaptadorFalso('mercadolivre', []) },
+      adaptadores: { shopee: adaptadorFalso('shopee', [ofertasShopee]), mercadolivre: adaptadorFalso('mercadolivre', []) },
       esperarRodada: async () => {},
     },
   );
@@ -27,8 +27,8 @@ async function montar() {
     if (r.status !== 201) throw new Error(`grupo: ${await r.text()}`);
     return ((await r.json()) as { grupo: { id: string } }).grupo.id;
   };
-  const automacao = async (groupId: string) => {
-    const r = await c.pedir(A, 'POST', '/automations', { kind: 'grupo', group_id: groupId, dispatch_enabled: true, send_whatsapp: false, items_per_round_tg: 10 });
+  const automacao = async (groupId: string, porRodada = 10) => {
+    const r = await c.pedir(A, 'POST', '/automations', { kind: 'grupo', group_id: groupId, dispatch_enabled: true, send_whatsapp: false, items_per_round_tg: porRodada });
     if (r.status !== 201) throw new Error(`automação: ${await r.text()}`);
     return ((await r.json()) as { automacao: { id: string } }).automacao.id;
   };
@@ -131,6 +131,19 @@ describe('aprovação não se perde quando o item não sai na rodada', () => {
     const b = t.item(g, 'shopee', 'aprovado', 1);
     await t.rodar(await t.automacao(g));
     expect([a, b].map((i) => t.linha(i).status).sort()).toEqual(['aprovado', 'enviado']);
+  });
+});
+
+describe('prioridade na rodada', () => {
+  it('o ML aprovado na mão sai ANTES dos itens frescos de outras lojas (os frescos não ocupam todas as vagas)', async () => {
+    const t = await montar([1, 2, 3, 4, 5, 6].map((i) => oferta(i)));
+    const g = await t.grupo();
+    const aprovado = t.item(g, 'mercadolivre', 'aprovado', 3);
+    const pendenteMl = t.item(g, 'mercadolivre', 'pendente', 3);
+    await t.rodar(await t.automacao(g, 2));
+    expect(t.linha(aprovado).status).toBe('enviado');
+    expect(t.linha(pendenteMl).status).toBe('pendente');
+    expect(t.banco.linhas('dispatches').length).toBe(2);
   });
 });
 
