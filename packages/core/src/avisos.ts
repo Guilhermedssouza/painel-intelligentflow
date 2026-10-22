@@ -127,3 +127,24 @@ export function datasDosItensEnviados(
   }
   return [...primeira.values()];
 }
+
+// ===== Tela Avisos =====
+
+const PESO_NIVEL: Record<string, number> = { critico: 0, atencao: 1, info: 2 };
+
+/** Mais graves primeiro (crítico, atenção, informação), depois os mais novos. Nível desconhecido vai para o fim. */
+export function ordenarAvisos<T extends { level: string; created_at: string }>(avisos: readonly T[]): T[] {
+  return [...avisos].sort(
+    (a, b) => (PESO_NIVEL[a.level] ?? 9) - (PESO_NIVEL[b.level] ?? 9) || Date.parse(b.created_at) - Date.parse(a.created_at),
+  );
+}
+
+/**
+ * Link do botão de ação do aviso: só caminho INTERNO (começa com "/"). Fora disso o botão não aparece (null). Também
+ * recusa "//host" e "/\host" (o navegador trata como outro site) e caracteres de controle.
+ */
+export function hrefInterno(href: string | null | undefined): string | null {
+  if (typeof href !== 'string' || !href.startsWith('/')) return null;
+  if (href.startsWith('//') || href.startsWith('/\\') || /[\u0000-\u001f\u007f\\]/.test(href)) return null;
+  return href;
+}

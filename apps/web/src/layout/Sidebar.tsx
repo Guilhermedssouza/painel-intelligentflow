@@ -5,12 +5,14 @@ import { nomeDoUsuario, useAuth } from '@/auth/AuthProvider';
 import { Wordmark } from '@/components/Wordmark';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { useCriticosAbertos } from '@/lib/avisos';
 import { MENU } from '@/lib/menu';
 import { cn } from '@/lib/utils';
 
 export function Sidebar({ aoNavegar }: { aoNavegar?: () => void }) {
   const auth = useAuth();
   const features = auth.conta?.plano?.features;
+  const criticos = useCriticosAbertos(auth.conta?.id);
   const secoes = [...new Set(MENU.map((i) => i.secao))];
 
   return (
@@ -44,6 +46,11 @@ export function Sidebar({ aoNavegar }: { aoNavegar?: () => void }) {
                     >
                       <Icone className="size-4 shrink-0" />
                       <span className="flex-1 truncate">{item.rotulo}</span>
+                      {item.rota === '/avisos' && criticos > 0 && (
+                        <Badge variant="destructive" aria-label={`${criticos} avisos críticos`}>
+                          {criticos}
+                        </Badge>
+                      )}
                       {bloqueado && <Lock className="size-3.5 shrink-0 opacity-70" aria-label="Plano superior" />}
                     </NavLink>
                   </li>

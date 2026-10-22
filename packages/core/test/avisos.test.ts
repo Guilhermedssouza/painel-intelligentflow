@@ -4,7 +4,9 @@ import {
   diaBrt,
   FILA_VAZIA_MS,
   filaVazia,
+  hrefInterno,
   mlAprovadosParados,
+  ordenarAvisos,
   rodadaComErro,
   semGrupoAtivo,
   semMarketplace,
@@ -99,5 +101,25 @@ describe('datasDosItensEnviados', () => {
       { marketplace: 'shopee', external_id: '2', created_at: '2026-10-21T13:00:00Z' },
     ]);
     expect(d.sort()).toEqual(['2026-10-21T13:00:00Z', '2026-10-22T13:00:00Z']);
+  });
+});
+
+describe('tela Avisos: ordem e link', () => {
+  it('crítico, atenção, informação; dentro do nível, o mais novo primeiro; não muda o original', () => {
+    const l = [
+      { id: 1, level: 'info', created_at: '2026-10-22T10:00:00Z' },
+      { id: 2, level: 'critico', created_at: '2026-10-20T10:00:00Z' },
+      { id: 3, level: 'atencao', created_at: '2026-10-22T09:00:00Z' },
+      { id: 4, level: 'critico', created_at: '2026-10-21T10:00:00Z' },
+    ];
+    expect(ordenarAvisos(l).map((a) => a.id)).toEqual([4, 2, 3, 1]);
+    expect(l[0]!.id).toBe(1);
+  });
+  it('só caminho interno vira link', () => {
+    expect(hrefInterno('/canais')).toBe('/canais');
+    expect(hrefInterno('/automacoes?x=1')).toBe('/automacoes?x=1');
+    for (const ruim of ['https://evil.com', 'javascript:alert(1)', '//evil.com', '/\\evil.com', 'canais', '', ' /canais', '/a\nb', null, undefined]) {
+      expect(hrefInterno(ruim as never)).toBeNull();
+    }
   });
 });
