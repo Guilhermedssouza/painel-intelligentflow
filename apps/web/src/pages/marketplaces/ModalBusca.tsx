@@ -28,6 +28,9 @@ interface OfertaPreview {
 /** "Testar busca": ofertas cruas da loja (sem filtro de grupo, sem gravar nada), para conferir a tag no link. */
 export function ModalBusca({ loja, aberto, aoFechar }: { loja: MarketplaceInfo; aberto: boolean; aoFechar: () => void }) {
   const [keyword, setKeyword] = useState('');
+  const [categoria, setCategoria] = useState('');
+  const ehMl = loja.id === 'mercadolivre';
+  const cat = ehMl ? categoria.trim() : '';
   const [ofertas, setOfertas] = useState<OfertaPreview[] | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState<Aviso>(null);
@@ -43,7 +46,7 @@ export function ModalBusca({ loja, aberto, aoFechar }: { loja: MarketplaceInfo; 
     e.preventDefault();
     setOcupado(true);
     setAviso(null);
-    const r = await chamarWorker<{ ofertas: OfertaPreview[]; aviso?: string }>(`/marketplaces/${loja.id}/preview`, { keyword, limit: 5 });
+    const r = await chamarWorker<{ ofertas: OfertaPreview[]; aviso?: string }>(`/marketplaces/${loja.id}/preview`, { keyword, limit: 5, ...(cat ? { categoria: cat } : {}) });
     setOcupado(false);
     if (!r.ok) return setAviso({ tipo: 'erro', texto: r.erro });
     setOfertas(r.ofertas);
@@ -53,15 +56,28 @@ export function ModalBusca({ loja, aberto, aoFechar }: { loja: MarketplaceInfo; 
 
   return (
     <Dialog aberto={aberto} aoFechar={aoFechar} titulo={`Testar busca — ${loja.nome}`} subtitulo="Sem filtro de grupo e sem gravar nada. Confira a tag no link." className="sm:max-w-2xl">
-      <form onSubmit={buscar} className="flex gap-2">
-        <Input placeholder="ex: fone bluetooth" value={keyword} onChange={(e) => setKeyword(e.target.value)} disabled={ocupado} aria-label="Palavra-chave" />
-        <Button type="submit" variant="brand" disabled={ocupado || keyword.trim().length < 2}>
+      <form onSubmit={buscar} className="flex flex-wrap gap-2">
+        <Input className="min-w-0 flex-1" placeholder={cat ? 'palavra (opcional)' : 'ex: fone bluetooth'} value={keyword} onChange={(e) => setKeyword(e.target.value)} disabled={ocupado} aria-label="Palavra-chave" />
+        {ehMl && (
+          <Input className="w-36 font-mono" placeholder="MLB1051" value={categoria} onChange={(e) => setCategoria(e.target.value)} disabled={ocupado} aria-label="Categoria (opcional)" />
+        )}
+        <Button type="submit" variant="brand" disabled={ocupado || (keyword.trim().length < 2 && !cat)}>
           {ocupado ? <Loader2 className="animate-spin" /> : <Search />} Buscar
         </Button>
       </form>
+      {ehMl && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          Categoria opcional (código MLB…). Código errado NÃO dá erro: o Mercado Livre devolve os mais vendidos gerais. Confira se o primeiro produto abaixo é da categoria que você esperava.
+        </p>
+      )}
       <div className="mt-3">
         <Mensagem aviso={aviso} />
       </div>
+      {ofertas && ofertas.length > 0 && cat && (
+        <p className="mt-3 text-sm" data-testid="primeiro-produto">
+          Primeiro produto da categoria {cat}: <strong>{ofertas[0]!.title}</strong>
+        </p>
+      )}
       {ofertas && ofertas.length > 0 && (
         <ul className="mt-3 divide-y rounded-lg border">
           {ofertas.map((o) => (

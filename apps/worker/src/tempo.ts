@@ -10,3 +10,9 @@ export function diaBrasilia(ms: number): string {
 export function inicioDoDiaBrasilia(ms: number): string {
   return new Date(`${diaBrasilia(ms)}T00:00:00-03:00`).toISOString();
 }
+
+/** Data e hora em Brasília para textos curtos (ex.: "23/10 08:30"). */
+export function formatarHoraBrasilia(ms: number): string {
+  const f = new Intl.DateTimeFormat('pt-BR', { timeZone: FUSO, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(ms));
+  return f.replace(',', '');
+}

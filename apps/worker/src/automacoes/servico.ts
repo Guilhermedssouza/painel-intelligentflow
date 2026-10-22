@@ -19,7 +19,7 @@ export interface ServicoAutomacoes {
 }
 
 export function criarServicoAutomacoes(
-  deps: DepsEnvio & { adaptadores: Adaptadores; esperarRodada?: (ms: number, sinal: AbortSignal) => Promise<void>; segundoPlano?: (p: Promise<unknown>) => void; timeoutMarketplaceMs?: number },
+  deps: DepsEnvio & { adaptadores: Adaptadores; esperarRodada?: (ms: number, sinal: AbortSignal) => Promise<void>; segundoPlano?: (p: Promise<unknown>) => void; timeoutMarketplaceMs?: number; intervaloColetaMlMs?: number },
 ): ServicoAutomacoes {
   const paradas = new Paradas();
   const depsRodada = { ...deps, paradas, esperarRodada: deps.esperarRodada ?? esperarComParada };

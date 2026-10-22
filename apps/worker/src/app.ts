@@ -59,6 +59,11 @@ export interface Deps {
   esperarRodada?: (ms: number, sinal: AbortSignal) => Promise<void>;
   /** Prazo por chamada à loja dentro da rodada (padrão 35 s; o teste encurta). */
   timeoutMarketplaceMs?: number;
+  /** Rede e prazo do link curto do Disparar (o teste troca; padrão: fetch e 5 s). */
+  fetchLinkCurto?: typeof fetch;
+  prazoLinkCurtoMs?: number;
+  /** Intervalo mínimo entre coletas do Mercado Livre por grupo (padrão 12 h). */
+  intervaloColetaMlMs?: number;
 }
 
 /** Peças do envio compartilhadas pelo "Enviar agora" e pelas rodadas da automação. */
@@ -79,7 +84,7 @@ export function depsDeEnvio(deps: Deps, adaptadores: Adaptadores) {
 
 export function criarServicoDoApp(deps: Deps): ServicoAutomacoes {
   const adaptadores = deps.adaptadores ?? criarAdaptadores();
-  return criarServicoAutomacoes({ ...depsDeEnvio(deps, adaptadores), adaptadores, esperarRodada: deps.esperarRodada, segundoPlano: deps.segundoPlano, timeoutMarketplaceMs: deps.timeoutMarketplaceMs });
+  return criarServicoAutomacoes({ ...depsDeEnvio(deps, adaptadores), adaptadores, esperarRodada: deps.esperarRodada, segundoPlano: deps.segundoPlano, timeoutMarketplaceMs: deps.timeoutMarketplaceMs, intervaloColetaMlMs: deps.intervaloColetaMlMs });
 }
 
 const iniciadoEm = Date.now();
@@ -167,7 +172,7 @@ export function criarApp(deps: Deps): Hono {
   const envios = new EnvioPorConta();
   const depsFila = { ...depsDeEnvio({ ...deps, adaptadores }, adaptadores), segundoPlano, envios };
   painel.route('/', rotasFila(depsFila));
-  painel.route('/', rotasManual({ ...depsFila, adaptadores }));
+  painel.route('/', rotasManual({ ...depsFila, adaptadores, fetchFn: deps.fetchLinkCurto, prazoLinkCurtoMs: deps.prazoLinkCurtoMs }));
   const servico = deps.automacoes ?? criarServicoDoApp({ ...deps, adaptadores });
   painel.route('/', rotasAutomacoes({ db: deps.db, agora, servico, segundoPlano }));
   painel.route('/', rotasHistorico({ db: deps.db }));

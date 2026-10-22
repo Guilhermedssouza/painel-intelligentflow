@@ -36,6 +36,10 @@ export interface LinhaAutomacao {
 /** Estado guardado entre rodadas (rodízio do modo geral e última loja do Mix). */
 export interface EstadoAutomacao {
   categoria_aliexpress?: string;
+  /** Rodízio do Mercado Livre no modo geral: última categoria/subcategoria coletada (alvos de `alvosMl`). */
+  categoria_ml?: string;
+  /** Quando cada grupo coletou o Mercado Livre pela última vez (ISO). A coleta do ML é espaçada, separada do envio. */
+  coleta_ml?: Record<string, string>;
   ultima_loja_mix?: Marketplace;
 }
 
@@ -215,13 +219,15 @@ export async function reservarItens(
   contaId: string,
   groupId: string,
   runId: string,
-  d: { primeiro: string[]; limite: number; soAprovados: boolean; agoraIso: string },
+  d: { primeiro: string[]; limite: number; soAprovados: boolean; agoraIso: string; excluir?: string[] },
 ): Promise<LinhaFila[]> {
   const status = d.soAprovados ? ['aprovado'] : ['pendente', 'aprovado'];
   const candidatos = checar(
     await db.from('queue_items').select('*').eq('account_id', contaId).eq('group_id', groupId).in('status', status).is('run_id', null).order('created_at').limit(200),
   ) as LinhaFila[];
-  const ordem = [...candidatos.filter((c) => d.primeiro.includes(c.id)), ...candidatos.filter((c) => !d.primeiro.includes(c.id))];
+  // `excluir`: itens do Mercado Livre que ESTA rodada acabou de coletar. A coleta não envia nada: eles esperam a próxima rodada.
+  const elegiveis = candidatos.filter((c) => !d.excluir?.includes(c.id));
+  const ordem = [...elegiveis.filter((c) => d.primeiro.includes(c.id)), ...elegiveis.filter((c) => !d.primeiro.includes(c.id))];
   const reservados: LinhaFila[] = [];
   for (const c of ordem) {
     if (reservados.length >= d.limite) break;

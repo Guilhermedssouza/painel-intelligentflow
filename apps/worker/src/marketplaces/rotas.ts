@@ -207,9 +207,15 @@ export function rotasMarketplaces(deps: DepsMarketplaces): Hono<ComConta> {
     if (loja instanceof Response) return loja;
     const { m, adaptador } = loja;
 
-    const corpo = (await c.req.json().catch(() => ({}))) as { keyword?: unknown; limit?: unknown };
+    const corpo = (await c.req.json().catch(() => ({}))) as { keyword?: unknown; limit?: unknown; categoria?: unknown };
     const keyword = typeof corpo.keyword === 'string' ? corpo.keyword.trim().replace(/\s+/g, ' ') : '';
-    if (keyword.length < 2 || keyword.length > 80) return c.json({ ok: false, erro: 'Digite uma palavra-chave (2 a 80 letras).' }, 400);
+    // Categoria (só Mercado Livre, opcional): código MLB…. Com categoria, a palavra pode ficar vazia (= mais vendidos da categoria).
+    const categoria = typeof corpo.categoria === 'string' ? corpo.categoria.trim() : '';
+    if (categoria) {
+      if (m !== 'mercadolivre') return c.json({ ok: false, erro: 'Categoria só existe no Mercado Livre.' }, 400);
+      if (!/^MLB\d{1,12}$/.test(categoria)) return c.json({ ok: false, erro: 'Código de categoria inválido. Use o formato MLB1051.' }, 400);
+    }
+    if (!(categoria && keyword === '') && (keyword.length < 2 || keyword.length > 80)) return c.json({ ok: false, erro: 'Digite uma palavra-chave (2 a 80 letras).' }, 400);
     const pedido = Number(corpo.limit ?? LIMITE_PREVIEW_PADRAO);
     const limite = Number.isInteger(pedido) && pedido >= 1 ? Math.min(pedido, LIMITE_PREVIEW_MAX) : LIMITE_PREVIEW_PADRAO;
 
@@ -223,7 +229,7 @@ export function rotasMarketplaces(deps: DepsMarketplaces): Hono<ComConta> {
 
     try {
       // Sem imagem não aparece (como na 3A). O link curto sai só para as que vão aparecer (em lote).
-      const ofertas = (await adaptador.search(valido.credencial, { keyword, limite })).filter((o) => o.imageUrl).slice(0, limite);
+      const ofertas = (await adaptador.search(valido.credencial, { keyword, limite, ...(categoria ? { categoria } : {}) })).filter((o) => o.imageUrl).slice(0, limite);
       let avisoLinks: string | undefined;
       if (adaptador.linksCurtos && ofertas.length) {
         const r = await adaptador.linksCurtos(valido.credencial, ofertas);

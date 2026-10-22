@@ -73,10 +73,14 @@ export function mlFalso() {
       };
       for (const [k, v] of Object.entries(esperados)) if (headers[k] !== v) throw new Error(`cabeçalho ${k} diferente do testado em 20/10: ${headers[k]}`);
       if (!/Chrome\/141/.test(headers['user-agent'] ?? '')) throw new Error('User-Agent precisa ser o Chrome 141');
-      const corpo = JSON.parse(String(init?.body)) as { search?: string; sort?: string; filters?: { id: string; value: boolean }[]; offset?: number };
+      const corpo = JSON.parse(String(init?.body)) as { search?: string; sort?: string; filters?: { id: string; value: unknown }[]; offset?: number };
       if (typeof corpo.search !== 'string' || corpo.sort !== 'relevance' || !Array.isArray(corpo.filters) || typeof corpo.offset !== 'number') return Response.json({ error: 'bad_request' }, { status: 400 });
       const geral = corpo.search === '';
-      if (JSON.stringify(corpo.filters) !== JSON.stringify(geral ? [{ id: 'best_seller', value: true }] : [])) return Response.json({ error: 'bad_request' }, { status: 400 });
+      // Verificado ao vivo em 22/10: `category` (código MLB…) combina com `best_seller` (palavra vazia) e com palavra; sem categoria nem palavra, só best_seller.
+      const categorias = corpo.filters.filter((x) => x.id === 'category');
+      const outros = corpo.filters.filter((x) => x.id !== 'category');
+      const categoriaOk = categorias.length === 0 || (categorias.length === 1 && /^MLB\d+$/.test(String(categorias[0]!.value)));
+      if (!categoriaOk || JSON.stringify(outros) !== JSON.stringify(geral ? [{ id: 'best_seller', value: true }] : [])) return Response.json({ error: 'bad_request' }, { status: 400 });
       if (estado.buscaStatus !== 200) return Response.json({ message: 'x' }, { status: estado.buscaStatus });
       const falha = respostaSessao();
       if (falha) return falha;

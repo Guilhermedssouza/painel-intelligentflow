@@ -237,13 +237,13 @@ describe('busca manual: link só para quem passou no filtro', () => {
     expect(r.status).toBe(200);
     expect(c.resumo.vieram).toBeGreaterThan(0);
     const corpos = t.f.chamadas.filter((x) => x.url.includes('/hub/search')).map((x) => JSON.parse(x.corpo!));
-    expect(corpos.length).toBeLessThanOrEqual(3);
+    expect(corpos.length).toBeLessThanOrEqual(2);
     expect(corpos.length).toBeGreaterThan(1);
     expect(corpos.every((b) => b.search === '' && JSON.stringify(b.filters) === '[{"id":"best_seller","value":true}]')).toBe(true);
-    expect(corpos.map((b) => b.offset)).toEqual([0, 18, 36].slice(0, corpos.length));
+    expect(corpos.map((b) => b.offset)).toEqual([0, 18].slice(0, corpos.length));
   });
 
-  it('palavra-chave com várias palavras no grupo: o hub é chamado no máximo 3 vezes no total, não 3 por palavra', async () => {
+  it('palavra-chave com várias palavras no grupo: o hub é chamado no máximo 2 vezes no total, não por palavra', async () => {
     const t = preparar();
     await t.salvar();
     t.passar(11_000);
@@ -251,7 +251,7 @@ describe('busca manual: link só para quem passou no filtro', () => {
     const antes = t.f.hubChamadas(); // o "Testar e Salvar" já fez a sua busca de teste
     const g = await t.grupo({ keywords_required: ['fone', 'carregador', 'cabo'], min_discount: 99 });
     await t.pedir(A, 'POST', '/search', { group_id: g, marketplace: 'mercadolivre', quantidade: 50 });
-    expect(t.f.hubChamadas() - antes).toBe(3);
+    expect(t.f.hubChamadas() - antes).toBe(2);
   });
 
   it('sessão cai ao gerar o link: ninguém entra na fila, motivo próprio no resumo, credencial em ERRO e aviso aberto', async () => {
@@ -303,6 +303,7 @@ describe('rodada da automação: sessão expirada descarta só o Mercado Livre',
     const r1 = await t.rodar();
     expect(JSON.stringify(run(t, (r1 as { runId: string }).runId).notes)).toMatch(/respondeu 403/);
     expect(t.linha()).toMatchObject({ status: 'conectado' });
+    t.passar(13 * 3_600_000); // a coleta do ML é espaçada (12 h): a 2ª rodada só chama o hub depois disso
     const r2 = await t.rodar();
     expect(r2).toMatchObject({ iniciada: true });
     expect(t.linha()).toMatchObject({ status: 'erro', last_error: expect.stringContaining('403') });

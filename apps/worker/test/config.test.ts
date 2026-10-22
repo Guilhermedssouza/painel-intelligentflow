@@ -20,3 +20,12 @@ describe('lerConfig — WhatsApp', () => {
     expect(lerConfig({ ...BASE, EVOLUTION_API_KEY: 'abc', EVOLUTION_URL: 'http://outra:9090/' }).evolution?.url).toBe('http://outra:9090');
   });
 });
+
+describe('lerConfig — coleta do Mercado Livre', () => {
+  it('padrão 12 h; ML_COLETA_INTERVALO_HORAS ajusta; valor inválido volta ao padrão', () => {
+    expect(lerConfig({ ...BASE }).mlColetaIntervaloHoras).toBe(12);
+    expect(lerConfig({ ...BASE, ML_COLETA_INTERVALO_HORAS: '24' }).mlColetaIntervaloHoras).toBe(24);
+    expect(lerConfig({ ...BASE, ML_COLETA_INTERVALO_HORAS: '0.5' }).mlColetaIntervaloHoras).toBe(0.5);
+    for (const ruim of ['0', '-3', 'abc', '']) expect(lerConfig({ ...BASE, ML_COLETA_INTERVALO_HORAS: ruim }).mlColetaIntervaloHoras).toBe(12);
+  });
+});

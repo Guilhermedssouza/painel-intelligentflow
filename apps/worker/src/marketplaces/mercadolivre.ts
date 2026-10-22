@@ -36,8 +36,8 @@ export const URL_HUB_BUSCA = `${HOST_ML}/affiliate-program/api/hub/search?is_aff
 export const REFERER_HUB = `${HOST_ML}/afiliados/hub`;
 /** O hub devolve 18 cards por página; `offset` anda de 18 em 18. */
 export const ITENS_POR_PAGINA_HUB = 18;
-/** No máximo 3 páginas por rodada e pausa mínima entre duas chamadas ao hub. */
-export const MAX_PAGINAS_HUB = 3;
+/** No máximo 2 páginas por coleta (decisão de 22/10: cada busca a mais é risco para a conta) e pausa mínima entre duas chamadas ao hub. */
+export const MAX_PAGINAS_HUB = 2;
 export const PAUSA_ENTRE_PAGINAS_MS = 1_500;
 /** Palavra da busca de teste ao salvar a credencial. */
 export const PALAVRA_DE_TESTE = 'fone';
@@ -92,6 +92,9 @@ export function jsonDaSessao(status: number, json: unknown): Json {
 }
 
 export const CODIGO_BLOQUEIO_403 = 'bloqueio_403';
+
+/** Código de categoria do ML (MLB1051). Qualquer outra coisa não vai para o hub. */
+export const CODIGO_CATEGORIA_ML = /^MLB\d{1,12}$/;
 
 /** Tag do afiliado a partir da resposta de `tags`: a `in_use`, senão a primeira. */
 export function tagDaResposta(j: Json): string {
@@ -175,14 +178,18 @@ export function criarAdaptadorMercadoLivre(
   let fimDaUltimaChamadaHub = 0;
 
   /** Uma página do hub (18 cards), uma tentativa só. Palavra vazia = mais vendidos. Respeita a pausa entre chamadas. */
-  async function paginaDoHub(c: CredencialMl, palavra: string, pagina: number): Promise<Offer[]> {
+  async function paginaDoHub(c: CredencialMl, palavra: string, pagina: number, categoria?: string): Promise<Offer[]> {
     if (pagina > MAX_PAGINAS_HUB) return [];
+    if (categoria !== undefined && !CODIGO_CATEGORIA_ML.test(categoria)) {
+      throw new ErroMarketplace(`Código de categoria do Mercado Livre inválido ("${categoria.slice(0, 20)}"). Use o formato MLB1051.`, 'temporario', 'categoria_invalida');
+    }
     const espera = fimDaUltimaChamadaHub ? fimDaUltimaChamadaHub + PAUSA_ENTRE_PAGINAS_MS - agora() : 0;
     if (espera > 0) await pausa(espera);
     const corpo = JSON.stringify({
       search: palavra,
       sort: 'relevance',
-      filters: palavra ? [] : [{ id: 'best_seller', value: true }],
+      // Verificado ao vivo em 22/10: category + best_seller = mais vendidos da categoria (mãe ou sub); category + palavra = a palavra dentro da categoria.
+      filters: [...(categoria ? [{ id: 'category', value: categoria }] : []), ...(palavra ? [] : [{ id: 'best_seller', value: true }])],
       offset: (pagina - 1) * ITENS_POR_PAGINA_HUB,
     });
     try {
@@ -237,8 +244,8 @@ export function criarAdaptadorMercadoLivre(
     },
 
     async search(c, busca: Busca) {
-      // Palavra vazia = modo geral = mais vendidos. O tamanho da página é fixo (18): `busca.limite` não muda a chamada.
-      return paginaDoHub(c, busca.keyword.trim(), Math.max(1, Math.floor(busca.pagina ?? 1)));
+      // Palavra vazia = modo geral = mais vendidos (da categoria, se vier). O tamanho da página é fixo (18): `busca.limite` não muda a chamada.
+      return paginaDoHub(c, busca.keyword.trim(), Math.max(1, Math.floor(busca.pagina ?? 1)), busca.categoria);
     },
 
     async linksCurtos(c, ofertas) {

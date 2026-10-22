@@ -17,6 +17,7 @@ import { haEnvioEmAndamento, finalizarItem, inserirItens, reivindicarItem, type 
 import { destinosDoGrupo, grupoDaConta } from '../dbGrupos';
 import { processarEnvio } from '../envio/enviarItem';
 import { log } from '../log';
+import { ehLinkCurtoResolvivel, resolverLinkCurto } from './linkCurto';
 import { lojaPronta } from '../marketplaces/lojaPronta';
 import { TIMEOUT_CHAMADA_RODADA_MS } from '../marketplaces/comTimeout';
 import type { Adaptadores } from '../marketplaces/registro';
@@ -30,6 +31,10 @@ export interface DepsManual extends DepsFila {
   /** A MESMA instância das rotas da fila: um envio manual por vez por conta. */
   envios: EnvioPorConta;
   limiteLookup?: LimiteTeste;
+  /** Rede do link curto (o teste troca por uma falsa). */
+  fetchFn?: typeof fetch;
+  /** Prazo total para resolver o link curto (padrão 5 s). */
+  prazoLinkCurtoMs?: number;
 }
 
 const MAX_TEXTO = 6000;
@@ -69,9 +74,27 @@ export function novoItemDeOferta(o: Offer, link: string): NovoItemFila {
   };
 }
 
+const MSG_LINK_CURTO_TEMPO = 'Não consegui abrir o link curto a tempo. Cole o endereço completo da página do produto.';
+
+/**
+ * Link curto de Shopee/AliExpress → endereço final do produto (segue no máximo 2 redirecionamentos, só nesses hosts).
+ * Qualquer outro endereço volta como veio (quem chama passa por `identificarProduto`). Falha → "Ainda não suportado".
+ */
+export async function resolverEntrada(deps: Pick<DepsManual, 'fetchFn' | 'prazoLinkCurtoMs'>, url: unknown): Promise<string> {
+  const bruto = typeof url === 'string' ? url : '';
+  if (!ehLinkCurtoResolvivel(bruto)) return bruto;
+  const r = await resolverLinkCurto(bruto, { fetchFn: deps.fetchFn, prazoMs: deps.prazoLinkCurtoMs });
+  if (r.ok) return r.url;
+  throw new ErroManual(r.motivo === 'timeout' || r.motivo === 'rede' ? MSG_LINK_CURTO_TEMPO : MSG_URL_NAO_SUPORTADA, r.motivo === 'timeout' || r.motivo === 'rede' ? 502 : 400);
+}
+
 /** URL → produto da loja (rebusca por id) + link de afiliado curto. Erros viram ErroManual em português. */
-export async function produtoDaUrl(deps: Pick<DepsManual, 'db' | 'chave' | 'adaptadores'>, contaId: string, url: unknown): Promise<{ marketplace: Marketplace; item: NovoItemFila }> {
-  const id = identificarProduto(typeof url === 'string' ? url : '');
+export async function produtoDaUrl(
+  deps: Pick<DepsManual, 'db' | 'chave' | 'adaptadores' | 'fetchFn' | 'prazoLinkCurtoMs'>,
+  contaId: string,
+  url: unknown,
+): Promise<{ marketplace: Marketplace; item: NovoItemFila }> {
+  const id = identificarProduto(await resolverEntrada(deps, url));
   if (!id.ok) throw new ErroManual(id.erro, 400);
   const nome = marketplaceInfo(id.marketplace).nome;
   const loja = await lojaPronta(deps.db, deps.chave, deps.adaptadores, contaId, id.marketplace, TIMEOUT_CHAMADA_RODADA_MS);
@@ -146,7 +169,15 @@ export function rotasManual(deps: DepsManual): Hono<ComConta> {
     const enviarAgora = b.enviar_agora === true;
 
     // Todos os grupos precisam existir, ter a loja do produto (vem do endereço, sem rede) e ter destino ANTES de gastar uma chamada à loja.
-    const alvo = identificarProduto(typeof b.url === 'string' ? b.url : '');
+    // O link curto é resolvido uma vez aqui; `produtoDaUrl` recebe o endereço final (que já não é link curto, então não abre a rede de novo).
+    let urlFinal: string;
+    try {
+      urlFinal = await resolverEntrada(deps, b.url);
+    } catch (e) {
+      if (e instanceof ErroManual) return c.json({ ok: false, erro: e.erro }, e.status);
+      throw e;
+    }
+    const alvo = identificarProduto(urlFinal);
     if (!alvo.ok) return c.json({ ok: false, erro: alvo.erro }, 400);
     const grupos = [];
     for (const gid of grupoIds as string[]) {
@@ -167,7 +198,7 @@ export function rotasManual(deps: DepsManual): Hono<ComConta> {
     try {
       if (enviarAgora && (await haEnvioEmAndamento(deps.db, contaId))) return c.json({ ok: false, erro: 'Já há um envio em andamento. Espere terminar para enviar outro.' }, 409);
 
-      const { item } = await produtoDaUrl(deps, contaId, b.url);
+      const { item } = await produtoDaUrl(deps, contaId, urlFinal);
       const criados = [];
       for (const [i, g] of grupos.entries()) {
         const [linha] = await inserirItens(

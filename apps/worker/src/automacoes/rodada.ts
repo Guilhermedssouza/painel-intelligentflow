@@ -17,6 +17,7 @@ import {
   ROTULO_TETO,
   contarDescartes,
   deveriaPausar,
+  alvosMl,
   ehGrupoGeral,
   janelaAtual,
   marketplaceInfo,
@@ -63,7 +64,7 @@ import { MSG_BLOQUEIO_403, marcarFalhaMl, registrar403, sessaoMlExpirada, zerar4
 import { TIMEOUT_CHAMADA_RODADA_MS } from '../marketplaces/comTimeout';
 import { lojaPronta, type LojaPronta } from '../marketplaces/lojaPronta';
 import type { Adaptadores } from '../marketplaces/registro';
-import { inicioDoDiaBrasilia } from '../tempo';
+import { formatarHoraBrasilia, inicioDoDiaBrasilia } from '../tempo';
 import {
   automacaoDaConta,
   configuracoes,
@@ -90,7 +91,12 @@ export interface DepsRodada extends DepsEnvio {
   esperarRodada: (ms: number, sinal: AbortSignal) => Promise<void>;
   /** Prazo por chamada à loja dentro da rodada (padrão 35 s; o teste encurta). */
   timeoutMarketplaceMs?: number;
+  /** Intervalo mínimo entre coletas do Mercado Livre por grupo (padrão 12 h; ML_COLETA_INTERVALO_HORAS no worker). */
+  intervaloColetaMlMs?: number;
 }
+
+/** Coleta do ML no máximo a cada 12 h por grupo: cada busca a mais é risco para a conta do dono. */
+export const INTERVALO_COLETA_ML_PADRAO_MS = 12 * 3_600_000;
 
 export type GatilhoRodada = 'agenda' | 'manual';
 
@@ -338,12 +344,36 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
     nota(ctx, 'Mercado Livre: sessão expirada. A rodada seguiu sem ele; renove o cookie em Marketplaces.');
   }
   const frescos: string[] = [];
-  if (lojas.length) {
-    const estado: EstadoAutomacao = { ...(auto.state ?? {}) };
+  /** Itens do Mercado Livre que esta rodada coletou: a coleta não envia nada, eles esperam a próxima rodada (ou a aprovação). */
+  const coletadosMl: string[] = [];
+  // Coleta espaçada do Mercado Livre: cada busca a mais é risco para a conta. O ML só é buscado se já passou o intervalo desde
+  // a última coleta DESTE grupo; fora disso a rodada só envia o que já está na fila (as outras lojas buscam como sempre).
+  const estado: EstadoAutomacao = { ...(auto.state ?? {}) };
+  let lojasBusca = lojas;
+  let coletaMlAgora = false;
+  if (lojas.some((l) => l.marketplace === 'mercadolivre')) {
+    const ultima = Date.parse(estado.coleta_ml?.[grupo.id] ?? '');
+    const intervalo = deps.intervaloColetaMlMs ?? INTERVALO_COLETA_ML_PADRAO_MS;
+    if (Number.isFinite(ultima) && agora - ultima < intervalo) {
+      lojasBusca = lojas.filter((l) => l.marketplace !== 'mercadolivre');
+      nota(ctx, `Mercado Livre: não coletei nesta rodada (a coleta é espaçada); a próxima é a partir de ${formatarHoraBrasilia(ultima + intervalo)}.`);
+    } else coletaMlAgora = true;
+  }
+  if (lojasBusca.length) {
     let categoriaAliExpress: string | undefined;
-    if (ehGrupoGeral(grupo) && lojas.some((l) => l.marketplace === 'aliexpress')) {
+    if (ehGrupoGeral(grupo) && lojasBusca.some((l) => l.marketplace === 'aliexpress')) {
       categoriaAliExpress = proximaCategoria(estado.categoria_aliexpress ?? null);
       estado.categoria_aliexpress = categoriaAliExpress;
+    }
+    // Modo geral do ML: a cada coleta, a próxima categoria/subcategoria do grupo (mesmo mecanismo do rodízio da AliExpress).
+    let categoriaMl: string | undefined;
+    const alvos = alvosMl(grupo.ml_categories);
+    if (coletaMlAgora && ehGrupoGeral(grupo) && alvos.length) {
+      categoriaMl = proximaCategoria(estado.categoria_ml ?? null, alvos);
+      estado.categoria_ml = categoriaMl;
+    }
+    if (coletaMlAgora) estado.coleta_ml = { ...(estado.coleta_ml ?? {}), [grupo.id]: agoraIso };
+    if (categoriaAliExpress || coletaMlAgora) {
       auto.state = estado;
       await salvarEstadoAutomacao(deps.db, contaId, auto.id, estado);
     }
@@ -353,17 +383,18 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
     try {
       const r = await executarBusca({
         grupo,
-        lojas,
+        lojas: lojasBusca,
         quantidade: meta,
         filtroRapido: 'sem',
         anteriores,
         anterioresDestinos: [...porDestino.values()].flat(),
         categoriaAliExpress,
+        categoriaMl,
         agora: new Date(agora),
       });
       const aceitas = r.lojas.flatMap((l) => l.aceitas);
       const novos = await inserirItens(deps.db, contaId, grupo.id, aceitas.map(itemDaBusca), agoraIso, 'automacao');
-      frescos.push(...novos.map((n) => n.id));
+      for (const n of novos) (n.marketplace === 'mercadolivre' ? coletadosMl : frescos).push(n.id);
       ctx.buscados += r.vieram;
       ctx.enfileirados += novos.length;
       somarDescartes(ctx, r.descartes);
@@ -371,6 +402,12 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
         ctx.lojas.add(l.marketplace);
         if (l.erro) nota(ctx, `${marketplaceInfo(l.marketplace).nome}: ${l.erro}`);
         if (l.sessaoExpirada) {
+          // Sessão vencida não conta como coleta: ao renovar o cookie, a próxima rodada já coleta.
+          if (coletaMlAgora && estado.coleta_ml) {
+            delete estado.coleta_ml[grupo.id];
+            auto.state = estado;
+            await salvarEstadoAutomacao(deps.db, contaId, auto.id, estado);
+          }
           nota(ctx, 'Mercado Livre: sessão expirada durante a rodada. A rodada seguiu com as outras lojas; renove o cookie em Marketplaces.');
           zerar403(contaId);
           await marcarFalhaMl(deps.db, contaId, l.mensagemSessao ?? 'A sessão do Mercado Livre expirou.', new Date(deps.agora()).toISOString()).catch((e) =>
@@ -391,7 +428,7 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
       log.erro(`[automacao] busca falhou: conta=${contaId} grupo=${grupo.id}: ${(e as Error).message}`);
       nota(ctx, `"${grupo.name}": a busca falhou; a rodada usou só o que já estava na fila.`);
     }
-  } else {
+  } else if (!lojas.length) {
     nota(ctx, `"${grupo.name}": nenhuma loja pronta para buscar (confira em Marketplaces); a rodada usou só a fila.`);
   }
 
@@ -400,6 +437,7 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
   // 2) Reservar itens (frescos primeiro, depois os pendentes mais antigos).
   const reservados = await reservarItens(deps.db, contaId, grupo.id, ctx.runId, {
     primeiro: frescos,
+    excluir: coletadosMl,
     limite: meta * 2 + 4,
     soAprovados: grupo.require_approval,
     agoraIso,

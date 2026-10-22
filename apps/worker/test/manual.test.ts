@@ -35,7 +35,7 @@ function lojas(opcoes: { shopeeNula?: boolean; shopeeErro?: boolean } = {}) {
 
 async function montar(opcoes: Parameters<typeof lojas>[0] & { whatsapp?: boolean } = {}) {
   const l = lojas(opcoes);
-  const c = cenario({ sendPhoto: () => ({ message_id: 11 }), sendMessage: () => ({ message_id: 12 }) } as never, { gruposWa: true, adaptadores: l.adaptadores as never });
+  const c = cenario({ sendPhoto: () => ({ message_id: 11 }), sendMessage: () => ({ message_id: 12 }) } as never, { gruposWa: true, adaptadores: l.adaptadores as never, fetchLinkCurto: async () => new Response(null, { status: 200 }) /* link curto sem Location: nada a seguir */ });
   c.banco.linhas('destinations').push({ id: DESTINO_A2, account_id: A.conta, channel: 'telegram', external_id: '-100112', name: 'Segundo TG da A', active: true, is_admin: true });
   await conectarLoja(c.pedir, A, 'shopee');
   await conectarLoja(c.pedir, A, 'aliexpress');
@@ -76,8 +76,8 @@ describe('POST /manual/lookup', () => {
   });
 
   it.each([
-    ['link curto da Shopee', 'https://s.shopee.com.br/AbCdEf', /ainda não suportado.*endereço completo da página do produto/i],
-    ['link curto da AliExpress', 'https://a.aliexpress.com/_mAbCdE', /ainda não suportado/i],
+    ['link curto da Shopee sem redirecionamento (sem Location)', 'https://s.shopee.com.br/AbCdEf', /ainda não suportado.*endereço completo da página do produto/i],
+    ['link curto da AliExpress sem redirecionamento (sem Location)', 'https://a.aliexpress.com/_mAbCdE', /ainda não suportado/i],
     ['loja sem buscarPorId (Mercado Livre)', 'https://www.mercadolivre.com.br/x/p/MLB123', /ainda não suportado/i],
     ['loja desconhecida', 'https://exemplo.com.br/item/1.html', /Não reconheci a loja/],
     ['texto qualquer', 'fone bluetooth', /Endereço inválido/],
