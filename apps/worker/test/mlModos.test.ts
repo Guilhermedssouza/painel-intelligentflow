@@ -1,0 +1,180 @@
+// Fase 7A.4 (PR A): aprovação na fila, dois modos do Mercado Livre por grupo e validade de 24 h do preço do ML.
+// O ML não tem rebusca por id, então o que protege o dono é: semi-automático (só sai o aprovado) ou automático (por conta e risco).
+
+import { describe, expect, it } from 'vitest';
+import { ofertaParaPainel } from '../src/marketplaces/rotas';
+import { A, B, DESTINO_A, cenario } from './cenario';
+import { adaptadorFalso, conectarLoja, corpoGrupo, oferta } from './ajudas';
+
+const T0 = Date.parse('2026-10-07T10:00:00-03:00');
+const H = 3600_000;
+type Corpo = Record<string, any>;
+
+async function montar() {
+  const relogio = T0;
+  const c = cenario(
+    { sendPhoto: () => ({ message_id: 11 }), sendMessage: () => ({ message_id: 12 }) } as never,
+    {
+      agora: () => relogio,
+      adaptadores: { shopee: adaptadorFalso('shopee', []), mercadolivre: adaptadorFalso('mercadolivre', []) },
+      esperarRodada: async () => {},
+    },
+  );
+  await conectarLoja(c.pedir, A, 'shopee');
+
+  const grupo = async (extra: Record<string, unknown> = {}) => {
+    const r = await c.pedir(A, 'POST', '/groups', corpoGrupo('A', { destination_ids: [DESTINO_A], max_offers_day: 50, ...extra }));
+    if (r.status !== 201) throw new Error(`grupo: ${await r.text()}`);
+    return ((await r.json()) as { grupo: { id: string } }).grupo.id;
+  };
+  const automacao = async (groupId: string) => {
+    const r = await c.pedir(A, 'POST', '/automations', { kind: 'grupo', group_id: groupId, dispatch_enabled: true, send_whatsapp: false, items_per_round_tg: 10 });
+    if (r.status !== 201) throw new Error(`automação: ${await r.text()}`);
+    return ((await r.json()) as { automacao: { id: string } }).automacao.id;
+  };
+  let n = 0;
+  /** Item já na fila (como se a coleta tivesse enchido). `idadeH` = há quantas horas entrou. */
+  const item = (groupId: string, marketplace: string, status: string, idadeH = 1) => {
+    const id = crypto.randomUUID();
+    c.banco.linhas('queue_items').push({
+      id,
+      account_id: A.conta,
+      group_id: groupId,
+      marketplace,
+      external_id: `${marketplace}-${++n}`,
+      title: `Produto ${marketplace} ${n}`,
+      url: `https://exemplo.test/${n}`,
+      affiliate_url: `https://exemplo.test/a/${n}`,
+      image_url: null,
+      price_cents: 10_000,
+      original_price_cents: 20_000,
+      discount_pct: 50,
+      discount_source: 'calculado',
+      source: 'automacao',
+      status,
+      error: null,
+      run_id: null,
+      created_at: new Date(T0 - idadeH * H).toISOString(),
+    });
+    return id;
+  };
+  const linha = (id: string) => c.banco.linhas('queue_items').find((i) => i.id === id)!;
+  const rodar = (id: string) => c.automacoes.rodar(A.conta, id, 'agenda', relogio);
+  return { ...c, grupo, automacao, item, linha, rodar };
+}
+
+describe('modos do ML por grupo: o que a rodada reserva', () => {
+  it('semi-automático (padrão): ML pendente NÃO sai, ML aprovado sai; Shopee pendente sai', async () => {
+    const t = await montar();
+    const g = await t.grupo();
+    expect(t.banco.linhas('dispatch_groups').find((x) => x.id === g)!.ml_require_approval).toBe(true);
+    const mlPend = t.item(g, 'mercadolivre', 'pendente');
+    const mlOk = t.item(g, 'mercadolivre', 'aprovado');
+    const sp = t.item(g, 'shopee', 'pendente');
+    await t.rodar(await t.automacao(g));
+    expect(t.linha(mlPend).status).toBe('pendente');
+    expect(t.linha(mlOk).status).toBe('enviado');
+    expect(t.linha(sp).status).toBe('enviado');
+  });
+
+  it('automático (ml_require_approval=false): ML pendente sai; Shopee pendente sai', async () => {
+    const t = await montar();
+    const g = await t.grupo({ ml_require_approval: false });
+    const mlPend = t.item(g, 'mercadolivre', 'pendente');
+    const sp = t.item(g, 'shopee', 'pendente');
+    await t.rodar(await t.automacao(g));
+    expect(t.linha(mlPend).status).toBe('enviado');
+    expect(t.linha(sp).status).toBe('enviado');
+  });
+
+  it('require_approval=true no grupo bloqueia o ML pendente mesmo no automático (e a Shopee pendente também)', async () => {
+    const t = await montar();
+    const g = await t.grupo({ ml_require_approval: false, require_approval: true });
+    const mlPend = t.item(g, 'mercadolivre', 'pendente');
+    const mlOk = t.item(g, 'mercadolivre', 'aprovado');
+    const sp = t.item(g, 'shopee', 'pendente');
+    await t.rodar(await t.automacao(g));
+    expect(t.linha(mlPend).status).toBe('pendente');
+    expect(t.linha(sp).status).toBe('pendente');
+    expect(t.linha(mlOk).status).toBe('enviado');
+  });
+
+  it('muitos ML pendentes esperando aprovação não escondem os aprovados (a consulta não enche as vagas com eles)', async () => {
+    const t = await montar();
+    const g = await t.grupo();
+    for (let i = 0; i < 210; i++) t.item(g, 'mercadolivre', 'pendente', 5);
+    const ok = t.item(g, 'mercadolivre', 'aprovado', 1);
+    await t.rodar(await t.automacao(g));
+    expect(t.linha(ok).status).toBe('enviado');
+  });
+});
+
+describe('validade do preço do ML (24 h) na rodada automática', () => {
+  it('ML de 25 h não é enviado (vira pulado com o motivo, nos dois modos); de 23 h é; Shopee velha não é afetada', async () => {
+    for (const ml_require_approval of [true, false]) {
+      const t = await montar();
+      const g = await t.grupo({ ml_require_approval });
+      const status = ml_require_approval ? 'aprovado' : 'pendente';
+      const velho = t.item(g, 'mercadolivre', status, 25);
+      const novo = t.item(g, 'mercadolivre', status, 23);
+      await t.rodar(await t.automacao(g));
+      expect(t.linha(velho)).toMatchObject({ status: 'pulado', error: 'Expirado: o preço do Mercado Livre pode ter mudado. Colete de novo.' });
+      expect(t.linha(novo).status).toBe('enviado');
+    }
+  });
+
+  it('"Enviar agora" manual não bloqueia o ML de 25 h', async () => {
+    const t = await montar();
+    const g = await t.grupo();
+    const velho = t.item(g, 'mercadolivre', 'pendente', 25);
+    const r = await t.pedir(A, 'POST', `/queue/${velho}/send`, {});
+    expect(r.status).toBe(202);
+    await t.aguardarEnvios();
+    expect(t.linha(velho).status).toBe('enviado');
+  });
+});
+
+describe('POST /queue/:id/aprovar', () => {
+  async function com(status: string) {
+    const t = await montar();
+    const g = await t.grupo();
+    const id = t.item(g, 'mercadolivre', status);
+    return { t, id };
+  }
+  it('pendente → aprovado e aprovado → pendente', async () => {
+    const { t, id } = await com('pendente');
+    expect((await t.pedir(A, 'POST', `/queue/${id}/aprovar`, { aprovar: true })).status).toBe(200);
+    expect(t.linha(id).status).toBe('aprovado');
+    expect((await t.pedir(A, 'POST', `/queue/${id}/aprovar`, { aprovar: false })).status).toBe(200);
+    expect(t.linha(id).status).toBe('pendente');
+  });
+  it('409 fora do status esperado (e não muda nada); só aprovado volta; outra conta é 409', async () => {
+    for (const status of ['enviado', 'enviando', 'pulado', 'falhou', 'aprovado']) {
+      const { t, id } = await com(status);
+      const r = await t.pedir(A, 'POST', `/queue/${id}/aprovar`, { aprovar: true });
+      expect(r.status).toBe(409);
+      expect(((await r.json()) as Corpo).erro).toMatch(/pendente/);
+      expect(t.linha(id).status).toBe(status);
+    }
+    const { t, id } = await com('pendente');
+    expect((await t.pedir(A, 'POST', `/queue/${id}/aprovar`, { aprovar: false })).status).toBe(409);
+    expect((await t.pedir(B, 'POST', `/queue/${id}/aprovar`, { aprovar: true })).status).toBe(409);
+    expect(t.linha(id).status).toBe('pendente');
+  });
+  it('pedido inválido é 400 e id que não é uuid é 404', async () => {
+    const { t, id } = await com('pendente');
+    expect((await t.pedir(A, 'POST', `/queue/${id}/aprovar`, {})).status).toBe(400);
+    expect((await t.pedir(A, 'POST', `/queue/${id}/aprovar`, { aprovar: 'sim' })).status).toBe(400);
+    expect((await t.pedir(A, 'POST', '/queue/nao-e-uuid/aprovar', { aprovar: true })).status).toBe(404);
+  });
+});
+
+describe('"Testar busca": desconto calculado (ML traz preço antigo, não traz % informado)', () => {
+  it('ML com preço antigo mostra o desconto calculado; Shopee sem preço antigo continua "informado pela loja"', () => {
+    const ml = ofertaParaPainel(oferta('ml1', { marketplace: 'mercadolivre', price: 7_500, originalPrice: 10_000, discountPct: undefined }));
+    expect(ml).toMatchObject({ descontoCalculadoPct: 25, descontoInformadoPelaLoja: false });
+    const sp = ofertaParaPainel(oferta('sp1', { marketplace: 'shopee', price: 5_400, originalPrice: undefined, discountPct: 46 }));
+    expect(sp).toMatchObject({ descontoCalculadoPct: null, descontoInformadoPelaLoja: true, discountPct: 46 });
+    expect(ofertaParaPainel(oferta('x', { price: 5_000, originalPrice: undefined, discountPct: undefined })).descontoCalculadoPct).toBeNull();
+  });
+});

@@ -1,8 +1,9 @@
 import { formatarPreco, marketplaceInfo } from '@intelligentflow/core';
-import { Loader2, PackageSearch, Pencil, Send, Trash2 } from 'lucide-react';
+import { Check, Loader2, PackageSearch, Pencil, Send, Trash2, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { ChipLoja } from '@/components/ChipLoja';
+import { ConferenciaMl } from '@/components/ConferenciaMl';
 import { Confirmar } from '@/components/Confirmar';
 import { EmptyState } from '@/components/EmptyState';
 import { StatCard } from '@/components/StatCard';
@@ -78,6 +79,16 @@ export function Fila({ grupos, versao, aoMudar }: { grupos: GrupoResumo[]; versa
       setAguardando(true);
       setAviso({ tipo: 'ok', texto: r.aviso ? `Enviando… ${r.aviso}` : 'Enviando… o status atualiza sozinho.' });
     }
+    await recarregar();
+    aoMudar();
+  }
+
+  async function aprovar(item: ItemFila, aprovar: boolean) {
+    setOcupado(item.id);
+    setAviso(null);
+    const r = await chamarWorker(`/queue/${item.id}/aprovar`, { aprovar });
+    setOcupado(null);
+    if (!r.ok) setAviso({ tipo: 'erro', texto: r.erro });
     await recarregar();
     aoMudar();
   }
@@ -190,9 +201,20 @@ export function Fila({ grupos, versao, aoMudar }: { grupos: GrupoResumo[]; versa
                   )}
                   {i.coupon && <span className="ml-2 font-mono text-xs text-muted-foreground">cupom {i.coupon}</span>}
                 </p>
+                <ConferenciaMl marketplace={i.marketplace} url={i.url} />
                 {i.status === 'falhou' && i.error && <p className="text-xs text-destructive">{i.error}</p>}
                 {i.status === 'enviado' && i.error && <p className="text-xs text-warning">{i.error}</p>}
                 <div className="flex flex-wrap gap-2 pt-1">
+                  {(i.status === 'pendente' || i.status === 'aprovado') &&
+                    (i.status === 'aprovado' ? (
+                      <Button size="sm" variant="outline" onClick={() => void aprovar(i, false)} disabled={!!ocupado}>
+                        <Undo2 /> Desaprovar
+                      </Button>
+                    ) : (
+                      <Button size="sm" variant="brand" onClick={() => void aprovar(i, true)} disabled={!!ocupado}>
+                        <Check /> Aprovar
+                      </Button>
+                    ))}
                   <Button size="sm" variant="brand" onClick={() => void enviar(i)} disabled={!pode || !!ocupado || enviando}>
                     {ocupado === i.id ? <Loader2 className="animate-spin" /> : <Send />} Enviar agora
                   </Button>

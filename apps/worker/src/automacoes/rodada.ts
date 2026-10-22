@@ -27,6 +27,7 @@ import {
   tetosDeConfig,
   totalDescartados,
   type CanalEnvio,
+  MOTIVO_ML_EXPIRADO,
   type ContagemDescarte,
   type LinhaFila,
   type LinhaGrupo,
@@ -402,6 +403,7 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
     primeiro: frescos,
     limite: meta * 2 + 4,
     soAprovados: grupo.require_approval,
+    mlSoAprovado: grupo.ml_require_approval,
     agoraIso,
   });
 
@@ -413,10 +415,11 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
       await liberarItem(deps.db, contaId, item.id);
       continue;
     }
-    const conf = await conferirItemVelho(deps, contaId, item, grupo);
+    const conf = await conferirItemVelho(deps, contaId, item, grupo, { rodadaAutomatica: true });
     if (conf.acao === 'descartar') {
       await finalizarItem(deps.db, contaId, item.id, { status: 'pulado', erro: conf.motivo, agoraIso: new Date(deps.agora()).toISOString() });
-      somarDescartes(ctx, [{ chave: 'rebusca', rotulo: 'Rebusca antes de enviar (sumiu ou mudou de preço)', total: 1 }]);
+      if (conf.motivo === MOTIVO_ML_EXPIRADO) somarDescartes(ctx, [{ chave: 'ml_expirado', rotulo: 'Mercado Livre: preço com mais de 24 h na fila', total: 1 }]);
+      else somarDescartes(ctx, [{ chave: 'rebusca', rotulo: 'Rebusca antes de enviar (sumiu ou mudou de preço)', total: 1 }]);
       continue;
     }
     if (conf.acao === 'adiar') {

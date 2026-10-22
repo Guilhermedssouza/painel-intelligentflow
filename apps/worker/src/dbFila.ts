@@ -213,6 +213,22 @@ export async function pularItem(db: Db, contaId: string, id: string, pular: bool
   return (checar(r) as unknown[]).length > 0;
 }
 
+/**
+ * Aprovar = liberar para a rodada automática: 'pendente' → 'aprovado'. Desaprovar = 'aprovado' → 'pendente'.
+ * Só nesses dois status (enviando/enviado/pulado/falhou não mudam). false = o item não estava no status esperado.
+ */
+export async function aprovarItem(db: Db, contaId: string, id: string, aprovar: boolean): Promise<boolean> {
+  const r = await db
+    .from('queue_items')
+    .update({ status: aprovar ? 'aprovado' : 'pendente' })
+    .eq('account_id', contaId)
+    .eq('id', id)
+    .eq('status', aprovar ? 'pendente' : 'aprovado')
+    .is('run_id', null)
+    .select('id');
+  return (checar(r) as unknown[]).length > 0;
+}
+
 /** Remove um item (nunca um que está sendo enviado). */
 export async function removerItem(db: Db, contaId: string, id: string): Promise<boolean> {
   const r = await db.from('queue_items').delete().eq('account_id', contaId).eq('id', id).neq('status', 'enviando').select('id');

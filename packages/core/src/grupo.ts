@@ -36,6 +36,11 @@ export interface DadosGrupo {
   /** Só vale com Mercado Livre no grupo (Fase 7). */
   ml_categories: CategoriaMl[];
   ml_promotion_type: TipoPromocaoMl;
+  /**
+   * Só vale com Mercado Livre no grupo (migration 0009). true (padrão) = semi-automático: o ML só sai depois de aprovado
+   * na Produção. false = automático: o ML 'pendente' sai sozinho, sem conferir (o preço do hub pode estar errado).
+   */
+  ml_require_approval: boolean;
   /** Só vale com Amazon no grupo (Fase 7). */
   amazon_category: string;
   /** Shopee só busca por palavra-chave (docs/02-ARQUITETURA.md, Shopee): sempre 'all'. */
@@ -142,6 +147,7 @@ export function grupoNovo(): DadosGrupo {
     min_reviews: FILTROS_PADRAO.avaliacoesMin,
     ml_categories: [],
     ml_promotion_type: 'todas',
+    ml_require_approval: true,
     amazon_category: 'all',
     shopee_category: 'all',
     keywords_required: [],
@@ -389,6 +395,7 @@ export function validarGrupo(entrada: unknown, ctx: ContextoValidacaoGrupo): Res
     return v;
   };
   const require_approval = bool('require_approval', 'Exigir aprovação', false);
+  const ml_require_approval = bool('ml_require_approval', 'Mercado Livre: exigir aprovação', true);
   const accept_without_discount = bool('accept_without_discount', 'Aceitar ofertas sem desconto informado', false);
   const active = bool('active', 'Ativo', true);
 
@@ -417,6 +424,7 @@ export function validarGrupo(entrada: unknown, ctx: ContextoValidacaoGrupo): Res
       min_reviews,
       ml_categories,
       ml_promotion_type: ml_promotion_type as TipoPromocaoMl,
+      ml_require_approval,
       amazon_category,
       shopee_category: 'all',
       keywords_required: keywords_required!,

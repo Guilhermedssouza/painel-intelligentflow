@@ -28,6 +28,7 @@ export interface EstadoForm {
   accept_without_discount: boolean;
   ml_categories: CategoriaMl[];
   ml_promotion_type: TipoPromocaoMl;
+  ml_require_approval: boolean;
   amazon_category: string;
   keywords_required: string;
   keywords_blocked: string;
@@ -64,6 +65,7 @@ export function estadoInicial(grupo?: LinhaGrupo, destinos: string[] = []): Esta
     accept_without_discount: g.accept_without_discount,
     ml_categories: g.ml_categories ?? [],
     ml_promotion_type: g.ml_promotion_type ?? 'todas',
+    ml_require_approval: g.ml_require_approval ?? true,
     amazon_category: g.amazon_category ?? 'all',
     keywords_required: (g.keywords_required ?? []).join(', '),
     keywords_blocked: (g.keywords_blocked ?? []).join(', '),
@@ -111,6 +113,7 @@ export function paraCorpo(e: EstadoForm): Record<string, unknown> {
     accept_without_discount: e.accept_without_discount,
     ml_categories: e.ml_categories.filter((c) => c.id.trim()),
     ml_promotion_type: e.ml_promotion_type,
+    ml_require_approval: e.ml_require_approval,
     amazon_category: e.amazon_category,
     keywords_required: e.keywords_required,
     keywords_blocked: e.keywords_blocked,
