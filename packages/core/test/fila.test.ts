@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   FILTROS_PADRAO,
+  IDADE_MAX_ML_MS,
   MAX_CHARS_LINK,
+  mlExpirado,
   TEMPLATES_PRONTOS,
   aplicarFiltroRapido,
   contarDescartes,
@@ -207,5 +209,21 @@ describe('triagem das candidatas e contagem de descartes por motivo', () => {
   it('Shopee: o desconto informado e a origem seguem para a fila', () => {
     const r = triarCandidatas([o('s', { originalPrice: undefined, discountPct: 48 })], FILTROS_PADRAO, { exigirImagem: true, dedupeDias: 7, anteriores: [], agora });
     expect(r.aprovadas[0]).toMatchObject({ desconto: 48, origemDesconto: 'informado_loja' });
+  });
+});
+
+describe('mlExpirado (validade do preço do Mercado Livre, 24 h)', () => {
+  const T = Date.parse('2026-10-22T12:00:00Z');
+  const h = (n: number) => new Date(T - n * 3600_000).toISOString();
+  it('ML de 25 h expirou; de 23 h não; exatamente 24 h ainda vale', () => {
+    expect(mlExpirado({ marketplace: 'mercadolivre', created_at: h(25) }, T)).toBe(true);
+    expect(mlExpirado({ marketplace: 'mercadolivre', created_at: h(23) }, T)).toBe(false);
+    expect(mlExpirado({ marketplace: 'mercadolivre', created_at: h(24) }, T)).toBe(false);
+    expect(IDADE_MAX_ML_MS).toBe(24 * 3600_000);
+  });
+  it('outras lojas e data inválida nunca expiram por aqui', () => {
+    expect(mlExpirado({ marketplace: 'shopee', created_at: h(48) }, T)).toBe(false);
+    expect(mlExpirado({ marketplace: 'aliexpress', created_at: h(48) }, T)).toBe(false);
+    expect(mlExpirado({ marketplace: 'mercadolivre', created_at: 'lixo' }, T)).toBe(false);
   });
 });

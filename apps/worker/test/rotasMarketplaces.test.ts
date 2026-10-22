@@ -298,6 +298,7 @@ describe('POST /marketplaces/:marketplace/preview', () => {
       originalPrice: 27990,
       discountPct: 46,
       descontoInformadoPelaLoja: false,
+      descontoCalculadoPct: 46,
       rating: 4.6,
       sales: 5321,
       coupon: 'BRAE10',
@@ -313,7 +314,7 @@ describe('POST /marketplaces/:marketplace/preview', () => {
     const { pedir } = preparar();
     await pedir(A, 'POST', '/credentials/shopee', { campos: SHOPEE_CERTA });
     const { ofertas } = await corpo(await pedir(A, 'POST', '/marketplaces/shopee/preview', { keyword: 'fone' }));
-    expect(ofertas![0]).toMatchObject({ price: 14990, originalPrice: null, discountPct: 46, descontoInformadoPelaLoja: true, coupon: null });
+    expect(ofertas![0]).toMatchObject({ price: 14990, originalPrice: null, discountPct: 46, descontoInformadoPelaLoja: true, descontoCalculadoPct: null, coupon: null });
   });
 
   it('limite de 10 s por conta e loja; palavra-chave obrigatória', async () => {

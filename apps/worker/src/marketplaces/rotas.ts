@@ -7,7 +7,7 @@
 //
 // O segredo nunca volta na resposta nem vai para o log. O painel lê só a view marketplace_status.
 
-import { linkCurtoOk, marketplaceInfo, MAX_CHARS_LINK, type Marketplace, type Offer } from '@intelligentflow/core';
+import { descontoDaOferta, linkCurtoOk, marketplaceInfo, MAX_CHARS_LINK, type Marketplace, type Offer } from '@intelligentflow/core';
 import { Hono, type Context } from 'hono';
 import { contaDaRequisicao, type ComConta } from '../conta';
 import { cifrar, decifrar } from '../cripto';
@@ -44,6 +44,11 @@ const LIMITE_PREVIEW_MAX = 10;
 
 type Ctx = Context<ComConta>;
 
+function descontoCalculado(o: Offer): number | null {
+  const d = descontoDaOferta(o);
+  return d.origem === 'calculado' ? (d.desconto ?? null) : null;
+}
+
 /** Oferta como o painel mostra (sem raw). */
 export function ofertaParaPainel(o: Offer) {
   return {
@@ -53,6 +58,8 @@ export function ofertaParaPainel(o: Offer) {
     price: o.price,
     originalPrice: o.originalPrice ?? null,
     discountPct: o.discountPct ?? null,
+    // Calculado pelos preços (atual × antigo), o mesmo que os filtros usam. O ML não informa desconto: só traz o preço antigo.
+    descontoCalculadoPct: descontoCalculado(o),
     // Shopee: o desconto é o número da loja, não calculado de preço antigo (não existe).
     descontoInformadoPelaLoja: o.discountPct != null && o.originalPrice == null,
     rating: o.rating ?? null,

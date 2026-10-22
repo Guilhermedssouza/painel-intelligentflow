@@ -153,7 +153,7 @@ describe('rodada: coleta espaçada do ML', () => {
   it('a coleta não envia nada: os itens entram pendentes e saem na rodada de envio seguinte', async () => {
     const t = montar();
     await t.salvar();
-    const id = await t.automacao(await t.grupo());
+    const id = await t.automacao(await t.grupo({ ml_require_approval: false }));
     await t.rodar(id);
     const coletados = t.fila().filter((i) => i.source === 'automacao');
     expect(coletados.length).toBeGreaterThan(0);

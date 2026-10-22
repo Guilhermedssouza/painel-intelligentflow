@@ -16,6 +16,7 @@ interface OfertaPreview {
   originalPrice: number | null;
   discountPct: number | null;
   descontoInformadoPelaLoja: boolean;
+  descontoCalculadoPct: number | null;
   rating: number | null;
   sales: number | null;
   coupon: string | null;
@@ -95,8 +96,11 @@ export function ModalBusca({ loja, aberto, aoFechar }: { loja: MarketplaceInfo; 
                   <div>
                     <dt className="inline">Desconto: </dt>
                     <dd className="inline">
-                      {o.discountPct != null ? `${o.discountPct}%` : '—'}
-                      {o.descontoInformadoPelaLoja && ' (informado pela loja)'}
+                      {o.descontoCalculadoPct != null
+                        ? `${Math.round(o.descontoCalculadoPct)}% (calculado)`
+                        : o.discountPct != null
+                          ? `${o.discountPct}%${o.descontoInformadoPelaLoja ? ' (informado pela loja)' : ''}`
+                          : '—'}
                     </dd>
                   </div>
                   <div>
