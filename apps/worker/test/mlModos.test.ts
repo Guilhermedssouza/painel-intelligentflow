@@ -109,6 +109,31 @@ describe('modos do ML por grupo: o que a rodada reserva', () => {
   });
 });
 
+describe('aprovação não se perde quando o item não sai na rodada', () => {
+  it('teto por hora estourado: o ML aprovado que ficou para a próxima rodada continua APROVADO (não volta pendente)', async () => {
+    const t = await montar();
+    await t.pedir(A, 'POST', '/automations/caps', { cap_hour_tg: 1 });
+    const g = await t.grupo();
+    const a = t.item(g, 'mercadolivre', 'aprovado', 2);
+    const b = t.item(g, 'mercadolivre', 'aprovado', 1);
+    const pend = t.item(g, 'mercadolivre', 'pendente', 1);
+    await t.rodar(await t.automacao(g));
+    const status = [a, b].map((i) => t.linha(i).status).sort();
+    expect(status).toEqual(['aprovado', 'enviado']);
+    expect(t.linha(pend).status).toBe('pendente');
+  });
+
+  it('grupo que exige aprovação em tudo: o item aprovado que não saiu também continua aprovado', async () => {
+    const t = await montar();
+    await t.pedir(A, 'POST', '/automations/caps', { cap_hour_tg: 1 });
+    const g = await t.grupo({ require_approval: true });
+    const a = t.item(g, 'shopee', 'aprovado', 2);
+    const b = t.item(g, 'shopee', 'aprovado', 1);
+    await t.rodar(await t.automacao(g));
+    expect([a, b].map((i) => t.linha(i).status).sort()).toEqual(['aprovado', 'enviado']);
+  });
+});
+
 describe('validade do preço do ML (24 h) na rodada automática', () => {
   it('ML de 25 h não é enviado (vira pulado com o motivo, nos dois modos); de 23 h é; Shopee velha não é afetada', async () => {
     for (const ml_require_approval of [true, false]) {

@@ -445,12 +445,14 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
     agoraIso,
   });
 
+  const statusAntes = new Map(reservados.map((i) => [i.id, i.statusAntes] as const));
+
   // 3) Rebusca dos velhos e dedupe por destino.
   const prontos: Pronto[] = [];
   const todos = [...tg, ...wa];
   for (const item of reservados) {
     if (prontos.length >= meta || (await deveParar(ctx))) {
-      await liberarItem(deps.db, contaId, item.id);
+      await liberarItem(deps.db, contaId, item.id, null, item.statusAntes);
       continue;
     }
     const conf = await conferirItemVelho(deps, contaId, item, grupo, { rodadaAutomatica: true });
@@ -461,7 +463,7 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
       continue;
     }
     if (conf.acao === 'adiar') {
-      await liberarItem(deps.db, contaId, item.id, conf.motivo);
+      await liberarItem(deps.db, contaId, item.id, conf.motivo, item.statusAntes);
       nota(ctx, conf.motivo);
       continue;
     }
@@ -491,7 +493,7 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
   for (const p of ordenados) {
     if (p.enviados > 0) await finalizarItem(deps.db, contaId, p.item.id, { status: 'enviado', erro: p.falhas.join(' | ').slice(0, 500) || null, agoraIso: fimIso });
     else if (p.tentou) await finalizarItem(deps.db, contaId, p.item.id, { status: 'falhou', erro: p.falhas.join(' | ').slice(0, 500) || 'Falhou', agoraIso: fimIso });
-    else await liberarItem(deps.db, contaId, p.item.id);
+    else await liberarItem(deps.db, contaId, p.item.id, null, statusAntes.get(p.item.id));
   }
 }
 
