@@ -216,13 +216,16 @@ export async function ultimasRodadas(db: Db, contaId: string, desdeIso: string):
  * - `mlSoAprovado` (grupo com `ml_require_approval`, modo semi-automático do ML): o ML só sai 'aprovado'; as outras lojas
  *   saem 'pendente' ou 'aprovado'. Com false (modo automático) o ML 'pendente' também sai.
  */
+/** Item reservado pela rodada, com o status que ele tinha antes (para devolver igual se não sair). */
+export type Reservado = LinhaFila & { statusAntes: 'pendente' | 'aprovado' };
+
 export async function reservarItens(
   db: Db,
   contaId: string,
   groupId: string,
   runId: string,
   d: { primeiro: string[]; limite: number; soAprovados: boolean; mlSoAprovado: boolean; agoraIso: string; excluir?: string[] },
-): Promise<LinhaFila[]> {
+): Promise<Reservado[]> {
   const base = () => db.from('queue_items').select('*').eq('account_id', contaId).eq('group_id', groupId).is('run_id', null);
   // Consultas separadas (e não filtro em memória) para que dezenas de ML 'pendente' esperando aprovação não ocupem as 200 vagas
   // e escondam os 'aprovado' mais novos.
@@ -241,7 +244,7 @@ export async function reservarItens(
   // `excluir`: itens do Mercado Livre que ESTA rodada acabou de coletar. A coleta não envia nada: eles esperam a próxima rodada.
   const elegiveis = candidatos.filter((c) => !d.excluir?.includes(c.id));
   const ordem = [...elegiveis.filter((c) => d.primeiro.includes(c.id)), ...elegiveis.filter((c) => !d.primeiro.includes(c.id))];
-  const reservados: LinhaFila[] = [];
+  const reservados: Reservado[] = [];
   for (const c of ordem) {
     if (reservados.length >= d.limite) break;
     // Na hora de reservar vale a regra do item: se o dono desaprovou (aprovado → pendente) depois da consulta, não reserva.
@@ -256,15 +259,16 @@ export async function reservarItens(
         .is('run_id', null)
         .select('*'),
     ) as LinhaFila[];
-    if (r.length) reservados.push(r[0]!);
+    // `statusAntes`: para devolver o item ao MESMO status se ele não sair (um aprovado não pode voltar 'pendente').
+    if (r.length) reservados.push({ ...r[0]!, statusAntes: c.status === 'aprovado' ? 'aprovado' : 'pendente' });
   }
   return reservados;
 }
 
 /** Devolve o item à fila (não foi enviado nesta rodada: teto, parada, fim da janela). */
-export async function liberarItem(db: Db, contaId: string, id: string, erro: string | null = null): Promise<void> {
+export async function liberarItem(db: Db, contaId: string, id: string, erro: string | null = null, voltarPara: 'pendente' | 'aprovado' = 'pendente'): Promise<void> {
   checar(
-    await db.from('queue_items').update({ status: 'pendente', run_id: null, sending_started_at: null, error: erro }).eq('account_id', contaId).eq('id', id).eq('status', 'enviando'),
+    await db.from('queue_items').update({ status: voltarPara, run_id: null, sending_started_at: null, error: erro }).eq('account_id', contaId).eq('id', id).eq('status', 'enviando'),
   );
 }
 
