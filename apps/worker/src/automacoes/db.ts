@@ -207,31 +207,46 @@ export async function ultimasRodadas(db: Db, contaId: string, desdeIso: string):
 
 /**
  * Reserva itens do grupo para a rodada (status 'enviando' + run_id): primeiro os ids pedidos (frescos desta rodada),
- * depois os pendentes mais antigos. Item que outro pedido pegou antes não entra. Grupo com "exigir aprovação" só usa
- * itens 'aprovado'.
+ * depois os pendentes mais antigos. Item que outro pedido pegou antes não entra.
+ * - `soAprovados` (grupo com "exigir aprovação"): só 'aprovado', de qualquer loja.
+ * - `mlSoAprovado` (grupo com `ml_require_approval`, modo semi-automático do ML): o ML só sai 'aprovado'; as outras lojas
+ *   saem 'pendente' ou 'aprovado'. Com false (modo automático) o ML 'pendente' também sai.
  */
 export async function reservarItens(
   db: Db,
   contaId: string,
   groupId: string,
   runId: string,
-  d: { primeiro: string[]; limite: number; soAprovados: boolean; agoraIso: string },
+  d: { primeiro: string[]; limite: number; soAprovados: boolean; mlSoAprovado: boolean; agoraIso: string },
 ): Promise<LinhaFila[]> {
-  const status = d.soAprovados ? ['aprovado'] : ['pendente', 'aprovado'];
-  const candidatos = checar(
-    await db.from('queue_items').select('*').eq('account_id', contaId).eq('group_id', groupId).in('status', status).is('run_id', null).order('created_at').limit(200),
-  ) as LinhaFila[];
+  const base = () => db.from('queue_items').select('*').eq('account_id', contaId).eq('group_id', groupId).is('run_id', null);
+  // Consultas separadas (e não filtro em memória) para que dezenas de ML 'pendente' esperando aprovação não ocupem as 200 vagas
+  // e escondam os 'aprovado' mais novos.
+  let candidatos: LinhaFila[];
+  if (d.soAprovados) {
+    candidatos = checar(await base().in('status', ['aprovado']).order('created_at').limit(200)) as LinhaFila[];
+  } else if (d.mlSoAprovado) {
+    const [aprovados, pendentes] = await Promise.all([
+      base().in('status', ['aprovado']).order('created_at').limit(200),
+      base().in('status', ['pendente']).neq('marketplace', 'mercadolivre').order('created_at').limit(200),
+    ]);
+    candidatos = [...(checar(aprovados) as LinhaFila[]), ...(checar(pendentes) as LinhaFila[])].sort((x, y) => x.created_at.localeCompare(y.created_at)).slice(0, 200);
+  } else {
+    candidatos = checar(await base().in('status', ['pendente', 'aprovado']).order('created_at').limit(200)) as LinhaFila[];
+  }
   const ordem = [...candidatos.filter((c) => d.primeiro.includes(c.id)), ...candidatos.filter((c) => !d.primeiro.includes(c.id))];
   const reservados: LinhaFila[] = [];
   for (const c of ordem) {
     if (reservados.length >= d.limite) break;
+    // Na hora de reservar vale a regra do item: se o dono desaprovou (aprovado → pendente) depois da consulta, não reserva.
+    const permitidos = d.soAprovados || (d.mlSoAprovado && c.marketplace === 'mercadolivre') ? ['aprovado'] : ['pendente', 'aprovado'];
     const r = checar(
       await db
         .from('queue_items')
         .update({ status: 'enviando', run_id: runId, sending_started_at: d.agoraIso, error: null })
         .eq('account_id', contaId)
         .eq('id', c.id)
-        .in('status', status)
+        .in('status', permitidos)
         .is('run_id', null)
         .select('*'),
     ) as LinhaFila[];

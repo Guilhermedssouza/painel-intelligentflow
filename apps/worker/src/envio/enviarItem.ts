@@ -13,6 +13,8 @@ import {
   filtrosDoGrupo,
   marketplacesComCategoria,
   precisaRebuscar,
+  mlExpirado,
+  MOTIVO_ML_EXPIRADO,
   removerDuplicados,
   montarEnvioItem,
   type LinhaFila,
@@ -212,8 +214,17 @@ export type ResultadoConferencia =
  * (h) Item há mais de 2 h na fila é rebuscado na loja antes de enviar: preço, imagem, disponibilidade.
  * Sumiu ou não passa mais nos filtros → descartar com motivo; mudou → atualiza o item; erro temporário → adiar.
  */
-export async function conferirItemVelho(deps: DepsEnvio, contaId: string, item: LinhaFila, grupo: LinhaGrupo): Promise<ResultadoConferencia> {
+export async function conferirItemVelho(
+  deps: DepsEnvio,
+  contaId: string,
+  item: LinhaFila,
+  grupo: LinhaGrupo,
+  opcoes: { rodadaAutomatica?: boolean } = {},
+): Promise<ResultadoConferencia> {
   const agoraMs = deps.agora();
+  // O ML não tem rebusca (sem_suporte), então o preço do hub não é reconferido: item de mais de 24 h não sai sozinho.
+  // "Enviar agora" manual não passa por aqui com rodadaAutomatica: o dono vê o preço e decide.
+  if (opcoes.rodadaAutomatica && mlExpirado(item, agoraMs)) return { acao: 'descartar', motivo: MOTIVO_ML_EXPIRADO };
   if (!deps.rebuscar || !precisaRebuscar(item, agoraMs)) return { acao: 'enviar', item };
   let nova: Awaited<ReturnType<Rebuscar>>;
   try {

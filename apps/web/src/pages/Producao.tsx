@@ -1,7 +1,8 @@
-import { ClipboardCheck, Loader2, Pencil, SkipForward, Trash2, Undo2 } from 'lucide-react';
+import { Check, ClipboardCheck, Loader2, Pencil, SkipForward, Trash2, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { ChipLoja } from '@/components/ChipLoja';
+import { ConferenciaMl } from '@/components/ConferenciaMl';
 import { Confirmar } from '@/components/Confirmar';
 import { EmptyState } from '@/components/EmptyState';
 import { PageHeader } from '@/components/PageHeader';
@@ -59,6 +60,15 @@ export function Producao() {
     await recarregar();
   }
 
+  async function aprovar(item: ItemFila, aprovar: boolean) {
+    setOcupado(item.id);
+    setAviso(null);
+    const r = await chamarWorker(`/queue/${item.id}/aprovar`, { aprovar });
+    setOcupado(null);
+    if (!r.ok) setAviso({ tipo: 'erro', texto: r.erro });
+    await recarregar();
+  }
+
   async function remover(item: ItemFila) {
     setOcupado(item.id);
     const r = await chamarWorker(`/queue/${item.id}`, undefined, 'DELETE');
@@ -111,10 +121,23 @@ export function Producao() {
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <span className="font-medium text-muted-foreground">#{posicao + 1}</span>
                     <ChipLoja marketplace={i.marketplace} />
+                    <Badge variant={i.status === 'aprovado' ? 'success' : 'secondary'} data-testid="selo-status">
+                      {i.status === 'aprovado' ? 'Aprovado' : 'Pendente'}
+                    </Badge>
                     {i.custom_text && <Badge variant="outline">texto editado</Badge>}
                   </div>
                   <PreviaEnvio item={i} grupo={grupo} />
+                  <ConferenciaMl marketplace={i.marketplace} url={i.url} />
                   <div className="flex flex-wrap gap-2">
+                    {i.status === 'aprovado' ? (
+                      <Button size="sm" variant="outline" onClick={() => void aprovar(i, false)} disabled={!!ocupado}>
+                        <Undo2 /> Desaprovar
+                      </Button>
+                    ) : (
+                      <Button size="sm" variant="brand" onClick={() => void aprovar(i, true)} disabled={!!ocupado}>
+                        <Check /> Aprovar
+                      </Button>
+                    )}
                     <Button size="sm" variant="outline" onClick={() => setEditando(i)} disabled={!!ocupado}>
                       <Pencil /> Editar texto
                     </Button>

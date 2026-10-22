@@ -127,6 +127,15 @@ describe('validarGrupo (servidor e painel)', () => {
     expect(r.ok && r.dados.amazon_category).toBe('all');
   });
 
+  it('ml_require_approval: padrão true (semi-automático), aceita false e recusa não-booleano', () => {
+    expect(grupoNovo().ml_require_approval).toBe(true);
+    const sem = validarGrupo(valido(), ctx());
+    expect(sem.ok && sem.dados.ml_require_approval).toBe(true);
+    const off = validarGrupo(valido({ ml_require_approval: false }), ctx());
+    expect(off.ok && off.dados.ml_require_approval).toBe(false);
+    expect(erros(valido({ ml_require_approval: 'nao' })).join(' ')).toMatch(/Mercado Livre: exigir aprovação inválido/);
+  });
+
   it('corpo que não é objeto', () => {
     expect(validarGrupo(null, ctx()).ok).toBe(false);
     expect(validarGrupo('x', ctx()).ok).toBe(false);

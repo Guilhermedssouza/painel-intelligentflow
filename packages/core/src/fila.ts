@@ -263,6 +263,19 @@ export function contarItensEnviados(
 
 /** Item há mais que isso na fila (desde a entrada ou a última rebusca) é conferido na loja antes de enviar. */
 export const IDADE_REBUSCA_MS = 2 * 60 * 60_000;
+/**
+ * O ML não tem rebusca por id (`buscarPorId`), então o preço do hub não é reconferido antes de enviar. Item do ML com mais
+ * que isso na fila não sai em rodada automática (o dono precisa coletar de novo). "Enviar agora" manual não é bloqueado.
+ */
+export const IDADE_MAX_ML_MS = 24 * 60 * 60_000;
+
+/** Item do Mercado Livre velho demais para sair sozinho (desde a entrada na fila; rebusca não existe para o ML). */
+export function mlExpirado(item: Pick<LinhaFila, 'marketplace' | 'created_at'>, agoraMs: number): boolean {
+  if (item.marketplace !== 'mercadolivre') return false;
+  const base = new Date(item.created_at).getTime();
+  return Number.isFinite(base) && agoraMs - base > IDADE_MAX_ML_MS;
+}
+export const MOTIVO_ML_EXPIRADO = 'Expirado: o preço do Mercado Livre pode ter mudado. Colete de novo.';
 /** Variação de preço acima disso é "mudou" (registra o antes/depois; se não passar mais nos filtros, descarta). */
 export const VARIACAO_PRECO_REBUSCA = 0.05;
 

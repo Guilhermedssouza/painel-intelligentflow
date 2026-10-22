@@ -24,6 +24,24 @@ function BlocoMercadoLivre({ f, set }: { f: EstadoForm; set: (p: Partial<EstadoF
   const mudar = (i: number, c: CategoriaMl) => set({ ml_categories: cats.map((x, j) => (i === j ? c : x)) });
   return (
     <div className="space-y-3 rounded-lg border p-3">
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <Label htmlFor="ml-exigir-aprovacao">Mercado Livre: exigir aprovação</Label>
+            <p className="text-xs text-muted-foreground">
+              {f.ml_require_approval
+                ? 'Semi-automático: você confere e aprova cada oferta na Produção; só as aprovadas saem.'
+                : 'Automático: as ofertas saem sozinhas, sem você conferir.'}
+            </p>
+          </div>
+          <Switch id="ml-exigir-aprovacao" checked={f.ml_require_approval} onChange={(v) => set({ ml_require_approval: v })} aria-label="Mercado Livre: exigir aprovação" />
+        </div>
+        {!f.ml_require_approval && (
+          <p role="alert" className="rounded-md bg-warning/15 px-3 py-2 text-xs font-medium text-warning">
+            Atenção: o preço do Mercado Livre pode estar errado. O preço do hub nem sempre bate com o da página do produto, e no modo automático ninguém confere antes de postar.
+          </p>
+        )}
+      </div>
       <div>
         <p className="text-sm font-medium">Categorias e Subcategorias do Mercado Livre</p>
         <p className="text-xs text-muted-foreground">Até 3 categorias principais, até 5 subcategorias cada. O robô alterna entre elas a cada disparo. Use os códigos MLB (ex.: MLB1051).</p>

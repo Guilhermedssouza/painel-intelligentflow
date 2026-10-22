@@ -3,6 +3,7 @@
 //
 // POST   /queue/:id/send    Enviar agora: valida a conta → marca 'enviando' → 202 → processa em segundo plano
 // POST   /queue/:id/texto   { texto } editar o texto do item (custom_text; vazio = volta ao template do grupo)
+// POST   /queue/:id/aprovar { aprovar: true | false } pendente → aprovado / aprovado → pendente (só esses status)
 // POST   /queue/:id/pular   { pular: true | false } tirar da vez (status 'pulado') sem apagar / voltar para a fila
 // DELETE /queue/:id         remover
 // POST   /queue/limpar      { escopo: 'enviados' | 'todos' }
@@ -19,6 +20,7 @@ import {
   finalizarItem,
   haEnvioEmAndamento,
   itemDaConta,
+  aprovarItem,
   pularItem,
   reivindicarItem,
   removerItem,
@@ -136,6 +138,15 @@ export function rotasFila(deps: DepsFila): Hono<ComConta> {
     if (!ehUuid(c.req.param('id'))) return c.json({ ok: false, erro: 'Item não encontrado.' }, 404);
     const ok = await pularItem(deps.db, contaId, c.req.param('id'), b.pular);
     return ok ? c.json({ ok: true }) : c.json({ ok: false, erro: b.pular ? 'Só dá para pular um item pendente.' : 'Esse item não está pulado.' }, 409);
+  });
+
+  app.post('/queue/:id/aprovar', async (c) => {
+    const contaId = contaDaRequisicao(c);
+    const b = (await c.req.json().catch(() => ({}))) as { aprovar?: unknown };
+    if (typeof b.aprovar !== 'boolean') return c.json({ ok: false, erro: 'Pedido inválido.' }, 400);
+    if (!ehUuid(c.req.param('id'))) return c.json({ ok: false, erro: 'Item não encontrado.' }, 404);
+    const ok = await aprovarItem(deps.db, contaId, c.req.param('id'), b.aprovar);
+    return ok ? c.json({ ok: true }) : c.json({ ok: false, erro: b.aprovar ? 'Só dá para aprovar um item pendente.' : 'Esse item não está aprovado.' }, 409);
   });
 
   app.delete('/queue/:id', async (c) => {
