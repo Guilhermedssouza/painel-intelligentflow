@@ -1,6 +1,6 @@
 // Fase 7A.6: o post do ML mostra o preço como o anúncio mostra (Pix / cupom), com os 3 exemplos reais de 23/10/2026.
 import { describe, expect, it } from 'vitest';
-import { LIMITE_LEGENDA_TELEGRAM, TEMPLATES_PRONTOS, FILTROS_PADRAO, descontoDaOferta, filtrarOferta, ofertaDeLinhaFila, precoDoAnuncio, renderizar, type LinhaFila, type Offer } from '../src';
+import { calcularDesconto, LIMITE_LEGENDA_TELEGRAM, TEMPLATES_PRONTOS, FILTROS_PADRAO, descontoDaOferta, filtrarOferta, ofertaDeLinhaFila, precoDoAnuncio, renderizar, type LinhaFila, type Offer } from '../src';
 
 const CUPOM = 'Cupom disponível na página do produto (ative antes de comprar)';
 const base: Offer = {
@@ -22,7 +22,7 @@ const r = (template: string, oferta: Offer, canal: 'whatsapp' | 'telegram') => r
 describe('precoDoAnuncio / desconto', () => {
   it('desconto é do preço do anúncio, não do cheio', () => {
     expect(precoDoAnuncio(PIX60)).toBe(27_508);
-    expect(descontoDaOferta(PIX60).desconto).toBe(61); // 60,65% (a página trunca para 60%)
+    expect(descontoDaOferta(PIX60).desconto).toBe(60); // 60,65% truncado, igual à página
     expect(descontoDaOferta(PIX25).desconto).toBe(25); // com o cheio seria undefined (antigo = cheio)
     expect(descontoDaOferta(CUPOM62).desconto).toBe(62);
   });
@@ -35,10 +35,19 @@ describe('precoDoAnuncio / desconto', () => {
     // 400 → Pix 275,08 = 31% (contra o cheio 299 seriam 25%)
     const o: Offer = { ...PIX60, originalPrice: 40_000 };
     expect(filtrarOferta(o, { ...FILTROS_PADRAO, descontoMin: 30, descontoMax: 80 })).toMatchObject({ aprovada: true, desconto: 31 });
-    // 3000 → Pix 275,08 = 91% (contra o cheio 299 seriam 90%): ambos suspeitos
+    // 3000 → Pix 275,08 = 90% (truncado; contra o cheio 299 seriam 90%): ambos suspeitos
     expect(filtrarOferta({ ...PIX60, originalPrice: 300_000 }, { ...FILTROS_PADRAO, descontoMax: 80 })).toMatchObject({ aprovada: false, motivo: 'desconto_acima_do_maximo' });
-    // 330 → Pix 275,08 = 17% (< 20); 330 → cheio 299 = 9%
-    expect(filtrarOferta({ ...PIX60, originalPrice: 33_000 }, { ...FILTROS_PADRAO, descontoMin: 20 })).toMatchObject({ aprovada: false, motivo: 'desconto_abaixo_do_minimo', detalhe: '17%' });
+    // 330 → Pix 275,08 = 16% truncado (< 20); 330 → cheio 299 = 9%
+    expect(filtrarOferta({ ...PIX60, originalPrice: 33_000 }, { ...FILTROS_PADRAO, descontoMin: 20 })).toMatchObject({ aprovada: false, motivo: 'desconto_abaixo_do_minimo', detalhe: '16%' });
+  });
+});
+
+describe('calcularDesconto trunca (igual ao ML)', () => {
+  it('60,65% vira 60 e conta em centavos inteiros (sem erro de ponto flutuante)', () => {
+    expect(calcularDesconto(27_508, 69_900)).toBe(60);
+    // (1000 − 710) / 1000 em ponto flutuante dá 28,999…; em centavos inteiros dá 29 exato
+    expect(calcularDesconto(710, 1000)).toBe(29);
+    expect(calcularDesconto(9_950, 10_000)).toBeUndefined(); // 0,5% trunca para 0: sem desconto
   });
 });
 
@@ -46,8 +55,8 @@ describe('texto do preço no post', () => {
   it('Pix: "R$ 275,08 no Pix (ou R$ 299,00 em outros meios)"', () => {
     expect(r('{preco}', PIX60, 'whatsapp').texto).toBe('R$ 275,08 no Pix (ou R$ 299,00 em outros meios)');
     expect(r('{preco_de_por}', PIX60, 'whatsapp').texto).toBe('*DE R$ 699,00 | POR R$ 275,08 no Pix (ou R$ 299,00 em outros meios)*');
-    expect(r('{preco_completo}', PIX60, 'whatsapp').texto).toBe('De ~R$ 699,00~ por *R$ 275,08 no Pix (ou R$ 299,00 em outros meios)* (61% OFF)');
-    expect(r('{desconto} {preco_antigo}', PIX60, 'whatsapp').texto).toBe('61% R$ 699,00');
+    expect(r('{preco_completo}', PIX60, 'whatsapp').texto).toBe('De ~R$ 699,00~ por *R$ 275,08 no Pix (ou R$ 299,00 em outros meios)* (60% OFF)');
+    expect(r('{desconto} {preco_antigo}', PIX60, 'whatsapp').texto).toBe('60% R$ 699,00');
   });
   it('Cupom: "R$ 26,25 com cupom" e nunca o 27,25', () => {
     expect(r('{preco}', CUPOM62, 'whatsapp').texto).toBe('R$ 26,25 com cupom');
@@ -93,7 +102,7 @@ describe('padrao_if (texto final)', () => {
 describe('fila ↔ oferta (colunas da 0010)', () => {
   const linha = {
     id: 'i', account_id: 'a', group_id: 'g', marketplace: 'mercadolivre', external_id: 'MLB1', title: 't', url: 'u', affiliate_url: 'https://meli.la/x', image_url: null,
-    price_cents: 29_900, original_price_cents: 69_900, discount_pct: 61, discount_source: 'calculado', coupon: null, installments: null, unit_price: null, rating: null,
+    price_cents: 29_900, original_price_cents: 69_900, discount_pct: 60, discount_source: 'calculado', coupon: null, installments: null, unit_price: null, rating: null,
     reviews: null, sales: null, custom_text: null, source: 'automacao', status: 'pendente', error: null, created_at: '', sent_at: null,
     price_condition: 'pix', conditional_price_cents: 27_508, ml_catalog: true,
   } as unknown as LinhaFila;

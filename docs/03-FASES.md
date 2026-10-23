@@ -423,6 +423,8 @@ Aceite da 7A.3: rodada real na VPS com ML trazendo ≥ 10 ofertas com preço ant
 - **Não confirmado:** nada rodou contra o ML nem o Supabase. A página arredonda o % para baixo (699→275,08 = "60%"), o motor arredonda (61%): ver relatório do PR. Telas só com typecheck e build.
 - **Fora do escopo:** ler página do produto pela VPS, fixar vendedor no link, cupom "por seguir a loja", outras lojas.
 
+- **[23/10] Desconto truncado (decisão do dono):** `calcularDesconto` passou de arredondar para **truncar**, como o ML ("60% OFF" para 60,65%). Vale para todas as lojas: o post nunca anuncia desconto maior que o real; oferta no limite (ex.: 19,7% com mínimo 20%) passa a ser descartada. Conta em centavos inteiros (sem erro de ponto flutuante).
+
 ### Fase 7B — Amazon (pendente; a descoberta ainda não foi feita)
 - Antes de codar: sessão de descoberta com a conta real (DevTools) e registro em `docs/`.
 - Amazon: Ofertas do Dia por categoria + SiteStripe. [20/10] Como o concorrente: a busca **não usa a conta do usuário** (protege a conta); cookies (JSON do Cookie-Editor, opcionais) só para o link curto do SiteStripe. Antes de codar, ver se o painel de Associados tem vitrine interna parecida com o hub do ML.
