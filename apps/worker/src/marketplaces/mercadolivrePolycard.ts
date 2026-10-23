@@ -72,8 +72,33 @@ export function comissaoDoTexto(t: string): { pct: number; extra: boolean } | un
 
 const componente = (c: Json[], tipo: string): Json | undefined => c.find((x) => x && x.type === tipo)?.[tipo];
 
-/** Um card → Offer. Sem id, título, preço ou URL → null. */
-export function normalizarCardHub(card: unknown): Offer | null {
+/** Frase do bloco de cupom quando o hub só diz "com Cupom" (o catálogo de códigos deu 404 em 20/10 e 23/10/2026). */
+export const CUPOM_NA_PAGINA = 'Cupom disponível na página do produto (ative antes de comprar)';
+
+const semAcento = (t: string): string => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/** `discount_label.text` condicionado: "28% OFF no Pix", "… ou Saldo no Mercado Pago", "62% OFF com Cupom". Cupom vence Pix. */
+export function condicaoDoRotulo(rotulo: unknown): 'pix' | 'cupom' | undefined {
+  const t = semAcento(texto(rotulo) ?? '');
+  if (/cupom/.test(t)) return 'cupom';
+  return /pix|saldo|mercado pago/.test(t) ? 'pix' : undefined;
+}
+
+/** Preço sem condição: item `key: "price_total"` de `installments.values[]`. Só número > 0. */
+function precoTotalDoCard(precos: Json): number | undefined {
+  const valores = precos.installments?.values;
+  if (!Array.isArray(valores)) return undefined;
+  const item = valores.find((v) => v && v.key === 'price_total');
+  const n = item?.price?.value;
+  if (typeof n !== 'number') return undefined;
+  const centavos = centavosDeDecimal(n);
+  return centavos !== undefined && centavos > 0 ? centavos : undefined;
+}
+
+export type ResultadoCard = { oferta: Offer } | { descartado: 'preco_condicionado' } | null;
+
+/** Um card → Offer, ou descarte por preço condicionado. Sem id, título, preço ou URL → null. */
+export function analisarCardHub(card: unknown): ResultadoCard {
   if (!card || typeof card !== 'object') return null;
   const c = card as Json;
   const meta = (c.metadata ?? {}) as Json;
@@ -82,9 +107,18 @@ export function normalizarCardHub(card: unknown): Offer | null {
   const id = texto(meta.id);
   const titulo = texto(componente(comps, 'title')?.text);
   const precos = (componente(comps, 'price') ?? {}) as Json;
-  const preco = centavosDeDecimal(precos.current_price?.value);
+  const precoAtual = centavosDeDecimal(precos.current_price?.value);
   const url = urlDoCard(meta.url);
-  if (!id || !titulo || preco === undefined || !url) return null;
+  if (!id || !titulo || precoAtual === undefined || !url) return null;
+
+  // O `current_price` às vezes é o preço do Pix/cupom (18% dos cards em 23/10): o preço de qualquer forma de pagamento vem em `price_total`.
+  const condicao = condicaoDoRotulo(precos.discount_label?.text);
+  let preco = precoAtual;
+  if (condicao) {
+    const total = precoTotalDoCard(precos);
+    if (total === undefined) return { descartado: 'preco_condicionado' };
+    preco = total;
+  }
 
   // O preço antigo só vale se for MAIOR que o atual. `discount_label` é texto exibido e o atual pode ser o "no Pix": não usar.
   const antigo = centavosDeDecimal(precos.previous_price?.value);
@@ -92,13 +126,14 @@ export function normalizarCardHub(card: unknown): Offer | null {
   const chip = comps.filter((x) => x?.type === 'chip').map((x) => texto(x.chip?.pill?.text)).find((t) => t && comissaoDoTexto(t));
   const comissao = chip ? comissaoDoTexto(chip) : undefined;
 
-  return {
+  const oferta: Offer = {
     marketplace: 'mercadolivre',
     externalId: id,
     title: titulo,
     url,
     // O link de afiliado só nasce depois do filtro (linksCurtos): aqui é a URL do produto, sem tag.
     affiliateUrl: undefined,
+    ...(condicao === 'cupom' ? { coupon: CUPOM_NA_PAGINA } : {}),
     imageUrl: imagemDoCard(((c.pictures ?? {}) as Json).pictures?.[0]?.id),
     price: preco,
     originalPrice: antigo !== undefined && antigo > preco ? antigo : undefined,
@@ -108,13 +143,28 @@ export function normalizarCardHub(card: unknown): Offer | null {
       tipo: texto(meta.type),
       extra_commission: texto(meta.extra_commission) === 'true',
       ...(comissao ? { comissao_pct: comissao.pct, comissao_extra: comissao.extra } : {}),
+      ...(condicao ? { condicao, preco_condicionado_centavos: precoAtual } : {}),
     },
   };
+  return { oferta };
+}
+
+/** Um card → Offer. Descartado por preço condicionado, sem id, título, preço ou URL → null. */
+export function normalizarCardHub(card: unknown): Offer | null {
+  const r = analisarCardHub(card);
+  return r && 'oferta' in r ? r.oferta : null;
 }
 
 /** Resposta inteira do hub → ofertas (cards sem id/título/preço/URL ficam de fora). Formato inesperado → erro temporário. */
-export function normalizarRespostaHub(resposta: unknown): Offer[] {
+export function normalizarRespostaHub(resposta: unknown, aoDescartar?: (motivo: 'preco_condicionado') => void): Offer[] {
   const cards = ((resposta ?? {}) as Json).polycard_client_model?.polycards;
   if (!Array.isArray(cards)) throw new ErroMarketplace('O Mercado Livre respondeu a busca num formato inesperado.', 'temporario', 'formato');
-  return cards.map(normalizarCardHub).filter((o): o is Offer => o !== null);
+  const ofertas: Offer[] = [];
+  for (const card of cards) {
+    const r = analisarCardHub(card);
+    if (!r) continue;
+    if ('oferta' in r) ofertas.push(r.oferta);
+    else aoDescartar?.(r.descartado);
+  }
+  return ofertas;
 }

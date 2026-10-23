@@ -90,11 +90,16 @@ export function escaparHtml(txt: string): string {
 
 const CUPOM_VAZIO = /^(null|undefined|sem cupom|n\/a|-)$/i;
 
-/** Cupom utilizável, ou undefined. Lojas mandam "null", "-", "sem cupom"... */
+/** Cupom que é frase ("Cupom disponível na página…"), não código: código nunca tem espaço. */
+export function ehFraseDeCupom(cupom: string): boolean {
+  return /\s/.test(cupom.trim());
+}
+
+/** Cupom utilizável, ou undefined. Lojas mandam "null", "-", "sem cupom"... Código vai em maiúsculas; frase fica como veio. */
 export function limparCupom(cupom: string | null | undefined): string | undefined {
   const c = (cupom ?? '').trim();
   if (!c || CUPOM_VAZIO.test(c)) return undefined;
-  return c.toUpperCase();
+  return ehFraseDeCupom(c) ? c : c.toUpperCase();
 }
 
 /**

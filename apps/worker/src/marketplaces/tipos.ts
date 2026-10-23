@@ -32,6 +32,8 @@ export interface Busca {
   categoria?: string;
   /** Chamado quando a loja usou a consulta de reserva (Shopee: 1ª página vazia em "mais vendidos"). Vai para o log e o resumo. */
   aoUsarReserva?: (motivo: 'fallback_ordenacao') => void;
+  /** Mercado Livre: card descartado dentro do adaptador (preço só no Pix/cupom, sem preço cheio). Entra no resumo da rodada. */
+  aoDescartar?: (motivo: 'preco_condicionado') => void;
 }
 
 /** Campos digitados no modal, já sem espaços nas pontas. */

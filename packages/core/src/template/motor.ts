@@ -6,7 +6,7 @@
 // um título com "<" ou "_" sai literal.
 
 import { validarHeadline } from '../headline';
-import { calcularDesconto, escaparHtml, formatarAvaliacoes, formatarNota, formatarPreco, limparCupom } from '../formatacao';
+import { calcularDesconto, escaparHtml, formatarAvaliacoes, formatarNota, ehFraseDeCupom, formatarPreco, limparCupom } from '../formatacao';
 import { marketplaceInfo } from '../marketplaces';
 import type { Offer } from '../types';
 import { escolherVariante, separarVariantes } from './variantes';
@@ -110,10 +110,13 @@ function valorDe(nome: Variavel, e: EntradaTemplate): Trecho[] {
     case 'cupom':
       return cupom ? [dado(cupom)] : vazio;
     case 'cupom_line':
-      return cupom ? [marca('🏷️ Cupom: `'), dado(cupom), marca('`')] : vazio;
+      if (!cupom) return vazio;
+      // Frase (ML "com cupom"): sem o prefixo "Cupom:" e sem crases, que são para código.
+      return ehFraseDeCupom(cupom) ? [marca('🏷️ '), dado(cupom)] : [marca('🏷️ Cupom: `'), dado(cupom), marca('`')];
     case 'bloco_cupom':
       // Sempre presente (PADRAO-MARCA.md §2.1): com cupom ou a frase fixa.
-      return cupom ? [marca('Cupom: `'), dado(cupom), marca('`')] : [dado(TEXTO_SEM_CUPOM)];
+      if (!cupom) return [dado(TEXTO_SEM_CUPOM)];
+      return ehFraseDeCupom(cupom) ? [dado(cupom)] : [marca('Cupom: `'), dado(cupom), marca('`')];
     case 'imposto_line':
       return o.marketplace === 'aliexpress' ? [marca(TEXTO_IMPOSTO)] : vazio;
     case 'texto_extra':
