@@ -212,8 +212,8 @@ describe('preço condicionado (Pix / cupom) — exemplos reais de 23/10/2026', (
     const o = normalizarCardHub(c(275.08, 699, '60% OFF no Pix ou Saldo no Mercado Pago', parcelas(299)))!;
     expect(o).toMatchObject({ price: 29_900, conditionalPrice: 27_508, priceCondition: 'pix', originalPrice: 69_900 });
     expect(o.coupon).toBeUndefined();
-    // (699 − 275,08) / 699 = 60,65%: a página escreve 60% (trunca), o motor arredonda → 61%. Divergência de 1 ponto, ver relatório.
-    expect(descontoDaOferta(o)).toEqual({ desconto: 61, origem: 'calculado' });
+    // (699 − 275,08) / 699 = 60,65%: a página escreve 60% (trunca) e o motor também trunca → 60%, igual ao anúncio.
+    expect(descontoDaOferta(o)).toEqual({ desconto: 60, origem: 'calculado' });
   });
   it('real 2 — Cupom: 69,89 · R$ 26,25 com cupom (27,25 não aparece na página)', () => {
     const o = normalizarCardHub(c(26.25, 69.89, '62% OFF com Cupom', parcelas(27.25)))!;
@@ -283,7 +283,7 @@ describe('7A.6: condição e catálogo chegam à linha da fila', () => {
   const o = normalizarCardHub(card({ price: { current_price: { value: 275.08 }, previous_price: { value: 699 }, discount_label: { text: '60% OFF no Pix' }, installments: { values: [{ key: 'price_total', type: 'price', price: { value: 299 } }] } } }))!;
   it('itemDaBusca e novoItemDeOferta gravam price_condition, conditional_price_cents e ml_catalog', () => {
     const esperado = { price_cents: 29_900, price_condition: 'pix', conditional_price_cents: 27_508, ml_catalog: true };
-    expect(itemDaBusca({ oferta: o, link: 'https://meli.la/x', desconto: 61, origemDesconto: 'calculado', origem: '' } as never)).toMatchObject(esperado);
+    expect(itemDaBusca({ oferta: o, link: 'https://meli.la/x', desconto: 60, origemDesconto: 'calculado', origem: '' } as never)).toMatchObject(esperado);
     expect(novoItemDeOferta(o, 'https://meli.la/x')).toMatchObject(esperado);
   });
   it('oferta sem condição grava null/false', () => {

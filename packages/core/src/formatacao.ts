@@ -23,7 +23,7 @@ export function formatarAvaliacoes(qtd: number): string {
 }
 
 /**
- * Desconto calculado pelos preços, nunca confiado da loja.
+ * Desconto calculado pelos preços, nunca confiado da loja. Truncado (nunca arredondado para cima), igual ao anúncio do ML.
  * Sem preço antigo maior que o atual → undefined (não há âncora para anunciar desconto).
  */
 /** Preço e condição do anúncio (Pix/cupom). Condição sem preço válido (≤ 0 ou acima do preço cheio) é ignorada. */
@@ -37,7 +37,9 @@ export const precoDoAnuncio = (o: { price: number; priceCondition?: 'pix' | 'cup
 
 export function calcularDesconto(precoCentavos: number, precoAntigoCentavos?: number | null): number | undefined {
   if (!precoAntigoCentavos || precoAntigoCentavos <= precoCentavos || precoCentavos <= 0) return undefined;
-  const pct = Math.round(((precoAntigoCentavos - precoCentavos) / precoAntigoCentavos) * 100);
+  // Trunca como o Mercado Livre ("60% OFF" para 60,6%): o post nunca anuncia desconto maior que o real. Conta inteira em
+  // centavos para não errar por ponto flutuante (29,999… virando 29).
+  const pct = Math.floor(((precoAntigoCentavos - precoCentavos) * 100) / precoAntigoCentavos);
   return pct > 0 ? pct : undefined;
 }
 
