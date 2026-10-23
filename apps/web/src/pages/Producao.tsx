@@ -127,7 +127,7 @@ export function Producao() {
                     {i.custom_text && <Badge variant="outline">texto editado</Badge>}
                   </div>
                   <PreviaEnvio item={i} grupo={grupo} />
-                  <ConferenciaMl marketplace={i.marketplace} url={i.url} />
+                  <ConferenciaMl marketplace={i.marketplace} url={i.url} catalogo={i.ml_catalog === true} linkAfiliado={i.affiliate_url} />
                   <div className="flex flex-wrap gap-2">
                     {i.status === 'aprovado' ? (
                       <Button size="sm" variant="outline" onClick={() => void aprovar(i, false)} disabled={!!ocupado}>

@@ -1,7 +1,7 @@
 // Filtros de oferta por grupo de disparo (docs/02-ARQUITETURA.md, "Fluxo de uma oferta" passo 3).
 // Porta de referencia/n8n/filtrar-produtos.code.js, generalizada para as regras configuráveis do grupo.
 
-import { calcularDesconto, normalizarTexto, singular } from './formatacao';
+import { calcularDesconto, normalizarTexto, precoDoAnuncio, singular } from './formatacao';
 import { titulosParecidos, tokensDoTitulo, type TokensTitulo } from './similaridade';
 import type { Marketplace, Offer } from './types';
 
@@ -129,7 +129,7 @@ export function normalizarDescontoLoja(valor: number | null | undefined): number
  * (só quando não há preço original). Nunca vira "De R$ X" no post: sem preço original o post sai "Por R$ X".
  */
 export function descontoDaOferta(oferta: Offer): { desconto: number | undefined; origem: OrigemDesconto | undefined } {
-  const calculado = calcularDesconto(oferta.price, oferta.originalPrice);
+  const calculado = calcularDesconto(precoDoAnuncio(oferta), oferta.originalPrice);
   if (calculado !== undefined) return { desconto: calculado, origem: 'calculado' };
   if (!oferta.originalPrice) {
     const informado = normalizarDescontoLoja(oferta.discountPct);

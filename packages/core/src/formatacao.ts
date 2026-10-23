@@ -26,6 +26,15 @@ export function formatarAvaliacoes(qtd: number): string {
  * Desconto calculado pelos preços, nunca confiado da loja.
  * Sem preço antigo maior que o atual → undefined (não há âncora para anunciar desconto).
  */
+/** Preço e condição do anúncio (Pix/cupom). Condição sem preço válido (≤ 0 ou acima do preço cheio) é ignorada. */
+export function condicaoDoPreco(o: { price: number; priceCondition?: 'pix' | 'cupom'; conditionalPrice?: number }): { condicao: 'pix' | 'cupom'; preco: number } | undefined {
+  const c = o.conditionalPrice;
+  return o.priceCondition && c !== undefined && c > 0 && c <= o.price ? { condicao: o.priceCondition, preco: c } : undefined;
+}
+
+/** O preço que o anúncio mostra: o da condição (Pix/cupom) quando houver; senão `price`. Base do desconto do filtro e do post. */
+export const precoDoAnuncio = (o: { price: number; priceCondition?: 'pix' | 'cupom'; conditionalPrice?: number }): number => condicaoDoPreco(o)?.preco ?? o.price;
+
 export function calcularDesconto(precoCentavos: number, precoAntigoCentavos?: number | null): number | undefined {
   if (!precoAntigoCentavos || precoAntigoCentavos <= precoCentavos || precoCentavos <= 0) return undefined;
   const pct = Math.round(((precoAntigoCentavos - precoCentavos) / precoAntigoCentavos) * 100);

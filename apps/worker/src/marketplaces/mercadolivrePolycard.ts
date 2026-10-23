@@ -111,16 +111,21 @@ export function analisarCardHub(card: unknown): ResultadoCard {
   const url = urlDoCard(meta.url);
   if (!id || !titulo || precoAtual === undefined || !url) return null;
 
-  // O `current_price` às vezes é o preço do Pix/cupom (18% dos cards em 23/10): o preço de qualquer forma de pagamento vem em `price_total`.
+  // O `current_price` às vezes é o preço do Pix/cupom (18% dos cards em 23/10). O anúncio mostra esse preço (com a condição); o
+  // preço de qualquer forma de pagamento vem em `price_total` (decisão do dono, 23/10: o post mostra como o anúncio).
   const condicao = condicaoDoRotulo(precos.discount_label?.text);
+  const total = precoTotalDoCard(precos);
   let preco = precoAtual;
-  if (condicao) {
-    const total = precoTotalDoCard(precos);
+  if (condicao === 'pix') {
+    // Pix sem preço de outros meios: não há como dizer "ou R$ Y" nem o preço cheio. Descarta.
     if (total === undefined) return { descartado: 'preco_condicionado' };
     preco = total;
+  } else if (condicao === 'cupom' && total !== undefined) {
+    preco = total;
   }
+  const precoAnuncio = condicao ? precoAtual : preco;
 
-  // O preço antigo só vale se for MAIOR que o atual. `discount_label` é texto exibido e o atual pode ser o "no Pix": não usar.
+  // O preço antigo só vale se for MAIOR que o preço do anúncio. `discount_label` é texto exibido: não usar.
   const antigo = centavosDeDecimal(precos.previous_price?.value);
   const alt = texto(componente(comps, 'review_compacted')?.alt_text) ?? '';
   const chip = comps.filter((x) => x?.type === 'chip').map((x) => texto(x.chip?.pill?.text)).find((t) => t && comissaoDoTexto(t));
@@ -136,7 +141,9 @@ export function analisarCardHub(card: unknown): ResultadoCard {
     ...(condicao === 'cupom' ? { coupon: CUPOM_NA_PAGINA } : {}),
     imageUrl: imagemDoCard(((c.pictures ?? {}) as Json).pictures?.[0]?.id),
     price: preco,
-    originalPrice: antigo !== undefined && antigo > preco ? antigo : undefined,
+    originalPrice: antigo !== undefined && antigo > precoAnuncio ? antigo : undefined,
+    ...(condicao ? { priceCondition: condicao, conditionalPrice: precoAtual } : {}),
+    mlCatalog: texto(meta.type) === 'product',
     rating: notaDoTexto(alt),
     sales: vendasDoTexto(alt),
     raw: {

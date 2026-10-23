@@ -6,7 +6,7 @@
 // um título com "<" ou "_" sai literal.
 
 import { validarHeadline } from '../headline';
-import { calcularDesconto, escaparHtml, formatarAvaliacoes, formatarNota, ehFraseDeCupom, formatarPreco, limparCupom } from '../formatacao';
+import { calcularDesconto, condicaoDoPreco, escaparHtml, formatarAvaliacoes, formatarNota, ehFraseDeCupom, formatarPreco, limparCupom, precoDoAnuncio } from '../formatacao';
 import { marketplaceInfo } from '../marketplaces';
 import type { Offer } from '../types';
 import { escolherVariante, separarVariantes } from './variantes';
@@ -64,9 +64,20 @@ const dado = (texto: string): Trecho => ({ tipo: 'dado', texto });
 /** Link: dado que nunca é alterado (nem a troca de * e ~ do WhatsApp). */
 const url = (texto: string): Trecho => ({ tipo: 'url', texto });
 
+/**
+ * Preço "POR" como o anúncio mostra (ML): "R$ 275,08 no Pix (ou R$ 299,00 em outros meios)" ou "R$ 26,25 com cupom".
+ * Sem condição: só o preço. O "outros meios" só aparece quando é diferente do preço do Pix (no cupom a página não mostra).
+ */
+function precoPor(o: Offer): string {
+  const c = condicaoDoPreco(o);
+  if (!c) return formatarPreco(o.price);
+  if (c.condicao === 'cupom') return `${formatarPreco(c.preco)} com cupom`;
+  return c.preco < o.price ? `${formatarPreco(c.preco)} no Pix (ou ${formatarPreco(o.price)} em outros meios)` : `${formatarPreco(c.preco)} no Pix`;
+}
+
 function valorDe(nome: Variavel, e: EntradaTemplate): Trecho[] {
   const o = e.oferta;
-  const desconto = calcularDesconto(o.price, o.originalPrice);
+  const desconto = calcularDesconto(precoDoAnuncio(o), o.originalPrice);
   const temAncora = desconto !== undefined && o.originalPrice != null;
   const cupom = limparCupom(o.coupon);
   const info = marketplaceInfo(o.marketplace);
@@ -76,20 +87,20 @@ function valorDe(nome: Variavel, e: EntradaTemplate): Trecho[] {
     case 'titulo':
       return [dado(o.title.trim().replace(/\s+/g, ' '))];
     case 'preco':
-      return [dado(formatarPreco(o.price))];
+      return [dado(precoPor(o))];
     case 'preco_antigo':
       return temAncora ? [dado(formatarPreco(o.originalPrice!))] : vazio;
     case 'desconto':
       return temAncora ? [dado(`${desconto}%`)] : vazio;
     case 'preco_completo':
       return temAncora
-        ? [marca('De ~'), dado(formatarPreco(o.originalPrice!)), marca('~ por *'), dado(formatarPreco(o.price)), marca('* ('), dado(`${desconto}% OFF`), marca(')')]
-        : [marca('Por *'), dado(formatarPreco(o.price)), marca('*')];
+        ? [marca('De ~'), dado(formatarPreco(o.originalPrice!)), marca('~ por *'), dado(precoPor(o)), marca('* ('), dado(`${desconto}% OFF`), marca(')')]
+        : [marca('Por *'), dado(precoPor(o)), marca('*')];
     case 'preco_de_por':
       // Linha de preço do Padrão IntelligentFlow (PADRAO-MARCA.md §2.2).
       return temAncora
-        ? [marca('*DE '), dado(formatarPreco(o.originalPrice!)), marca(' | POR '), dado(formatarPreco(o.price)), marca('*')]
-        : [marca('*POR '), dado(formatarPreco(o.price)), marca('*')];
+        ? [marca('*DE '), dado(formatarPreco(o.originalPrice!)), marca(' | POR '), dado(precoPor(o)), marca('*')]
+        : [marca('*POR '), dado(precoPor(o)), marca('*')];
     case 'link':
       return [url(o.affiliateUrl || o.url)];
     case 'marketplace':

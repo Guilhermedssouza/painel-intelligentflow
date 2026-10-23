@@ -34,7 +34,7 @@ async function montar(ofertasShopee: ReturnType<typeof oferta>[] = []) {
   };
   let n = 0;
   /** Item já na fila (como se a coleta tivesse enchido). `idadeH` = há quantas horas entrou. */
-  const item = (groupId: string, marketplace: string, status: string, idadeH = 1) => {
+  const item = (groupId: string, marketplace: string, status: string, idadeH = 1, catalogo = false) => {
     const id = crypto.randomUUID();
     c.banco.linhas('queue_items').push({
       id,
@@ -50,6 +50,7 @@ async function montar(ofertasShopee: ReturnType<typeof oferta>[] = []) {
       original_price_cents: 20_000,
       discount_pct: 50,
       discount_source: 'calculado',
+      ml_catalog: catalogo,
       source: 'automacao',
       status,
       error: null,
@@ -106,6 +107,45 @@ describe('modos do ML por grupo: o que a rodada reserva', () => {
     const ok = t.item(g, 'mercadolivre', 'aprovado', 1);
     await t.rodar(await t.automacao(g));
     expect(t.linha(ok).status).toBe('enviado');
+  });
+});
+
+describe('catálogo do ML (7A.6): nunca sai sem conferência', () => {
+  it('automático: catálogo PENDENTE não sai; catálogo APROVADO sai; anúncio (não catálogo) pendente continua saindo; Shopee sai', async () => {
+    const t = await montar();
+    const g = await t.grupo({ ml_require_approval: false });
+    const catPend = t.item(g, 'mercadolivre', 'pendente', 1, true);
+    const catOk = t.item(g, 'mercadolivre', 'aprovado', 1, true);
+    const anuncio = t.item(g, 'mercadolivre', 'pendente', 1, false);
+    const sp = t.item(g, 'shopee', 'pendente');
+    await t.rodar(await t.automacao(g));
+    expect(t.linha(catPend).status).toBe('pendente');
+    expect(t.linha(catOk).status).toBe('enviado');
+    expect(t.linha(anuncio).status).toBe('enviado');
+    expect(t.linha(sp).status).toBe('enviado');
+  });
+
+  it('automático: muitos catálogos pendentes não escondem o anúncio pendente (a consulta não enche as vagas com eles)', async () => {
+    const t = await montar();
+    const g = await t.grupo({ ml_require_approval: false });
+    for (let i = 0; i < 210; i++) t.item(g, 'mercadolivre', 'pendente', 5, true);
+    const anuncio = t.item(g, 'mercadolivre', 'pendente', 1, false);
+    await t.rodar(await t.automacao(g));
+    expect(t.linha(anuncio).status).toBe('enviado');
+  });
+
+  it('semi-automático não muda: anúncio pendente e catálogo pendente ficam; aprovados saem', async () => {
+    const t = await montar();
+    const g = await t.grupo();
+    const catPend = t.item(g, 'mercadolivre', 'pendente', 1, true);
+    const anuncioPend = t.item(g, 'mercadolivre', 'pendente', 1, false);
+    const catOk = t.item(g, 'mercadolivre', 'aprovado', 1, true);
+    const anuncioOk = t.item(g, 'mercadolivre', 'aprovado', 1, false);
+    await t.rodar(await t.automacao(g));
+    expect(t.linha(catPend).status).toBe('pendente');
+    expect(t.linha(anuncioPend).status).toBe('pendente');
+    expect(t.linha(catOk).status).toBe('enviado');
+    expect(t.linha(anuncioOk).status).toBe('enviado');
   });
 });
 

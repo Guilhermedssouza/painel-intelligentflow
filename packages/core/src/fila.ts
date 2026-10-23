@@ -30,6 +30,10 @@ export interface LinhaFila {
   /** 'informado_loja' = % informado pela loja (sem preço antigo): nunca vira "De R$" no post. */
   discount_source: OrigemDesconto | null;
   coupon: string | null;
+  /** 0010: preço do anúncio com condição (ML) e card de catálogo. */
+  price_condition?: 'pix' | 'cupom' | null;
+  conditional_price_cents?: number | null;
+  ml_catalog?: boolean;
   installments: { count: number; value: number; interestFree: boolean } | null;
   unit_price: { value: number; unit: string } | null;
   rating: number | string | null;
@@ -73,6 +77,9 @@ export function ofertaDeLinhaFila(l: LinhaFila): Offer {
     originalPrice: informado ? undefined : (l.original_price_cents ?? undefined),
     discountPct: informado ? undefined : num(l.discount_pct),
     coupon: l.coupon ?? undefined,
+    priceCondition: l.price_condition ?? undefined,
+    conditionalPrice: l.conditional_price_cents ?? undefined,
+    mlCatalog: l.ml_catalog || undefined,
     installments: l.installments ?? undefined,
     unitPrice: l.unit_price ?? undefined,
     rating: num(l.rating),
