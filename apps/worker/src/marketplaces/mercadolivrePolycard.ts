@@ -73,7 +73,8 @@ export function comissaoDoTexto(t: string): { pct: number; extra: boolean } | un
 const componente = (c: Json[], tipo: string): Json | undefined => c.find((x) => x && x.type === tipo)?.[tipo];
 
 /** Frase do bloco de cupom quando o hub só diz "com Cupom" (o catálogo de códigos deu 404 em 20/10 e 23/10/2026). */
-export const CUPOM_NA_PAGINA = 'Cupom disponível na página do produto (ative antes de comprar)';
+// O cupom de loja do ML não tem código: a página diz que os descontos "serão aplicados conforme suas condições ao concluir a compra" (conferido em 23/10/2026).
+export const CUPOM_NA_PAGINA = 'Cupom da loja aplicado ao finalizar a compra';
 
 const semAcento = (t: string): string => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 

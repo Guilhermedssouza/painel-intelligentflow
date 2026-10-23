@@ -283,7 +283,7 @@ describe('templates prontos', () => {
 });
 
 describe('cupom que é frase (ML "com cupom")', () => {
-  const FRASE = 'Cupom disponível na página do produto (ative antes de comprar)';
+  const FRASE = 'Cupom da loja aplicado ao finalizar a compra';
   it('mantém maiúsculas/minúsculas e não vira "Cupom: `…`"', () => {
     expect(wa('{cupom_line}', { coupon: FRASE })).toBe(`🏷️ ${FRASE}`);
     expect(tg('{cupom_line}', { coupon: FRASE })).toBe(`🏷️ ${FRASE}`);

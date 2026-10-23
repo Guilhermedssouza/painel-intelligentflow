@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { calcularDesconto, LIMITE_LEGENDA_TELEGRAM, TEMPLATES_PRONTOS, FILTROS_PADRAO, descontoDaOferta, filtrarOferta, ofertaDeLinhaFila, precoDoAnuncio, renderizar, type LinhaFila, type Offer } from '../src';
 
-const CUPOM = 'Cupom disponível na página do produto (ative antes de comprar)';
+const CUPOM = 'Cupom da loja aplicado ao finalizar a compra';
 const base: Offer = {
   marketplace: 'mercadolivre',
   externalId: 'MLB1',
