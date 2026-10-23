@@ -1,7 +1,7 @@
 // Normalização do hub de afiliados do Mercado Livre (funções puras). Cards no formato visto em 20/10/2026, valores fictícios.
 
 import { describe, expect, it } from 'vitest';
-import { comissaoDoTexto, imagemDoCard, limparUrlProduto, normalizarCardHub, normalizarRespostaHub, notaDoTexto, urlDoCard, vendasDoTexto } from '../src/marketplaces/mercadolivrePolycard';
+import { CUPOM_NA_PAGINA, analisarCardHub, comissaoDoTexto, imagemDoCard, limparUrlProduto, normalizarCardHub, normalizarRespostaHub, notaDoTexto, urlDoCard, vendasDoTexto } from '../src/marketplaces/mercadolivrePolycard';
 
 const alt = (nota: string, vendas: string) => `Classificação ${nota} de 5 estrelas. Mais de ${vendas} produtos vendidos.`;
 
@@ -178,5 +178,76 @@ describe('normalizarRespostaHub', () => {
     expect(normalizarRespostaHub({ polycard_client_model: { polycards: [] } })).toEqual([]);
     expect(() => normalizarRespostaHub({})).toThrow(/formato inesperado/);
     expect(() => normalizarRespostaHub(null)).toThrow();
+  });
+});
+
+describe('preço condicionado (Pix / cupom) — exemplos reais de 23/10/2026', () => {
+  const parcelas = (total: unknown, parcela = 507.6) => ({
+    text: '{o} {price_total} {en} 10x {price} sem juros',
+    values: [
+      { key: 'o', type: 'label', label: { text: 'ou' } },
+      { key: 'price_total', type: 'price', price: { value: total, currency: 'BRL' } },
+      { key: 'en', type: 'label', label: { text: 'em' } },
+      { key: 'price', type: 'price', price: { value: parcela, currency: 'BRL' } },
+    ],
+  });
+  const c = (atual: number, antigo: number, rotulo: string, installments?: unknown) =>
+    card({ price: { current_price: { value: atual }, previous_price: { value: antigo }, discount_label: { text: rotulo }, ...(installments === undefined ? {} : { installments }) } });
+
+  it('"28% OFF no Pix": usa price_total, desconto sobre o preço cheio, guarda auditoria', () => {
+    const o = normalizarCardHub(c(4923, 6879, '28% OFF no Pix', parcelas(5075)))!;
+    expect(o.price).toBe(507_500);
+    expect(o.originalPrice).toBe(687_900);
+    expect(o.coupon).toBeUndefined();
+    expect(o.raw).toMatchObject({ condicao: 'pix', preco_condicionado_centavos: 492_300 });
+  });
+  it('"60% OFF no Pix ou Saldo no Mercado Pago": price_total 299', () => {
+    const o = normalizarCardHub(c(275.08, 700, '60% OFF no Pix ou Saldo no Mercado Pago', parcelas(299)))!;
+    expect(o.price).toBe(29_900);
+    expect(o.raw).toMatchObject({ condicao: 'pix' });
+    expect(o.coupon).toBeUndefined();
+  });
+  it('"62% OFF com Cupom": price_total 27.25 e frase de cupom', () => {
+    const o = normalizarCardHub(c(26.25, 70, '62% OFF com Cupom', parcelas(27.25)))!;
+    expect(o.price).toBe(2725);
+    expect(o.coupon).toBe(CUPOM_NA_PAGINA);
+    expect(o.raw).toMatchObject({ condicao: 'cupom', preco_condicionado_centavos: 2625 });
+  });
+  it('preço cheio não menor que o antigo → sem preço antigo (desconto some em vez de inflar)', () => {
+    expect(normalizarCardHub(c(26.25, 27, '62% OFF com Cupom', parcelas(27.25)))!.originalPrice).toBeUndefined();
+  });
+  it('sem condição: current_price, mesmo com parcela em installments', () => {
+    const o = normalizarCardHub(c(37.98, 89.9, '57% OFF', { text: '10x {price}', values: [{ key: 'price', type: 'price', price: { value: 3.8 } }] }))!;
+    expect(o.price).toBe(3798);
+    expect(o.coupon).toBeUndefined();
+    expect(o.raw).not.toHaveProperty('condicao');
+  });
+  it('sem condição e com price_total (não esperado): ignora price_total', () => {
+    expect(normalizarCardHub(c(37.98, 89.9, '57% OFF', parcelas(40)))!.price).toBe(3798);
+  });
+  it('detecção sem acento e sem diferenciar maiúsculas', () => {
+    expect(normalizarCardHub(c(10, 30, '60% OFF COM CUPOM', parcelas(12)))!.price).toBe(1200);
+    expect(normalizarCardHub(c(10, 30, '60% off no PIX', parcelas(12)))!.price).toBe(1200);
+    expect(normalizarCardHub(c(10, 30, '60% OFF com Saldo', parcelas(12)))!.price).toBe(1200);
+  });
+  it.each([
+    ['sem installments', undefined],
+    ['installments só com a parcela', { text: '10x {price}', values: [{ key: 'price', type: 'price', price: { value: 50 } }] }],
+    ['price_total zero', parcelas(0)],
+    ['price_total negativo', parcelas(-5)],
+    ['price_total texto', parcelas('5075')],
+    ['price_total ausente (price vazio)', { values: [{ key: 'price_total', type: 'price' }] }],
+    ['values não é lista', { values: 'x' }],
+  ])('condicionado + %s → descartado (não chuta preço)', (_n, inst) => {
+    const card_ = c(49.23, 68.79, '28% OFF no Pix', inst);
+    expect(normalizarCardHub(card_)).toBeNull();
+    expect(analisarCardHub(card_)).toEqual({ descartado: 'preco_condicionado' });
+  });
+  it('normalizarRespostaHub conta o descarte e segue com os outros cards', () => {
+    const motivos: string[] = [];
+    const r = { polycard_client_model: { polycards: [c(49, 68, '28% OFF no Pix'), c(10, 30, '57% OFF'), c(10, 30, '60% OFF com Cupom', parcelas(12))] } };
+    const ofertas = normalizarRespostaHub(r, (m) => void motivos.push(m));
+    expect(ofertas).toHaveLength(2);
+    expect(motivos).toEqual(['preco_condicionado']);
   });
 });

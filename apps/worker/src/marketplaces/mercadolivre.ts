@@ -178,7 +178,7 @@ export function criarAdaptadorMercadoLivre(
   let fimDaUltimaChamadaHub = 0;
 
   /** Uma página do hub (18 cards), uma tentativa só. Palavra vazia = mais vendidos. Respeita a pausa entre chamadas. */
-  async function paginaDoHub(c: CredencialMl, palavra: string, pagina: number, categoria?: string): Promise<Offer[]> {
+  async function paginaDoHub(c: CredencialMl, palavra: string, pagina: number, categoria?: string, aoDescartar?: Busca['aoDescartar']): Promise<Offer[]> {
     if (pagina > MAX_PAGINAS_HUB) return [];
     if (categoria !== undefined && !CODIGO_CATEGORIA_ML.test(categoria)) {
       throw new ErroMarketplace(`Código de categoria do Mercado Livre inválido ("${categoria.slice(0, 20)}"). Use o formato MLB1051.`, 'temporario', 'categoria_invalida');
@@ -194,7 +194,7 @@ export function criarAdaptadorMercadoLivre(
     });
     try {
       const r = await http(() => ({ url: URL_HUB_BUSCA, init: { method: 'POST', headers: cabecalhosHub(c), body: corpo, redirect: 'manual' } }), 1);
-      return normalizarRespostaHub(jsonDaSessao(r.status, r.json));
+      return normalizarRespostaHub(jsonDaSessao(r.status, r.json), aoDescartar);
     } finally {
       fimDaUltimaChamadaHub = agora();
     }
@@ -245,7 +245,7 @@ export function criarAdaptadorMercadoLivre(
 
     async search(c, busca: Busca) {
       // Palavra vazia = modo geral = mais vendidos (da categoria, se vier). O tamanho da página é fixo (18): `busca.limite` não muda a chamada.
-      return paginaDoHub(c, busca.keyword.trim(), Math.max(1, Math.floor(busca.pagina ?? 1)), busca.categoria);
+      return paginaDoHub(c, busca.keyword.trim(), Math.max(1, Math.floor(busca.pagina ?? 1)), busca.categoria, busca.aoDescartar);
     },
 
     async linksCurtos(c, ofertas) {

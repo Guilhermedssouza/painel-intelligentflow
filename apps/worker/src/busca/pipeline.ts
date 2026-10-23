@@ -150,7 +150,7 @@ async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Pro
       chamadas++;
       let pagina_: Offer[];
       try {
-        pagina_ = await loja.adaptador.search(loja.credencial, { keyword: palavra, limite, pagina, ...(categoria ? { categoria } : {}), aoUsarReserva: () => void reservas++ });
+        pagina_ = await loja.adaptador.search(loja.credencial, { keyword: palavra, limite, pagina, ...(categoria ? { categoria } : {}), aoUsarReserva: () => void reservas++, aoDescartar: (m) => void motivos.push(m) });
       } catch (err) {
         if (!(err instanceof ErroMarketplace)) throw err;
         log.aviso(`[busca] erro na loja: loja=${loja.marketplace} codigo=${err.codigo ?? '-'}`);

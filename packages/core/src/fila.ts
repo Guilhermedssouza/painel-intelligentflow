@@ -155,7 +155,7 @@ export function aplicarFiltroRapido(filtros: FiltrosGrupo, id: IdFiltroRapido): 
 
 // ===== Motivos de descarte da busca =====
 
-export type MotivoBusca = MotivoDescarte | 'sem_imagem' | 'link_longo' | 'sem_link' | 'fallback_ordenacao' | 'repetido_destino' | 'variedade' | 'loja_sem_resposta' | 'sessao_expirada';
+export type MotivoBusca = MotivoDescarte | 'sem_imagem' | 'link_longo' | 'sem_link' | 'fallback_ordenacao' | 'repetido_destino' | 'variedade' | 'loja_sem_resposta' | 'sessao_expirada' | 'preco_condicionado';
 
 /** Motivos do resumo que NÃO são descarte de oferta (só aviso): não entram no total de descartados. */
 export const MOTIVOS_SO_AVISO = ['fallback_ordenacao', 'loja_sem_resposta', 'sessao_expirada'] as const;
@@ -180,6 +180,7 @@ const GRUPOS_MOTIVO: Record<MotivoBusca, { chave: string; rotulo: string }> = {
   variedade: { chave: 'variedade', rotulo: 'Variedade (mais de 2 seguidos da mesma origem)' },
   loja_sem_resposta: { chave: 'loja_sem_resposta', rotulo: 'A loja não respondeu a tempo (a rodada seguiu com as outras)' },
   sessao_expirada: { chave: 'sessao_expirada', rotulo: 'Sessão do Mercado Livre expirada (a rodada seguiu sem ele; renove o cookie em Marketplaces)' },
+  preco_condicionado: { chave: 'preco_condicionado', rotulo: 'Preço só no Pix/cupom, sem preço cheio' },
   fallback_ordenacao: { chave: 'fallback_ordenacao', rotulo: 'Fallback de ordenação (Shopee voltou vazia em "mais vendidos"; usada a ordem por comissão)' },
 };
 

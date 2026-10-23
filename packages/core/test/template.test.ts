@@ -281,3 +281,24 @@ describe('templates prontos', () => {
     );
   });
 });
+
+describe('cupom que é frase (ML "com cupom")', () => {
+  const FRASE = 'Cupom disponível na página do produto (ative antes de comprar)';
+  it('mantém maiúsculas/minúsculas e não vira "Cupom: `…`"', () => {
+    expect(wa('{cupom_line}', { coupon: FRASE })).toBe(`🏷️ ${FRASE}`);
+    expect(tg('{cupom_line}', { coupon: FRASE })).toBe(`🏷️ ${FRASE}`);
+    expect(wa('🎟️ {bloco_cupom}', { coupon: FRASE })).toBe(`🎟️ ${FRASE}`);
+    expect(wa('{cupom}', { coupon: FRASE })).toBe(FRASE);
+  });
+  it('código continua em maiúsculas e com crases', () => {
+    expect(wa('{cupom_line}', { coupon: 'promo10' })).toBe('🏷️ Cupom: `PROMO10`');
+  });
+  it.each(TEMPLATES_PRONTOS.map((t) => [t.id] as const))('modelo pronto "%s" mostra a frase, nunca "Cupom: Cupom"', (id) => {
+    for (const canal of ['whatsapp', 'telegram'] as Canal[]) {
+      const { texto } = renderizar({ template: templatePronto(id).template, oferta: oferta({ marketplace: 'mercadolivre', coupon: FRASE }), canal, semente: 's' });
+      expect(texto).toContain(FRASE);
+      expect(texto).not.toMatch(/Cupom: Cupom/i);
+      expect(texto).not.toContain('`' + FRASE);
+    }
+  });
+});
