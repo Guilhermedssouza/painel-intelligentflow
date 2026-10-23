@@ -270,14 +270,23 @@ Não acrescenta funcionalidade de produto: conserta o que a operação real de 1
 - [x] **4. Prólogo de `executarRodada`.** Sinal de parada, janela e `ctx` agora estão dentro do `try`: exceção depois de `iniciarRodada` fecha a rodada como `erro` e solta o índice único. `segundoPlano` (`segundoPlanoQueRegistra`) sempre registra com `log.erro` o que escapar (manual: Rodar agora / Enviar agora).
 - [x] **5. `is_member` fora da API** — migration `0008`. **Desvio do pedido:** o `revoke execute … from authenticated` literal **quebra o RLS** (testado: `permission denied for function is_member` em qualquer leitura do navegador). Em vez disso a função foi movida para o schema `private` (`alter function … set schema` mantém o OID, então as políticas e a view continuam valendo sem recriar nada): some de `/rest/v1/rpc`, que era o que o advisor apontava. `02_testes_rls.sql` ampliado e passando; falha sem a 0008; a 0008 roda duas vezes.
 - [ ] **6. TLS do Postgres sem `no-verify` — NÃO implementado (decisão, ver abaixo).**
-- [ ] **Opcional (Dashboard real e Avisos): não começado**; segue na Parte B abaixo.
+- [x] **Dashboard real e Avisos**: feitos na Parte B (22/10/2026), abaixo.
 - [ ] **Conferir em produção (Guilherme)**: migration 0008, deploy, e o roteiro "Como validar em produção" do PR. **Pendente.**
 
 Decisão sobre o item 6: dá para resolver só com imagem e código (embarcar a CA e ignorar o `sslmode=no-verify` do `.env`), mas **não deu para validar**: o sandbox não resolve o host do pooler do Supabase, então não há como provar o handshake com a CA certa. Se a CA estiver errada ou o pooler usar outra cadeia, o worker não conecta ao banco no deploy manual (queda total, agendador junto) e a alternativa "cair para sem verificação" desfaz o objetivo. Fica para quando houver um jeito de testar de verdade (ex.: um modo diagnóstico que só registra no log se a verificação passaria).
 
-### Parte B — pendente
-- Dashboard com números reais (Esta semana e Falhas por item, gráfico de 7 dias, produtos por marketplace).
-- Avisos completos (todas as regras de alerta e a tela).
+### Parte B — Avisos e Dashboard reais (código e testes em 22/10/2026; telas só com typecheck e build, nada visto no navegador)
+Sem migration. Regras de decisão são funções puras em `packages/core/src/avisos.ts`; o worker (`apps/worker/src/automacoes/avisos.ts`) só busca os números por conta e chama `abrirAlerta`/`resolverAlerta`, no mesmo tick do agendador.
+- [x] **Tela Avisos**: abertos da conta, crítico → atenção → info e depois os mais novos; selo de nível, mensagem (texto puro), data, botão de ação e **Dispensar** (`resolved_at` direto do navegador); selo "N críticos", cards Marketplaces / Grupos ativos / Regras ativas (= automações com `dispatch_enabled`); estado vazio. Contador de críticos no item "Avisos" do menu (atualiza a cada 1 min e ao dispensar).
+- [x] **Regras novas**: `sem_marketplace` (crítico), `sem_grupo_ativo` (info), `rodada_com_erro` (crítico), `fila_vazia` (atenção), `ml_aprovados_parados` (atenção). Um aviso por conta+código; resolvem sozinhas.
+- [x] **Dashboard**: pendências para começar + até 3 críticos; gráfico de 7 dias em CSS (sem biblioteca); "Esta semana", "Falhas" e "Enviados hoje" por item; produtos por marketplace (pendente + aprovado).
+- **Decisões nossas:**
+  - `fila_vazia`: a contagem das 6 h só começa quando a janela da automação abre (às 08:30 o silêncio da noite não conta) e vale por automação ligada; um aviso por conta.
+  - `ml_aprovados_parados`: a tabela **não guarda quando o item foi aprovado**, então a idade usada é a da **entrada na fila** (`created_at`). Para não acusar à toa um item velho aprovado agora, só abre se **nenhum envio do ML saiu nas últimas 3 h** e há automação ligada, sem "Pausar todas", dentro da janela, cobrindo o grupo. Para medir de verdade seria preciso uma coluna `approved_at` (migration; não feita).
+  - `rodada_com_erro` olha só automações **ligadas**: desligar a automação resolve o aviso. A última rodada "terminada" (não conta `rodando`) decide.
+  - `action_href` só vira link se começar com `/` e não for `//host` nem `/\host`.
+  - Gráfico e "Esta semana" usam uma data por item (a do primeiro envio); leitura paginada de 1000 em 1000 (limite do PostgREST).
+  - As regras rodam a cada tick (1 min), por conta: ~6 consultas + 2 por automação ligada. Para muitas contas, espaçar para a cada 5 min.
 
 Aceite da Fase 4:
 - [ ] Rodou 48 h seguidas sem intervenção, respeitando janela, tetos e máx./dia. — **pendente** (produção).

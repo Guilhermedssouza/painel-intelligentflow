@@ -262,14 +262,16 @@ describe('falhas, pausas e WhatsApp', () => {
     expect(t.postsWa()).toHaveLength(0);
     expect(t.banco.linhas('dispatches').filter((d) => d.status === 'falhou')).toHaveLength(0);
     expect(JSON.stringify(t.rodada((r as { runId: string }).runId).notes)).toMatch(/WhatsApp desconectado/);
+    // as regras novas da Parte B (ex.: sem_grupo_ativo da conta B, que não tem grupo) também rodam no tick; aqui só o do WhatsApp
+    const avisosWa = () => t.banco.linhas('alerts').filter((a) => a.code === 'wa_desconectado');
     await t.automacoes.tick();
-    expect(t.banco.linhas('alerts')).toEqual([expect.objectContaining({ account_id: A.conta, level: 'critico', code: 'wa_desconectado' })]);
+    expect(avisosWa()).toEqual([expect.objectContaining({ account_id: A.conta, level: 'critico', code: 'wa_desconectado' })]);
     // não duplica o aviso; reconectou → resolve
     await t.automacoes.tick();
-    expect(t.banco.linhas('alerts')).toHaveLength(1);
+    expect(avisosWa()).toHaveLength(1);
     t.canalWa(A.conta)!.status = 'conectado';
     await t.automacoes.tick();
-    expect(t.banco.linhas('alerts')[0]!.resolved_at).toBeTruthy();
+    expect(avisosWa()[0]!.resolved_at).toBeTruthy();
   });
 
   it('a rodada para no fim da janela e registra', async () => {

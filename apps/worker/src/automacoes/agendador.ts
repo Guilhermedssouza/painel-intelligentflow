@@ -6,6 +6,7 @@
 //      A próxima rodada é gravada ANTES de rodar, a partir do horário programado (atraso não desloca a agenda).
 //      "Pausar todas" ligado: não roda, só mantém a agenda andando.
 //   3. teste diário da sessão do Mercado Livre (marketplaces/sessaoMl.ts): expirou → erro + aviso crítico.
+//   4. regras de aviso novas (automacoes/avisos.ts): sem loja/grupo, rodada com erro, fila vazia, ML aprovado parado.
 //   2. monitor do WhatsApp: conta com automação ligada que manda no WhatsApp e WhatsApp fora do ar →
 //      aviso crítico (no máximo 1 minuto depois; a regra pede até 5). Voltou → resolve o aviso.
 // recuperarRodadas (ao subir o worker): rodada 'rodando' ficou presa (o processo caiu) → 'interrompida' com motivo;
@@ -14,6 +15,7 @@
 import { decidirTick, type ConfigAgenda } from '@intelligentflow/core';
 import { abrirAlerta, resolverAlerta } from '../alertas';
 import { whatsappPorConta, type Db } from '../db';
+import { avaliarAvisos } from './avisos';
 import { finalizarItem } from '../dbFila';
 import { grupoDaConta } from '../dbGrupos';
 import { log } from '../log';
@@ -60,7 +62,8 @@ export async function tick(deps: DepsAgendador): Promise<{ enfileiradas: PedidoR
   const agora = deps.agora();
   const enfileiradas: PedidoRodada[] = [];
   const pausadas = new Map<string, boolean>();
-  for (const a of await automacoesAtivasDoSistema(deps.db)) {
+  const ligadas = await automacoesAtivasDoSistema(deps.db);
+  for (const a of ligadas) {
     try {
       const config = await configDaAutomacao(deps.db, a);
       const proxima = a.next_cycle_at ? Date.parse(a.next_cycle_at) : null;
@@ -77,6 +80,7 @@ export async function tick(deps: DepsAgendador): Promise<{ enfileiradas: PedidoR
       log.erro(`[agendador] automação ${a.id}: ${(e as Error).message}`);
     }
   }
+  await avaliarAvisos(deps.db, ligadas, agora).catch((e) => log.erro(`[agendador] avisos: ${(e as Error).message}`));
   await monitorarWhatsapp(deps).catch((e) => log.erro(`[agendador] monitor do WhatsApp: ${(e as Error).message}`));
   await deps.testeDiario?.().catch((e) => log.erro(`[agendador] teste diário das credenciais: ${(e as Error).message}`));
   return { enfileiradas };
