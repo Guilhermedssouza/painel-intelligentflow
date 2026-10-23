@@ -9,6 +9,7 @@ export const CODIGOS_AVISO = {
   rodadaComErro: 'rodada_com_erro',
   filaVazia: 'fila_vazia',
   mlAprovadosParados: 'ml_aprovados_parados',
+  semDestinoEfetivo: 'sem_destino_efetivo',
 } as const;
 
 /** Sem envio por tanto tempo (dentro da janela) = fila vazia. */
@@ -72,6 +73,40 @@ export interface EntradaMlParados {
 /** `ml_aprovados_parados`: aprovado esperando há mais de 3 h e nada do ML saindo, com uma automação que deveria enviar. */
 export function mlAprovadosParados(e: EntradaMlParados): boolean {
   return e.gruposQueExigemAprovacao > 0 && e.aprovadosAntigos > 0 && e.enviosMlUltimas3h === 0 && e.automacaoNaJanela;
+}
+
+export interface GrupoParaDestino {
+  nome: string;
+  /** Há destino Telegram ATIVO ligado ao grupo. */
+  telegramAtivo: boolean;
+  /** Há destino WhatsApp ATIVO ligado ao grupo. */
+  whatsappAtivo: boolean;
+}
+
+export interface AutomacaoParaDestino {
+  /** `dispatch_enabled` e sem `paused_at`. Automação desligada ou pausada nunca avisa. */
+  ligada: boolean;
+  sendWhatsapp: boolean;
+  /** O grupo da automação de grupo; no Mix, todos os grupos dela. */
+  grupos: readonly GrupoParaDestino[];
+}
+
+/**
+ * `sem_destino_efetivo`: automação ligada em que NENHUM grupo tem destino que a automação realmente usa. Destino que
+ * conta: Telegram ativo, ou WhatsApp ativo COM "Enviar no WhatsApp" ligado na automação. Sem grupos = não avalia (é outro
+ * problema). Devolve o nome do primeiro grupo da primeira automação nessa situação, para a mensagem.
+ */
+export function semDestinoEfetivo(automacoes: readonly AutomacaoParaDestino[]): { abrir: boolean; grupo: string | null } {
+  for (const a of automacoes) {
+    if (!a.ligada || a.grupos.length === 0) continue;
+    const algum = a.grupos.some((g) => g.telegramAtivo || (a.sendWhatsapp && g.whatsappAtivo));
+    if (!algum) return { abrir: true, grupo: a.grupos[0]!.nome };
+  }
+  return { abrir: false, grupo: null };
+}
+
+export function mensagemSemDestinoEfetivo(grupo: string): string {
+  return `A automação não tem para onde enviar: o grupo "${grupo}" só tem destino de WhatsApp e o envio no WhatsApp está desligado (ou não tem destino ativo). Ligue um canal do Telegram no grupo ou ative "Enviar no WhatsApp" na automação.`;
 }
 
 // ===== Dashboard: série dos últimos 7 dias =====

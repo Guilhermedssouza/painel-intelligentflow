@@ -78,7 +78,7 @@ export function FormGrupo({
   async function salvar() {
     const corpo = paraCorpo(f);
     // Valida aqui só para avisar rápido; o worker valida de novo (é ele que vale).
-    const v = validarGrupo(corpo, { marketplacesConectados: dados.lojasConectadas, destinosAtivos });
+    const v = validarGrupo(corpo, { marketplacesConectados: dados.lojasConectadas, destinosAtivos, marketplacesAtuais: grupo?.marketplaces ?? [] });
     if (!v.ok) return setErros(v.erros);
     setErros([]);
     setSalvando(true);
@@ -144,7 +144,7 @@ export function FormGrupo({
                     style={ligada ? { backgroundColor: corDaLoja(m.id) } : undefined}
                   >
                     <span>{LOJAS_FASE_ATIVA(m.id).nome}</span>
-                    <span className="text-xs">{ligada ? 'Ligado' : conectada ? 'Desligado' : ''}</span>
+                    <span className="text-xs">{ligada ? (conectada ? 'Ligado' : 'Ligado · desconectada') : conectada ? 'Desligado' : ''}</span>
                   </button>
                   {!conectada && (
                     <p className="mt-0.5 px-1 text-xs text-muted-foreground">

@@ -21,8 +21,10 @@ function montar(agora = T0) {
   let relogio = agora;
   const db = banco as unknown as Db;
   const rodar = () => tick({ db, agora: () => relogio, enfileirarRodada: async () => {} });
+  // sem_destino_efetivo (Parte C) tem arquivo próprio (grupoLojaDestino.test.ts): aqui os grupos de fixture não têm destino.
   const abertos = (conta = A.conta) =>
-    banco.linhas('alerts').filter((a) => a.account_id === conta && a.resolved_at == null).map((a) => a.code as string).sort();
+    banco.linhas('alerts').filter((a) => a.account_id === conta && a.resolved_at == null && a.code !== 'sem_destino_efetivo').map((a) => a.code as string).sort();
+  const alertas = () => banco.linhas('alerts').filter((a) => a.code !== 'sem_destino_efetivo');
   const conta = (c: string) => banco.linhas('accounts').push({ id: c });
   const loja = (c: string, status = 'conectado') => banco.linhas('marketplace_credentials').push({ account_id: c, marketplace: 'shopee', status });
   const grupo = (c: string, extra: Record<string, unknown> = {}) => {
@@ -45,7 +47,7 @@ function montar(agora = T0) {
     banco.linhas('dispatches').push({ id: id(), account_id: c, status: 'enviado', created_at: iso(relogio - MIN), ...extra });
   const item = (c: string, extra: Record<string, unknown>) =>
     banco.linhas('queue_items').push({ id: id(), account_id: c, marketplace: 'mercadolivre', status: 'aprovado', created_at: iso(relogio - 4 * H), ...extra });
-  return { banco, rodar, abertos, conta, loja, grupo, automacao, rodada, envio, item, passar: (ms: number) => (relogio += ms), agora: () => relogio };
+  return { banco, alertas, rodar, abertos, conta, loja, grupo, automacao, rodada, envio, item, passar: (ms: number) => (relogio += ms), agora: () => relogio };
 }
 
 describe('sem_marketplace e sem_grupo_ativo', () => {
@@ -107,8 +109,8 @@ describe('rodada_com_erro', () => {
     await t.rodar();
     await t.rodar();
     expect(t.abertos()).toEqual(['rodada_com_erro']);
-    expect(t.banco.linhas('alerts')).toHaveLength(1);
-    expect(t.banco.linhas('alerts')[0]).toMatchObject({ level: 'critico', action_label: 'Ver automações', action_href: '/automacoes' });
+    expect(t.alertas()).toHaveLength(1);
+    expect(t.alertas()[0]).toMatchObject({ level: 'critico', action_label: 'Ver automações', action_href: '/automacoes' });
     t.rodada(A.conta, a, 'rodando', T0 - 1 * H); // rodando não decide: o erro continua valendo
     await t.rodar();
     expect(t.abertos()).toEqual(['rodada_com_erro']);
@@ -149,8 +151,8 @@ describe('fila_vazia', () => {
     await t.rodar();
     await t.rodar();
     expect(t.abertos()).toEqual(['fila_vazia']);
-    expect(t.banco.linhas('alerts')).toHaveLength(1);
-    expect(t.banco.linhas('alerts')[0]).toMatchObject({ level: 'atencao', action_href: '/automacoes' });
+    expect(t.alertas()).toHaveLength(1);
+    expect(t.alertas()[0]).toMatchObject({ level: 'atencao', action_href: '/automacoes' });
     t.envio(A.conta, { automation_id: a, created_at: iso(T0 - 5 * MIN) });
     await t.rodar();
     expect(t.abertos()).toEqual([]);
@@ -211,8 +213,8 @@ describe('ml_aprovados_parados', () => {
     await t.rodar();
     await t.rodar();
     expect(t.abertos()).toEqual(['ml_aprovados_parados']);
-    expect(t.banco.linhas('alerts')).toHaveLength(1);
-    expect(t.banco.linhas('alerts')[0]).toMatchObject({ level: 'atencao', action_label: 'Ver produção', action_href: '/producao' });
+    expect(t.alertas()).toHaveLength(1);
+    expect(t.alertas()[0]).toMatchObject({ level: 'atencao', action_label: 'Ver produção', action_href: '/producao' });
     t.envio(A.conta, { marketplace: 'mercadolivre', group_id: g });
     await t.rodar();
     expect(t.abertos()).toEqual([]);

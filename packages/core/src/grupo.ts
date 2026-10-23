@@ -221,6 +221,11 @@ export function marketplacesComCategoria(g: Pick<DadosGrupo, 'marketplaces' | 'm
 export interface ContextoValidacaoGrupo {
   /** Lojas com credencial 'conectado' na conta. */
   marketplacesConectados: readonly Marketplace[];
+  /**
+   * Lojas que o grupo JÁ tem salvo (na criação: nenhuma). Loja desconectada só é erro quando está sendo ADICIONADA agora;
+   * a que já estava no grupo continua aceita, senão desconectar uma loja trava o salvamento e o dono desliga a loja e perde as categorias.
+   */
+  marketplacesAtuais?: readonly Marketplace[];
   /** Ids dos destinos ATIVOS da conta (o worker consulta; destino de outra conta nunca entra aqui). */
   destinosAtivos: ReadonlySet<string>;
 }
@@ -278,8 +283,12 @@ export function validarGrupo(entrada: unknown, ctx: ContextoValidacaoGrupo): Res
   }
   if (marketplaces.length === 0) erros.push('Escolha pelo menos um marketplace conectado.');
   else {
-    const fora = marketplaces.filter((m) => !ctx.marketplacesConectados.includes(m));
+    const atuais = ctx.marketplacesAtuais ?? [];
+    const fora = marketplaces.filter((m) => !ctx.marketplacesConectados.includes(m) && !atuais.includes(m));
     if (fora.length) erros.push(`Marketplace não conectado: ${fora.join(', ')}. Conecte em Marketplaces antes de usar no grupo.`);
+    else if (!marketplaces.some((m) => ctx.marketplacesConectados.includes(m))) {
+      erros.push('O grupo precisa de pelo menos um marketplace conectado. Conecte em Marketplaces.');
+    }
   }
 
   const mode = e.mode === undefined ? base.mode : e.mode;
@@ -333,9 +342,10 @@ export function validarGrupo(entrada: unknown, ctx: ContextoValidacaoGrupo): Res
     } else peak_hours = [...new Set(e.peak_hours as number[])].sort((a, b) => a - b);
   }
 
-  // Blocos de ML e Amazon (só valem com a loja no grupo; a Fase 7 liga as lojas)
+  // Blocos de ML e Amazon: validados e GUARDADOS mesmo com a loja desligada no grupo (só não são usados: ver
+  // `marketplacesComCategoria`). Assim desligar e religar a loja não apaga a configuração.
   let ml_categories: CategoriaMl[] = [];
-  if (e.ml_categories !== undefined && marketplaces.includes('mercadolivre')) {
+  if (e.ml_categories !== undefined) {
     const ok =
       Array.isArray(e.ml_categories) &&
       e.ml_categories.length <= 3 &&
@@ -354,7 +364,7 @@ export function validarGrupo(entrada: unknown, ctx: ContextoValidacaoGrupo): Res
   const ml_promotion_type = e.ml_promotion_type === undefined ? base.ml_promotion_type : e.ml_promotion_type;
   if (!['todas', 'relampago', 'do_dia'].includes(ml_promotion_type as string)) erros.push('Tipo de promoção do Mercado Livre inválido.');
   let amazon_category = 'all';
-  if (e.amazon_category !== undefined && marketplaces.includes('amazon')) {
+  if (e.amazon_category !== undefined) {
     if (typeof e.amazon_category !== 'string' || !CATEGORIAS_AMAZON.some((c) => c.id === e.amazon_category)) erros.push('Categoria da Amazon inválida.');
     else amazon_category = e.amazon_category;
   }

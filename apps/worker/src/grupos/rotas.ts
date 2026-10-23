@@ -8,7 +8,7 @@
 // POST   /groups/:id/active       { active } pausar / ativar
 // DELETE /groups/:id              excluir (leva a fila do grupo junto; o histórico fica)
 
-import { validarGrupo, type DadosGrupo } from '@intelligentflow/core';
+import { validarGrupo, type DadosGrupo, type Marketplace } from '@intelligentflow/core';
 import { Hono } from 'hono';
 import { contaDaRequisicao, type ComConta } from '../conta';
 import { ehUuid } from '../uuid';
@@ -35,9 +35,9 @@ export function rotasGrupos(deps: DepsGrupos): Hono<ComConta> {
   const app = new Hono<ComConta>();
   const iso = () => new Date(deps.agora()).toISOString();
 
-  async function validar(contaId: string, corpo: unknown) {
+  async function validar(contaId: string, corpo: unknown, marketplacesAtuais: readonly Marketplace[] = []) {
     const [conectados, ativos] = await Promise.all([marketplacesConectados(deps.db, contaId), destinosAtivosIds(deps.db, contaId)]);
-    return validarGrupo(corpo, { marketplacesConectados: conectados, destinosAtivos: ativos });
+    return validarGrupo(corpo, { marketplacesConectados: conectados, destinosAtivos: ativos, marketplacesAtuais });
   }
 
   const lerCorpo = async (req: Request): Promise<unknown> => {
@@ -87,8 +87,10 @@ export function rotasGrupos(deps: DepsGrupos): Hono<ComConta> {
     const contaId = contaDaRequisicao(c);
     const id = c.req.param('id');
     if (!ehUuid(id)) return naoAchou(c);
-    if (!(await grupoDaConta(deps.db, contaId, id))) return c.json({ ok: false, erro: 'Grupo não encontrado.' }, 404);
-    const r = await validar(contaId, await lerCorpo(c.req.raw));
+    const atual = await grupoDaConta(deps.db, contaId, id);
+    if (!atual) return c.json({ ok: false, erro: 'Grupo não encontrado.' }, 404);
+    // Loja já ligada no grupo e depois desconectada continua aceita (só a que está sendo adicionada precisa estar conectada).
+    const r = await validar(contaId, await lerCorpo(c.req.raw), atual.marketplaces ?? []);
     if (!r.ok) return c.json({ ok: false, erro: r.erros[0], erros: r.erros }, 400);
     const grupo = await atualizarGrupo(deps.db, contaId, id, r.dados, r.destinos, iso());
     return grupo ? c.json({ ok: true, grupo }) : c.json({ ok: false, erro: 'Grupo não encontrado.' }, 404);
