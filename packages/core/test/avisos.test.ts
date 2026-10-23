@@ -8,6 +8,9 @@ import {
   mlAprovadosParados,
   ordenarAvisos,
   rodadaComErro,
+  semDestinoEfetivo,
+  mensagemSemDestinoEfetivo,
+  type AutomacaoParaDestino,
   semGrupoAtivo,
   semMarketplace,
   serieSeteDias,
@@ -121,5 +124,34 @@ describe('tela Avisos: ordem e link', () => {
     for (const ruim of ['https://evil.com', 'javascript:alert(1)', '//evil.com', '/\\evil.com', 'canais', '', ' /canais', '/a\nb', null, undefined]) {
       expect(hrefInterno(ruim as never)).toBeNull();
     }
+  });
+});
+
+describe('semDestinoEfetivo', () => {
+  const g = (nome: string, telegramAtivo: boolean, whatsappAtivo: boolean) => ({ nome, telegramAtivo, whatsappAtivo });
+  const auto = (extra: Partial<AutomacaoParaDestino> = {}): AutomacaoParaDestino => ({ ligada: true, sendWhatsapp: false, grupos: [g('Achadinhos', false, true)], ...extra });
+
+  it('abre quando só há WhatsApp e a automação não envia no WhatsApp (o caso de 23/10), com o nome do grupo', () => {
+    expect(semDestinoEfetivo([auto()])).toEqual({ abrir: true, grupo: 'Achadinhos' });
+    expect(mensagemSemDestinoEfetivo('Achadinhos')).toContain('o grupo "Achadinhos" só tem destino de WhatsApp');
+  });
+  it('abre também quando o grupo não tem nenhum destino ativo', () => {
+    expect(semDestinoEfetivo([auto({ grupos: [g('Vazio', false, false)], sendWhatsapp: true })]).abrir).toBe(true);
+  });
+  it('não abre com Telegram ativo, ou com WhatsApp ativo e "Enviar no WhatsApp" ligado', () => {
+    expect(semDestinoEfetivo([auto({ grupos: [g('A', true, false)] })]).abrir).toBe(false);
+    expect(semDestinoEfetivo([auto({ sendWhatsapp: true })]).abrir).toBe(false);
+  });
+  it('não abre com a automação desligada/pausada (ligada=false) nem sem grupos', () => {
+    expect(semDestinoEfetivo([auto({ ligada: false })]).abrir).toBe(false);
+    expect(semDestinoEfetivo([auto({ grupos: [] })]).abrir).toBe(false);
+    expect(semDestinoEfetivo([]).abrir).toBe(false);
+  });
+  it('Mix: basta UM grupo com destino efetivo; sem nenhum, abre', () => {
+    expect(semDestinoEfetivo([auto({ grupos: [g('A', false, true), g('B', true, false)] })]).abrir).toBe(false);
+    expect(semDestinoEfetivo([auto({ grupos: [g('A', false, true), g('B', false, false)] })])).toEqual({ abrir: true, grupo: 'A' });
+  });
+  it('várias automações: uma boa não esconde a ruim', () => {
+    expect(semDestinoEfetivo([auto({ grupos: [g('Bom', true, false)] }), auto({ grupos: [g('Ruim', false, true)] })])).toEqual({ abrir: true, grupo: 'Ruim' });
   });
 });

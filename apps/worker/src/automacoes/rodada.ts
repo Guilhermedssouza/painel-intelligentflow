@@ -339,8 +339,14 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
     const l = await lojaPronta(deps.db, deps.chave, deps.adaptadores, contaId, m, deps.timeoutMarketplaceMs ?? TIMEOUT_CHAMADA_RODADA_MS);
     if (l) lojas.push(l);
   }
+  // Loja do grupo sem credencial pronta (desconectada): fica fora da rodada, que segue com as outras. O ML com sessão vencida tem nota própria abaixo.
+  const mlVencido = lojasDoGrupo.includes('mercadolivre') && grupo.marketplaces.includes('mercadolivre') && !lojas.some((l) => l.marketplace === 'mercadolivre') && (await sessaoMlExpirada(deps.db, contaId));
+  for (const m of lojasDoGrupo.filter((x) => grupo.marketplaces.includes(x) && !lojas.some((l) => l.marketplace === x))) {
+    if (m === 'mercadolivre' && mlVencido) continue;
+    nota(ctx, `${marketplaceInfo(m).nome}: desconectada, ficou fora desta rodada.`);
+  }
   // Mercado Livre com a sessão vencida (o teste diário marcou erro): sai só ele da rodada, com motivo próprio no resumo.
-  if (lojasDoGrupo.includes('mercadolivre') && grupo.marketplaces.includes('mercadolivre') && !lojas.some((l) => l.marketplace === 'mercadolivre') && (await sessaoMlExpirada(deps.db, contaId))) {
+  if (mlVencido) {
     somarDescartes(ctx, contarDescartes(['sessao_expirada']));
     nota(ctx, 'Mercado Livre: sessão expirada. A rodada seguiu sem ele; renove o cookie em Marketplaces.');
   }

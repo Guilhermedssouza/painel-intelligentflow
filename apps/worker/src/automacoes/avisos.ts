@@ -3,7 +3,7 @@
 // abrirAlerta / resolverAlerta (um aviso aberto por conta+código; some sozinho quando a causa some).
 // Já existem e NÃO passam por aqui: wa_desconectado, ml_sessao_expirada, ml_credencial_recusada, automacao_pausada:<id>.
 
-import { CODIGOS_AVISO, filaVazia, janelaAtual, mlAprovadosParados, ML_APROVADO_PARADO_MS, rodadaComErro, semGrupoAtivo, semMarketplace } from '@intelligentflow/core';
+import { CODIGOS_AVISO, filaVazia, janelaAtual, mensagemSemDestinoEfetivo, mlAprovadosParados, ML_APROVADO_PARADO_MS, rodadaComErro, semDestinoEfetivo, semGrupoAtivo, semMarketplace, type AutomacaoParaDestino } from '@intelligentflow/core';
 import { abrirAlerta, resolverAlerta, type NovoAlerta } from '../alertas';
 import { checar, type Db } from '../db';
 import { log } from '../log';
@@ -33,6 +33,26 @@ async function ultimoEnvioMs(db: Db, contaId: string, automacaoId: string): Prom
     await db.from('dispatches').select('created_at').eq('account_id', contaId).eq('automation_id', automacaoId).eq('status', 'enviado').order('created_at', { ascending: false }).limit(1),
   ) as { created_at: string }[];
   return r[0] ? Date.parse(r[0].created_at) : null;
+}
+
+/** Destinos ativos (por canal) de cada grupo da lista, sempre dentro da conta. */
+async function destinosAtivosPorGrupo(db: Db, contaId: string, grupoIds: string[]): Promise<Map<string, { tg: boolean; wa: boolean }>> {
+  const mapa = new Map<string, { tg: boolean; wa: boolean }>(grupoIds.map((g) => [g, { tg: false, wa: false }]));
+  if (!grupoIds.length) return mapa;
+  const ligacoes = checar(await db.from('dispatch_group_destinations').select('group_id, destination_id').in('group_id', grupoIds)) as { group_id: string; destination_id: string }[];
+  if (!ligacoes.length) return mapa;
+  const destinos = checar(
+    await db.from('destinations').select('id, channel').eq('account_id', contaId).eq('active', true).in('id', ligacoes.map((l) => l.destination_id)),
+  ) as { id: string; channel: string }[];
+  const canal = new Map(destinos.map((d) => [d.id, d.channel]));
+  for (const l of ligacoes) {
+    const c = canal.get(l.destination_id);
+    const m = mapa.get(l.group_id);
+    if (!m || !c) continue;
+    if (c === 'telegram') m.tg = true;
+    else if (c === 'whatsapp') m.wa = true;
+  }
+  return mapa;
 }
 
 /** Avalia as regras novas de UMA conta. `ligadas` = automações ligadas (dispatch_enabled) dessa conta. */
@@ -118,6 +138,33 @@ export async function avaliarAvisosDaConta(db: Db, contaId: string, ligadas: Lin
     message: 'Há itens do Mercado Livre aprovados esperando há mais de 3 horas e nenhum do Mercado Livre saiu nesse tempo. Confira a Produção.',
     action_label: 'Ver produção',
     action_href: '/producao',
+  }, iso);
+
+  // sem_destino_efetivo: automação ligada (e sem pausa) em que nenhum grupo tem destino que ela realmente usa
+  const ativas = ligadas.filter((a) => a.dispatch_enabled && !a.paused_at);
+  const idsPorAuto = new Map<string, string[]>();
+  for (const a of ativas) {
+    const ids = new Set(await idsGruposDaAutomacao(db, contaId, a.id));
+    if (a.group_id) ids.add(a.group_id);
+    idsPorAuto.set(a.id, [...ids]);
+  }
+  const todosIds = [...new Set([...idsPorAuto.values()].flat())];
+  const nomes = new Map<string, string>();
+  if (todosIds.length) {
+    for (const g of checar(await db.from('dispatch_groups').select('id, name').eq('account_id', contaId).in('id', todosIds)) as { id: string; name: string }[]) nomes.set(g.id, g.name);
+  }
+  const porGrupo = await destinosAtivosPorGrupo(db, contaId, [...nomes.keys()]);
+  const entradas: AutomacaoParaDestino[] = ativas.map((a) => ({
+    ligada: true,
+    sendWhatsapp: a.send_whatsapp === true,
+    grupos: (idsPorAuto.get(a.id) ?? []).filter((g) => nomes.has(g)).map((g) => ({ nome: nomes.get(g)!, telegramAtivo: porGrupo.get(g)?.tg ?? false, whatsappAtivo: porGrupo.get(g)?.wa ?? false })),
+  }));
+  const sd = semDestinoEfetivo(entradas);
+  await aplicar(db, contaId, CODIGOS_AVISO.semDestinoEfetivo, sd.abrir, {
+    level: 'critico',
+    message: mensagemSemDestinoEfetivo(sd.grupo ?? ''),
+    action_label: 'Ver grupos',
+    action_href: '/grupos',
   }, iso);
 }
 

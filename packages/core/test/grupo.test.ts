@@ -114,17 +114,46 @@ describe('validarGrupo (servidor e painel)', () => {
     expect(r.ok && r.dados.extra_texts).toEqual({ shopee: 'Cupons do dia' });
   });
 
-  it('blocos do Mercado Livre e da Amazon só valem com a loja no grupo e são validados', () => {
+  it('blocos do Mercado Livre e da Amazon são validados', () => {
     const c = ctx({ marketplacesConectados: ['mercadolivre', 'amazon', 'shopee'] });
     expect(erros(valido({ marketplaces: ['mercadolivre'], ml_categories: [{ id: 'MLB1051', subs: ['MLB1055'] }] }), c)).toEqual([]);
     expect(erros(valido({ marketplaces: ['mercadolivre'], ml_categories: [{ id: 'xx', subs: [] }] }), c).join(' ')).toMatch(/Mercado Livre/);
     const quatro = ['MLB1', 'MLB2', 'MLB3', 'MLB4'].map((id) => ({ id, subs: [] }));
     expect(erros(valido({ marketplaces: ['mercadolivre'], ml_categories: quatro }), c).join(' ')).toMatch(/até 3/);
     expect(erros(valido({ marketplaces: ['amazon'], amazon_category: '999' }), c).join(' ')).toMatch(/Amazon/);
-    // sem ML no grupo, o campo é ignorado (nada para validar nem gravar)
-    const r = validarGrupo(valido({ marketplaces: ['shopee'], ml_categories: 'lixo', amazon_category: '999' }), c);
-    expect(r.ok && r.dados.ml_categories).toEqual([]);
-    expect(r.ok && r.dados.amazon_category).toBe('all');
+    // loja desligada no grupo: o campo continua sendo validado (lixo é erro) em vez de ser jogado fora em silêncio
+    expect(erros(valido({ marketplaces: ['shopee'], ml_categories: 'lixo' }), c).join(' ')).toMatch(/Mercado Livre/);
+    expect(erros(valido({ marketplaces: ['shopee'], amazon_category: '999' }), c).join(' ')).toMatch(/Amazon/);
+  });
+
+  it('desligar o ML (ou a Amazon) no grupo e salvar MANTÉM as categorias; religar mostra as mesmas', () => {
+    const c = ctx({ marketplacesConectados: ['mercadolivre', 'amazon', 'shopee'] });
+    const cats = [{ id: 'MLB1055', subs: ['MLB1056'] }];
+    const desligado = validarGrupo(valido({ marketplaces: ['shopee'], ml_categories: cats, amazon_category: '16194414011' }), c);
+    expect(desligado.ok && desligado.dados.ml_categories).toEqual(cats);
+    expect(desligado.ok && desligado.dados.amazon_category).toBe('16194414011');
+    // guardado, mas sem uso: o grupo sem a loja não busca por categoria
+    expect(desligado.ok && marketplacesComCategoria(desligado.dados)).toEqual([]);
+    const religado = validarGrupo(valido({ marketplaces: ['shopee', 'mercadolivre'], ml_categories: cats }), c);
+    expect(religado.ok && religado.dados.ml_categories).toEqual(cats);
+    expect(religado.ok && marketplacesComCategoria(religado.dados)).toEqual(['mercadolivre']);
+  });
+
+  it('loja desconectada: erro só ao ADICIONAR; a que já estava no grupo salvo é aceita', () => {
+    const c = ctx({ marketplacesConectados: ['shopee'] });
+    // adicionando o ML (não conectado, não estava no grupo): erro
+    expect(erros(valido({ marketplaces: ['shopee', 'mercadolivre'] }), c).join(' ')).toMatch(/Marketplace não conectado: mercadolivre/);
+    expect(erros(valido({ marketplaces: ['shopee', 'mercadolivre'] }), { ...c, marketplacesAtuais: ['shopee'] }).join(' ')).toMatch(/não conectado/);
+    // já estava no grupo salvo: aceita
+    expect(erros(valido({ marketplaces: ['shopee', 'mercadolivre'] }), { ...c, marketplacesAtuais: ['shopee', 'mercadolivre'] })).toEqual([]);
+    // a exceção vale só para a loja que já estava: outra loja nova e desconectada continua erro
+    expect(erros(valido({ marketplaces: ['shopee', 'mercadolivre', 'amazon'] }), { ...c, marketplacesAtuais: ['mercadolivre'] }).join(' ')).toMatch(/não conectado: amazon/);
+  });
+
+  it('o grupo precisa de ao menos uma loja CONECTADA, mesmo com lojas antigas desconectadas', () => {
+    const c = ctx({ marketplacesConectados: ['shopee'], marketplacesAtuais: ['mercadolivre'] });
+    expect(erros(valido({ marketplaces: ['mercadolivre'] }), c).join(' ')).toMatch(/pelo menos um marketplace conectado/);
+    expect(erros(valido({ marketplaces: ['mercadolivre', 'shopee'] }), c)).toEqual([]);
   });
 
   it('ml_require_approval: padrão true (semi-automático), aceita false e recusa não-booleano', () => {
