@@ -411,6 +411,18 @@ Aceite da 7A.3: rodada real na VPS com ML trazendo ≥ 10 ofertas com preço ant
 - Itens já na fila não foram migrados (expiram em 24 h). Filtro de desconto, motor da rodada e outras lojas não foram tocados.
 - **NÃO confirmado:** nada foi chamado ao vivo (o sandbox não alcança o ML); as regras vêm dos 3 exemplos reais de 23/10. Rótulos de condição diferentes dos vistos (ex.: "no cartão") não são detectados.
 
+### Fase 7A.6 — Mercado Livre: post com o preço do anúncio (Pix e cupom) e conferência do catálogo (23/10/2026; código e testes, nada chamado ao vivo)
+**Decisão do dono (23/10):** o post do ML mostra o preço **do jeito que o anúncio mostra**, com o cupom quando houver. Isso **substitui** a regra da 7A.5 (postar só o `price_total`).
+- [x] Migration `0010_ml_preco_condicionado.sql`: `queue_items.price_condition` (`pix`|`cupom`), `conditional_price_cents`, `ml_catalog`. Só colunas novas; `queue_items` segue sem escrita do navegador (0006). **Aplicar no SQL Editor antes do deploy do worker.**
+- [x] Adaptador (`analisarCardHub`): Pix → `price = price_total`, `conditionalPrice = current_price`; Cupom → `conditionalPrice = current_price`, `price = price_total` ou, se não vier, `current_price` (**não descarta mais**); Pix sem `price_total` continua descartado. `mlCatalog = metadata.type === 'product'`. `originalPrice` só se maior que o preço do **anúncio**.
+- [x] Desconto do filtro e do post = `originalPrice` contra `conditionalPrice ?? price` (`precoDoAnuncio` em `formatacao.ts`). O teto de 80% vale sobre esse número. Filtros de **preço** (mín./máx.) seguem usando `price`.
+- [x] Motor: `{preco}` / `{preco_de_por}` / `{preco_completo}` usam o mesmo texto (`precoPor`): `R$ 275,08 no Pix (ou R$ 299,00 em outros meios)` ou `R$ 26,25 com cupom`. Sem condição: igual a antes.
+- [x] Catálogo: selo "Catálogo: confira o preço" + botão "Abrir anúncio" (o `affiliate_url`) na Produção e na Fila. `reservarItens`: catálogo `pendente` não sai nem no modo automático.
+- **Limitação do link de afiliado (conferida ao vivo em 23/10):** em card de catálogo (`type=product`, URL `/p/MLB…`) o `meli.la` abre a página do catálogo com o **vencedor da compra**, que pode ser outro vendedor e outro preço (1 de 3 conferidos divergiu: hub 179,92, página 199,74). `?pdp_filters=item_id:…` no `createLink` **não** resolve (o link gerado descarta o filtro). Em 72 cards: 45 catálogo, 27 anúncio (`user_product` 26, `item` 1). Por isso o catálogo só sai aprovado.
+- **Tabela conferida (Pix/cupom, hub × página):** Pix `current 275.08 · total 299 · antigo 699` → página `DE R$ 699 · R$ 275,08 no Pix · ou R$ 299 em outros meios`; Cupom `current 26.25 · total 27.25 · antigo 69.89` → página `DE R$ 69,89 · R$ 26,25 com cupom` (sem "outros meios"); Pix com antigo = cheio `current 179.92 · total 239.9 · antigo 239.9` → página `DE R$ 239,90 · R$ 179,92 25% OFF no Pix · ou R$ 239,90`.
+- **Não confirmado:** nada rodou contra o ML nem o Supabase. A página arredonda o % para baixo (699→275,08 = "60%"), o motor arredonda (61%): ver relatório do PR. Telas só com typecheck e build.
+- **Fora do escopo:** ler página do produto pela VPS, fixar vendedor no link, cupom "por seguir a loja", outras lojas.
+
 ### Fase 7B — Amazon (pendente; a descoberta ainda não foi feita)
 - Antes de codar: sessão de descoberta com a conta real (DevTools) e registro em `docs/`.
 - Amazon: Ofertas do Dia por categoria + SiteStripe. [20/10] Como o concorrente: a busca **não usa a conta do usuário** (protege a conta); cookies (JSON do Cookie-Editor, opcionais) só para o link curto do SiteStripe. Antes de codar, ver se o painel de Associados tem vitrine interna parecida com o hub do ML.

@@ -1,6 +1,9 @@
 // Normalização do hub de afiliados do Mercado Livre (funções puras). Cards no formato visto em 20/10/2026, valores fictícios.
 
 import { describe, expect, it } from 'vitest';
+import { descontoDaOferta } from '@intelligentflow/core';
+import { itemDaBusca } from '../src/busca/rotas';
+import { novoItemDeOferta } from '../src/manual/rotas';
 import { CUPOM_NA_PAGINA, analisarCardHub, comissaoDoTexto, imagemDoCard, limparUrlProduto, normalizarCardHub, normalizarRespostaHub, notaDoTexto, urlDoCard, vendasDoTexto } from '../src/marketplaces/mercadolivrePolycard';
 
 const alt = (nota: string, vendas: string) => `Classificação ${nota} de 5 estrelas. Mais de ${vendas} produtos vendidos.`;
@@ -100,6 +103,7 @@ describe('normalizarCardHub', () => {
       price: 3798,
       originalPrice: 5990,
       rating: 4.8,
+      mlCatalog: true,
       sales: 10_000,
       raw: { tipo: 'product', extra_commission: false, comissao_pct: 5, comissao_extra: false },
     });
@@ -194,41 +198,64 @@ describe('preço condicionado (Pix / cupom) — exemplos reais de 23/10/2026', (
   const c = (atual: number, antigo: number, rotulo: string, installments?: unknown) =>
     card({ price: { current_price: { value: atual }, previous_price: { value: antigo }, discount_label: { text: rotulo }, ...(installments === undefined ? {} : { installments }) } });
 
-  it('"28% OFF no Pix": usa price_total, desconto sobre o preço cheio, guarda auditoria', () => {
+  it('"28% OFF no Pix": price = price_total, conditionalPrice = current_price, desconto contra o preço do anúncio', () => {
     const o = normalizarCardHub(c(4923, 6879, '28% OFF no Pix', parcelas(5075)))!;
     expect(o.price).toBe(507_500);
+    expect(o.priceCondition).toBe('pix');
+    expect(o.conditionalPrice).toBe(492_300);
     expect(o.originalPrice).toBe(687_900);
     expect(o.coupon).toBeUndefined();
     expect(o.raw).toMatchObject({ condicao: 'pix', preco_condicionado_centavos: 492_300 });
   });
-  it('"60% OFF no Pix ou Saldo no Mercado Pago": price_total 299', () => {
-    const o = normalizarCardHub(c(275.08, 700, '60% OFF no Pix ou Saldo no Mercado Pago', parcelas(299)))!;
-    expect(o.price).toBe(29_900);
-    expect(o.raw).toMatchObject({ condicao: 'pix' });
+  // Exemplos reais conferidos na página do produto (23/10/2026, Chrome do dono).
+  it('real 1 — Pix: 699 · R$ 275,08 no Pix · ou R$ 299 em outros meios', () => {
+    const o = normalizarCardHub(c(275.08, 699, '60% OFF no Pix ou Saldo no Mercado Pago', parcelas(299)))!;
+    expect(o).toMatchObject({ price: 29_900, conditionalPrice: 27_508, priceCondition: 'pix', originalPrice: 69_900 });
     expect(o.coupon).toBeUndefined();
+    // (699 − 275,08) / 699 = 60,65%: a página escreve 60% (trunca), o motor arredonda → 61%. Divergência de 1 ponto, ver relatório.
+    expect(descontoDaOferta(o)).toEqual({ desconto: 61, origem: 'calculado' });
   });
-  it('"62% OFF com Cupom": price_total 27.25 e frase de cupom', () => {
-    const o = normalizarCardHub(c(26.25, 70, '62% OFF com Cupom', parcelas(27.25)))!;
-    expect(o.price).toBe(2725);
-    expect(o.coupon).toBe(CUPOM_NA_PAGINA);
-    expect(o.raw).toMatchObject({ condicao: 'cupom', preco_condicionado_centavos: 2625 });
+  it('real 2 — Cupom: 69,89 · R$ 26,25 com cupom (27,25 não aparece na página)', () => {
+    const o = normalizarCardHub(c(26.25, 69.89, '62% OFF com Cupom', parcelas(27.25)))!;
+    expect(o).toMatchObject({ price: 2725, conditionalPrice: 2625, priceCondition: 'cupom', originalPrice: 6989, coupon: CUPOM_NA_PAGINA });
+    expect(descontoDaOferta(o).desconto).toBe(62);
   });
-  it('preço cheio não menor que o antigo → sem preço antigo (desconto some em vez de inflar)', () => {
-    expect(normalizarCardHub(c(26.25, 27, '62% OFF com Cupom', parcelas(27.25)))!.originalPrice).toBeUndefined();
+  it('real 3 — Pix com antigo = cheio: 239,90 · R$ 179,92 no Pix · ou R$ 239,90', () => {
+    const o = normalizarCardHub(c(179.92, 239.9, '25% OFF no Pix', parcelas(239.9)))!;
+    expect(o).toMatchObject({ price: 23_990, conditionalPrice: 17_992, priceCondition: 'pix', originalPrice: 23_990 });
+    expect(descontoDaOferta(o).desconto).toBe(25);
+  });
+  it('cupom SEM price_total agora é aceito: price = current_price', () => {
+    const o = normalizarCardHub(c(26.25, 69.89, '62% OFF com Cupom'))!;
+    expect(o).toMatchObject({ price: 2625, conditionalPrice: 2625, priceCondition: 'cupom', originalPrice: 6989, coupon: CUPOM_NA_PAGINA });
+    expect(analisarCardHub(c(26.25, 69.89, '62% OFF com Cupom'))).toHaveProperty('oferta');
+  });
+  it('preço antigo não maior que o preço do ANÚNCIO → sem preço antigo', () => {
+    expect(normalizarCardHub(c(26.25, 26.25, '62% OFF com Cupom', parcelas(27.25)))!.originalPrice).toBeUndefined();
+    expect(normalizarCardHub(c(26.25, 27, '62% OFF com Cupom', parcelas(27.25)))!.originalPrice).toBe(2700);
+  });
+  it('mlCatalog: type product = true; user_product, item e ausente = false', () => {
+    const t = (type?: string) => normalizarCardHub({ ...card(), metadata: { ...(card() as any).metadata, type } })!.mlCatalog;
+    expect(t('product')).toBe(true);
+    expect(t('user_product')).toBe(false);
+    expect(t('item')).toBe(false);
+    expect(t(undefined)).toBe(false);
   });
   it('sem condição: current_price, mesmo com parcela em installments', () => {
     const o = normalizarCardHub(c(37.98, 89.9, '57% OFF', { text: '10x {price}', values: [{ key: 'price', type: 'price', price: { value: 3.8 } }] }))!;
     expect(o.price).toBe(3798);
     expect(o.coupon).toBeUndefined();
     expect(o.raw).not.toHaveProperty('condicao');
+    expect(o.priceCondition).toBeUndefined();
+    expect(o.conditionalPrice).toBeUndefined();
   });
   it('sem condição e com price_total (não esperado): ignora price_total', () => {
     expect(normalizarCardHub(c(37.98, 89.9, '57% OFF', parcelas(40)))!.price).toBe(3798);
   });
   it('detecção sem acento e sem diferenciar maiúsculas', () => {
-    expect(normalizarCardHub(c(10, 30, '60% OFF COM CUPOM', parcelas(12)))!.price).toBe(1200);
-    expect(normalizarCardHub(c(10, 30, '60% off no PIX', parcelas(12)))!.price).toBe(1200);
-    expect(normalizarCardHub(c(10, 30, '60% OFF com Saldo', parcelas(12)))!.price).toBe(1200);
+    expect(normalizarCardHub(c(10, 30, '60% OFF COM CUPOM', parcelas(12)))).toMatchObject({ price: 1200, priceCondition: 'cupom' });
+    expect(normalizarCardHub(c(10, 30, '60% off no PIX', parcelas(12)))).toMatchObject({ price: 1200, priceCondition: 'pix' });
+    expect(normalizarCardHub(c(10, 30, '60% OFF com Saldo', parcelas(12)))).toMatchObject({ price: 1200, priceCondition: 'pix' });
   });
   it.each([
     ['sem installments', undefined],
@@ -249,5 +276,18 @@ describe('preço condicionado (Pix / cupom) — exemplos reais de 23/10/2026', (
     const ofertas = normalizarRespostaHub(r, (m) => void motivos.push(m));
     expect(ofertas).toHaveLength(2);
     expect(motivos).toEqual(['preco_condicionado']);
+  });
+});
+
+describe('7A.6: condição e catálogo chegam à linha da fila', () => {
+  const o = normalizarCardHub(card({ price: { current_price: { value: 275.08 }, previous_price: { value: 699 }, discount_label: { text: '60% OFF no Pix' }, installments: { values: [{ key: 'price_total', type: 'price', price: { value: 299 } }] } } }))!;
+  it('itemDaBusca e novoItemDeOferta gravam price_condition, conditional_price_cents e ml_catalog', () => {
+    const esperado = { price_cents: 29_900, price_condition: 'pix', conditional_price_cents: 27_508, ml_catalog: true };
+    expect(itemDaBusca({ oferta: o, link: 'https://meli.la/x', desconto: 61, origemDesconto: 'calculado', origem: '' } as never)).toMatchObject(esperado);
+    expect(novoItemDeOferta(o, 'https://meli.la/x')).toMatchObject(esperado);
+  });
+  it('oferta sem condição grava null/false', () => {
+    const sem = normalizarCardHub(card())!;
+    expect(novoItemDeOferta(sem, 'https://meli.la/x')).toMatchObject({ price_condition: null, conditional_price_cents: null, ml_catalog: true });
   });
 });

@@ -201,7 +201,7 @@ export function Fila({ grupos, versao, aoMudar }: { grupos: GrupoResumo[]; versa
                   )}
                   {i.coupon && <span className="ml-2 font-mono text-xs text-muted-foreground">cupom {i.coupon}</span>}
                 </p>
-                <ConferenciaMl marketplace={i.marketplace} url={i.url} />
+                <ConferenciaMl marketplace={i.marketplace} url={i.url} catalogo={i.ml_catalog === true} linkAfiliado={i.affiliate_url} />
                 {i.status === 'falhou' && i.error && <p className="text-xs text-destructive">{i.error}</p>}
                 {i.status === 'enviado' && i.error && <p className="text-xs text-warning">{i.error}</p>}
                 <div className="flex flex-wrap gap-2 pt-1">

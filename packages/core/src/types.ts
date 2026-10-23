@@ -42,6 +42,12 @@ export interface Offer {
   originalPrice?: number;
   discountPct?: number;
   coupon?: string;
+  /** ML: o preço do anúncio só vale nesta condição (`price` segue sendo o preço de qualquer forma de pagamento). */
+  priceCondition?: 'pix' | 'cupom';
+  /** ML: preço do anúncio com a condição, em centavos. */
+  conditionalPrice?: number;
+  /** ML: card de catálogo (/p/MLB…); o link de afiliado abre o vencedor da compra, que pode ser outro vendedor. */
+  mlCatalog?: boolean;
   installments?: { count: number; value: number; interestFree: boolean };
   unitPrice?: { value: number; unit: string };
   rating?: number;

@@ -214,7 +214,8 @@ export async function ultimasRodadas(db: Db, contaId: string, desdeIso: string):
  * depois os pendentes mais antigos. Item que outro pedido pegou antes não entra.
  * - `soAprovados` (grupo com "exigir aprovação"): só 'aprovado', de qualquer loja.
  * - `mlSoAprovado` (grupo com `ml_require_approval`, modo semi-automático do ML): o ML só sai 'aprovado'; as outras lojas
- *   saem 'pendente' ou 'aprovado'. Com false (modo automático) o ML 'pendente' também sai.
+ *   saem 'pendente' ou 'aprovado'. Com false (modo automático) o ML 'pendente' também sai, exceto o de catálogo
+ *   (`ml_catalog`, 7A.6): esse só sai 'aprovado' em qualquer modo.
  */
 /** Item reservado pela rodada, com o status que ele tinha antes (para devolver igual se não sair). */
 export type Reservado = LinhaFila & { statusAntes: 'pendente' | 'aprovado' };
@@ -239,7 +240,15 @@ export async function reservarItens(
     ]);
     candidatos = [...(checar(aprovados) as LinhaFila[]), ...(checar(pendentes) as LinhaFila[])].sort((x, y) => x.created_at.localeCompare(y.created_at)).slice(0, 200);
   } else {
-    candidatos = checar(await base().in('status', ['pendente', 'aprovado']).order('created_at').limit(200)) as LinhaFila[];
+    // Modo automático do ML: o 'pendente' sai sozinho, MENOS o de catálogo (o link abre o vencedor da compra, que pode ter outro preço).
+    const [aprovados, pendentesOutras, pendentesMlAnuncio] = await Promise.all([
+      base().in('status', ['aprovado']).order('created_at').limit(200),
+      base().in('status', ['pendente']).neq('marketplace', 'mercadolivre').order('created_at').limit(200),
+      base().in('status', ['pendente']).eq('marketplace', 'mercadolivre').neq('ml_catalog', true).order('created_at').limit(200),
+    ]);
+    candidatos = [...(checar(aprovados) as LinhaFila[]), ...(checar(pendentesOutras) as LinhaFila[]), ...(checar(pendentesMlAnuncio) as LinhaFila[])]
+      .sort((x, y) => x.created_at.localeCompare(y.created_at))
+      .slice(0, 200);
   }
   // `excluir`: itens do Mercado Livre que ESTA rodada acabou de coletar. A coleta não envia nada: eles esperam a próxima rodada.
   const elegiveis = candidatos.filter((c) => !d.excluir?.includes(c.id));
@@ -255,7 +264,8 @@ export async function reservarItens(
   for (const c of ordem) {
     if (reservados.length >= d.limite) break;
     // Na hora de reservar vale a regra do item: se o dono desaprovou (aprovado → pendente) depois da consulta, não reserva.
-    const permitidos = d.soAprovados || (d.mlSoAprovado && c.marketplace === 'mercadolivre') ? ['aprovado'] : ['pendente', 'aprovado'];
+    const soAprovado = d.soAprovados || (c.marketplace === 'mercadolivre' && (d.mlSoAprovado || c.ml_catalog === true));
+    const permitidos = soAprovado ? ['aprovado'] : ['pendente', 'aprovado'];
     const r = checar(
       await db
         .from('queue_items')

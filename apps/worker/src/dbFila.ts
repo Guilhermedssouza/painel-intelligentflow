@@ -21,6 +21,10 @@ export interface NovoItemFila {
   discount_pct: number | null;
   discount_source: 'calculado' | 'informado_loja' | null;
   coupon: string | null;
+  /** 0010 (ML): preço do anúncio com condição e card de catálogo. */
+  price_condition?: 'pix' | 'cupom' | null;
+  conditional_price_cents?: number | null;
+  ml_catalog?: boolean;
   installments: { count: number; value: number; interestFree: boolean } | null;
   unit_price: { value: number; unit: string } | null;
   rating: number | null;
