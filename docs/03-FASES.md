@@ -425,6 +425,8 @@ Aceite da 7A.3: rodada real na VPS com ML trazendo ≥ 10 ofertas com preço ant
 
 - **[23/10] Desconto truncado (decisão do dono):** `calcularDesconto` passou de arredondar para **truncar**, como o ML ("60% OFF" para 60,65%). Vale para todas as lojas: o post nunca anuncia desconto maior que o real; oferta no limite (ex.: 19,7% com mínimo 20%) passa a ser descartada. Conta em centavos inteiros (sem erro de ponto flutuante).
 
+- **[23/10] Frase do cupom do ML:** passou a ser "Cupom da loja aplicado ao finalizar a compra" (antes: "Cupom disponível na página do produto (ative antes de comprar)"). Conferido na página da tapioqueira: o cupom de loja não tem código, aparece já marcado ("Você está economizando R$ 1 com 1 cupom") e o ML diz que os descontos "serão aplicados conforme suas condições ao concluir a compra". Ressalva: visto logado na conta do dono, em 1 produto; cupom "por seguir a loja" exige seguir a loja. Itens já na fila mantêm a frase antiga.
+
 ### Fase 7B — Amazon (pendente; a descoberta ainda não foi feita)
 - Antes de codar: sessão de descoberta com a conta real (DevTools) e registro em `docs/`.
 - Amazon: Ofertas do Dia por categoria + SiteStripe. [20/10] Como o concorrente: a busca **não usa a conta do usuário** (protege a conta); cookies (JSON do Cookie-Editor, opcionais) só para o link curto do SiteStripe. Antes de codar, ver se o painel de Associados tem vitrine interna parecida com o hub do ML.
