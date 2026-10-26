@@ -460,7 +460,8 @@ Aceite da Fase 7:
 - [x] Worker: `POST /transmissoes` (envia agora em segundo plano ou agenda), `POST /transmissoes/:id/cancelar` (só agendada), `DELETE /transmissoes/:id` (não enquanto envia). Envio um destino por vez com o intervalo escolhido; resultado de cada destino gravado em `broadcasts.results` conforme avança. Tick do agendador pega as agendadas vencidas e reivindica cada uma com troca condicional de status (dois ticks nunca enviam a mesma). Boot fecha as que ficaram em `enviando` com o que já saiu.
 - [x] Tela Transmissão: mensagem, destinos (todos ou escolhidos), agendar (horário do navegador), intervalo, lista com status e resultado por destino, cancelar/excluir.
 - [x] Migration **0012**: `broadcasts.results`, `broadcasts.sent_at`, status `cancelada`, índice das agendadas, escrita revogada do navegador.
-- Decisões: só Telegram (WhatsApp quando o envio no WhatsApp estiver ligado num número separado); sem imagem nesta versão; transmissão **não** conta nos tetos anti-ban do Telegram das rodadas (é envio deliberado do dono, poucas mensagens).
+- [x] **Transmissão no WhatsApp (26/10/2026)**: grupos do WhatsApp da conta entram nos destinos ("todos" = Telegram + WhatsApp ativos; Telegram primeiro). Texto sai como digitado (*negrito*/_itálico_ do WhatsApp, prévia do primeiro link). Com algum grupo WA, intervalo mínimo e padrão de **30 s**. Canal desconectado não derruba a transmissão: os destinos dele falham com o motivo e os outros saem. Testes por mutação (todas pegas): sem o mínimo de 30 s; "todos" sem o WhatsApp; texto do WA escapado como HTML; aceitar grupo WA de outra conta.
+- Decisões (8A): sem imagem nesta versão; transmissão **não** conta nos tetos anti-ban do Telegram das rodadas (é envio deliberado do dono, poucas mensagens).
 - Testes por mutação (todas pegas): sem troca condicional de status; sem intervalo; sem escape; sem conferir destino da conta; cancelar e excluir sem filtro de conta.
 - Monitoramento (webhook de participantes, estatística diária, evasão, retenção D7/D30, gráfico).
 ### Fase 8B — Monitoramento de membros do WhatsApp (26/10/2026; código e testes; tela só com typecheck e build; nada recebido ao vivo)
@@ -472,7 +473,7 @@ Aceite da Fase 7:
 - [x] Migration **0015**: escrita de `group_member_events` e `group_daily_stats` só pelo worker, índice `(destination_id, at desc)`, e `revoke truncate` de todas as tabelas do `public` para anon/authenticated (TRUNCATE ignora RLS; nenhum cliente usa).
 - Testes por mutação (todas pegas): sem excluir o bot; hash sem a conta; destino sem filtro de conta; "remove" sempre como saída; sem o limite de 1 foto por hora; resumo aceitando grupo de outra conta; retenção contando saída anterior à entrada; aceitar jid de grupo como pessoa; sem assinar o evento.
 - Decisões: monitora todos os grupos de WhatsApp da conta (sem escolher quais); retenção por pessoa é aproximada (LID × número); a contagem começa no deploy (sem histórico); plano só checado na tela (Fase 10).
-- [ ] **Conferir ao vivo:** sair e entrar de novo no "Teste promo" → 1 saída e 1 entrada na tela; log `[monitoramento] evento … forma=…` confirma o formato.
+- [x] **Conferido ao vivo em 26/10/2026 (14h56):** o dono saiu e entrou de novo no "Teste promo" → `saiu` e `entrou` com o mesmo hash; tela com 1 entrada, 1 saída, 2 participantes. Log do formato real: `participants` = objeto `(admin, id, phoneNumber)`, `participantsData` = `(jid, phoneNumber)`, autor em LID no `remove` e ausente no `add` por link.
 - IA de títulos/copies (Claude API) com fallback para o template e contador mensal.
 
 ## Fase 9 — Recursos "Premium": Links, Páginas Ponte, Meta Ads, Campanhas, Visão Business

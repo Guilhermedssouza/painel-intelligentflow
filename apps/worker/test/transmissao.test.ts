@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { ErroTelegram } from '../src/telegram/api';
 import { recuperarTransmissoes, reivindicar } from '../src/transmissao/servico';
-import { A, B, DESTINO_A, DESTINO_B, TOKEN_A, cenario } from './cenario';
+import { A, B, DESTINO_A, DESTINO_B, GRUPO_WA_A, GRUPO_WA_B, INSTANCIA_A, JID_A, TOKEN_A, cenario } from './cenario';
 
 const AGORA = Date.parse('2026-10-26T12:00:00Z');
 const DESTINO_A2 = 'da000000-0000-4000-a000-000000000002';
@@ -179,5 +179,72 @@ describe('reivindicar (dois ticks ao mesmo tempo)', () => {
     expect(await reivindicar(banco, B.conta, id, 'agendada')).toBeNull();
     expect(await reivindicar(banco, A.conta, id, 'agendada')).toMatchObject({ id, status: 'enviando' });
     expect(await reivindicar(banco, A.conta, id, 'agendada')).toBeNull();
+  });
+});
+
+describe('WhatsApp', () => {
+  function comWa(opcoes: { conectado?: boolean; falhas?: Record<string, number> } = {}) {
+    let t = AGORA;
+    const c = cenario({}, { agora: () => t, gruposWa: true, evolution: { falhas: opcoes.falhas } });
+    if (opcoes.conectado !== false) {
+      c.canalWa(A.conta)!.status = 'conectado';
+      c.evo.criar(INSTANCIA_A, 'open');
+    }
+    const enviosWa = () => c.evo.chamadas.filter((x) => x.caminho.startsWith('/message/'));
+    return { ...c, enviosWa };
+  }
+
+  it('"todos" inclui o grupo do WhatsApp: texto como digitado, com prévia, pela instância da conta; intervalo padrão 30 s', async () => {
+    const { pedir, tg, enviosWa, banco, esperas, aguardarEnvios } = comWa();
+    const { transmissao } = await json(await pedir(A, 'POST', '/transmissoes', { text: '*Cupom* <RELAMPAGO> & frete' }));
+    await aguardarEnvios();
+    expect(envios(tg)).toHaveLength(1);
+    expect(enviosWa()).toEqual([
+      expect.objectContaining({ caminho: `/message/sendText/${INSTANCIA_A}`, corpo: { number: JID_A, text: '*Cupom* <RELAMPAGO> & frete', linkPreview: true } }),
+    ]);
+    expect(esperas).toEqual([30_000]);
+    const linha = banco.linhas('broadcasts').find((l) => l.id === transmissao!.id)!;
+    expect(linha.status).toBe('concluida');
+    expect(linha.results).toEqual([
+      expect.objectContaining({ destination_id: DESTINO_A, ok: true }),
+      expect.objectContaining({ destination_id: GRUPO_WA_A, ok: true }),
+    ]);
+  });
+
+  it('WhatsApp desconectado: o Telegram sai, o grupo WA fica com o motivo, e a Evolution não é chamada', async () => {
+    const { pedir, tg, enviosWa, banco, aguardarEnvios } = comWa({ conectado: false });
+    const { transmissao } = await json(await pedir(A, 'POST', '/transmissoes', { text: 'oi' }));
+    await aguardarEnvios();
+    expect(envios(tg)).toHaveLength(1);
+    expect(enviosWa()).toHaveLength(0);
+    const linha = banco.linhas('broadcasts').find((l) => l.id === transmissao!.id)!;
+    expect(linha.status).toBe('concluida');
+    expect(linha.results).toEqual([
+      expect.objectContaining({ destination_id: DESTINO_A, ok: true }),
+      expect.objectContaining({ destination_id: GRUPO_WA_A, ok: false, erro: expect.stringMatching(/desconectado/) }),
+    ]);
+  });
+
+  it('erro da Evolution vira resultado com o motivo; status falhou se nada saiu', async () => {
+    const { pedir, banco, aguardarEnvios } = comWa({ falhas: { 'POST /message/sendText': 500 } });
+    const { transmissao } = await json(await pedir(A, 'POST', '/transmissoes', { text: 'oi', destination_ids: [GRUPO_WA_A] }));
+    await aguardarEnvios();
+    const linha = banco.linhas('broadcasts').find((l) => l.id === transmissao!.id)!;
+    expect(linha.status).toBe('falhou');
+    expect(linha.results).toEqual([expect.objectContaining({ destination_id: GRUPO_WA_A, ok: false, erro: expect.any(String) })]);
+  });
+
+  it('intervalo abaixo de 30 s com grupo WA → 400; grupo WA de outra conta → 400; nada gravado', async () => {
+    const { pedir, banco } = comWa();
+    expect((await pedir(A, 'POST', '/transmissoes', { text: 'oi', destination_ids: [GRUPO_WA_A], interval_seconds: 10 })).status).toBe(400);
+    expect((await pedir(A, 'POST', '/transmissoes', { text: 'oi', destination_ids: [GRUPO_WA_B] })).status).toBe(400);
+    expect(banco.linhas('broadcasts')).toHaveLength(0);
+  });
+
+  it('só Telegram escolhido: não chama a Evolution e o mínimo continua 5 s', async () => {
+    const { pedir, enviosWa, aguardarEnvios } = comWa();
+    expect((await pedir(A, 'POST', '/transmissoes', { text: 'oi', destination_ids: [DESTINO_A], interval_seconds: 5 })).status).toBe(200);
+    await aguardarEnvios();
+    expect(enviosWa()).toHaveLength(0);
   });
 });

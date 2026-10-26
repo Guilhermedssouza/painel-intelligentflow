@@ -1,6 +1,6 @@
-import { INTERVALO_TRANSMISSAO, LIMITE_TEXTO_TRANSMISSAO, validarTransmissao, type ResultadoDestinoTransmissao, type StatusTransmissao } from '@intelligentflow/core';
+import { INTERVALO_MIN_WHATSAPP, INTERVALO_TRANSMISSAO, LIMITE_TEXTO_TRANSMISSAO, validarTransmissao, type ResultadoDestinoTransmissao, type StatusTransmissao } from '@intelligentflow/core';
 import { Radio } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '@/auth/AuthProvider';
 import { Bloqueado } from '@/components/Bloqueado';
 import { EmptyState } from '@/components/EmptyState';
@@ -17,10 +17,11 @@ import { supabase } from '@/lib/supabase';
 import { useConsulta } from '@/lib/useConsulta';
 import { chamarWorker } from '@/lib/worker';
 
-interface DestinoTg {
+interface DestinoTx {
   id: string;
   name: string | null;
   external_id: string;
+  channel: 'telegram' | 'whatsapp';
 }
 
 interface LinhaTransmissao {
@@ -44,9 +45,10 @@ const STATUS: Record<StatusTransmissao, { rotulo: string; variante: 'secondary' 
   cancelada: { rotulo: 'Cancelada', variante: 'outline' },
 };
 
-async function carregar(): Promise<{ destinos: DestinoTg[]; transmissoes: LinhaTransmissao[] }> {
-  const [d, t] = await Promise.all([
-    supabase.from('destinations').select('id, name, external_id').eq('channel', 'telegram').eq('active', true).order('name'),
+async function carregar(): Promise<{ destinos: DestinoTx[]; wa: string | null; transmissoes: LinhaTransmissao[] }> {
+  const [d, w, t] = await Promise.all([
+    supabase.from('destinations').select('id, name, external_id, channel').in('channel', ['telegram', 'whatsapp']).eq('active', true).order('name'),
+    supabase.from('channel_whatsapp').select('status').maybeSingle(),
     supabase
       .from('broadcasts')
       .select('id, text, destination_ids, scheduled_at, interval_seconds, status, results, sent_at, created_at')
@@ -55,7 +57,10 @@ async function carregar(): Promise<{ destinos: DestinoTg[]; transmissoes: LinhaT
   ]);
   if (d.error) throw new Error(d.error.message);
   if (t.error) throw new Error(t.error.message);
-  return { destinos: (d.data ?? []) as DestinoTg[], transmissoes: (t.data ?? []) as LinhaTransmissao[] };
+  const todos = (d.data ?? []) as DestinoTx[];
+  // Mesma ordem do worker: Telegram primeiro, depois WhatsApp.
+  const destinos = [...todos.filter((x) => x.channel === 'telegram'), ...todos.filter((x) => x.channel === 'whatsapp')];
+  return { destinos, wa: (w.data?.status as string | undefined) ?? null, transmissoes: (t.data ?? []) as LinhaTransmissao[] };
 }
 
 /** "2026-10-26T18:30" (datetime-local, horário do navegador) → ISO. Vazio = enviar agora. */
@@ -77,6 +82,16 @@ export function Transmissao() {
 
   const destinos = dados?.destinos ?? [];
   const nomeDestino = (id: string) => destinos.find((d) => d.id === id)?.name ?? 'destino removido';
+  const idsTg = new Set(destinos.filter((d) => d.channel === 'telegram').map((d) => d.id));
+  const idsWa = new Set(destinos.filter((d) => d.channel === 'whatsapp').map((d) => d.id));
+  const comWhatsapp = todos ? idsWa.size > 0 : [...escolhidos].some((id) => idsWa.has(id));
+  const waDesconectado = comWhatsapp && dados?.wa !== 'conectado';
+
+  // Com grupo de WhatsApp na transmissão, o intervalo padrão sobe para o mínimo seguro (o dono ainda pode aumentar).
+  useEffect(() => {
+    if (comWhatsapp && Number(intervalo) < INTERVALO_MIN_WHATSAPP) setIntervalo(String(INTERVALO_MIN_WHATSAPP));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [comWhatsapp]);
 
   async function enviar() {
     setMsg(null);
@@ -87,7 +102,7 @@ export function Transmissao() {
       interval_seconds: Number(intervalo),
     };
     // Valida aqui só para avisar rápido; o worker valida de novo (é ele que vale).
-    const v = validarTransmissao(corpo, { destinosTelegramAtivos: new Set(destinos.map((d) => d.id)), agoraMs: Date.now() });
+    const v = validarTransmissao(corpo, { destinosTelegramAtivos: idsTg, destinosWhatsappAtivos: idsWa, agoraMs: Date.now() });
     const extras = !todos && escolhidos.size === 0 ? ['Escolha pelo menos um destino (ou marque "Todos").'] : [];
     if (!v.ok || extras.length) return setErros([...(v.ok ? [] : v.erros), ...extras]);
     setErros([]);
@@ -126,14 +141,15 @@ export function Transmissao() {
             <Label htmlFor="tx-texto">Mensagem</Label>
             <Textarea id="tx-texto" rows={5} value={texto} maxLength={LIMITE_TEXTO_TRANSMISSAO} onChange={(e) => setTexto(e.target.value)} placeholder="Ex.: ⚡ Cupom relâmpago: 20% OFF até as 22h! Link na mensagem fixada." />
             <p className="text-xs text-muted-foreground">
-              {texto.length} / {LIMITE_TEXTO_TRANSMISSAO} caracteres · sai como texto simples (links ficam clicáveis no Telegram).
+              {texto.length} / {LIMITE_TEXTO_TRANSMISSAO} caracteres · no Telegram sai como texto simples; no WhatsApp, *negrito* e _itálico_ funcionam e o
+              primeiro link ganha prévia.
             </p>
           </div>
 
           <div className="space-y-2">
-            <Label>Destinos (Telegram)</Label>
+            <Label>Destinos</Label>
             {destinos.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Nenhum canal ou grupo do Telegram ativo. Conecte o bot e adicione um destino em Canais.</p>
+              <p className="text-sm text-muted-foreground">Nenhum destino ativo. Conecte o Telegram ou o WhatsApp em Canais e adicione um canal ou grupo.</p>
             ) : (
               <>
                 <label className="flex items-center gap-2 text-sm">
@@ -155,13 +171,16 @@ export function Transmissao() {
                           }
                         />
                         {d.name ?? d.external_id}
+                        <Badge variant="outline" className="text-[10px]">
+                          {d.channel === 'whatsapp' ? 'WhatsApp' : 'Telegram'}
+                        </Badge>
                       </label>
                     ))}
                   </div>
                 )}
               </>
             )}
-            <p className="text-xs text-muted-foreground">WhatsApp: em breve (quando o envio no WhatsApp estiver ligado num número separado).</p>
+            {waDesconectado && <p className="text-xs text-warning">O WhatsApp está desconectado: os grupos do WhatsApp vão falhar até você conectar em Canais.</p>}
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -174,7 +193,15 @@ export function Transmissao() {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="tx-intervalo">Intervalo entre destinos (segundos)</Label>
-              <Input id="tx-intervalo" type="number" min={INTERVALO_TRANSMISSAO.min} max={INTERVALO_TRANSMISSAO.max} value={intervalo} onChange={(e) => setIntervalo(e.target.value)} />
+              <Input
+                id="tx-intervalo"
+                type="number"
+                min={comWhatsapp ? INTERVALO_MIN_WHATSAPP : INTERVALO_TRANSMISSAO.min}
+                max={INTERVALO_TRANSMISSAO.max}
+                value={intervalo}
+                onChange={(e) => setIntervalo(e.target.value)}
+              />
+              {comWhatsapp && <p className="text-xs text-muted-foreground">Com grupo de WhatsApp: mínimo {INTERVALO_MIN_WHATSAPP} s, para proteger o número.</p>}
             </div>
           </div>
 

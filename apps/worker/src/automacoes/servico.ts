@@ -33,7 +33,7 @@ export function criarServicoAutomacoes(
     (deps.segundoPlano ?? ((x) => void x))(promessa);
   };
   const transmissoes = () =>
-    iniciarTransmissoesVencidas({ db: deps.db, chave: deps.chave, chamarTelegram: deps.chamarTelegram, agora: deps.agora, esperar: deps.esperar, segundoPlano: deps.segundoPlano });
+    iniciarTransmissoesVencidas({ db: deps.db, chave: deps.chave, chamarTelegram: deps.chamarTelegram, evolution: deps.evolution, agora: deps.agora, esperar: deps.esperar, segundoPlano: deps.segundoPlano });
   const convites = () => iniciarConvitesDevidos({ db: deps.db, evolution: deps.evolution, agora: deps.agora, esperar: deps.esperar, segundoPlano: deps.segundoPlano });
   const monitor = criarMonitoramento({ db: deps.db, evolution: deps.evolution, chave: deps.chave, urlWebhook: deps.urlWebhookWa, agora: deps.agora });
   const monitoramento = () => monitor.tick();

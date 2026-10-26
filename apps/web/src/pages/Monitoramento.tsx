@@ -129,7 +129,7 @@ function Conteudo() {
           (não precisa ser admin). Participantes é atualizado de hora em hora.
         </p>
         <p>
-          <strong>Evasão</strong>: saídas do período ÷ participantes no começo do período. <strong>Retenção D7/D30</strong>: das pessoas que entraram há
+          <strong>Evasão</strong>: saídas do período divididas pelos participantes no começo do período. <strong>Retenção D7/D30</strong>: das pessoas que entraram há
           pelo menos 7 (ou 30) dias, quantas não saíram nesses 7 (ou 30) dias
           {r.retencaoD7 ? ` (base D7: ${r.retencaoD7.base})` : ''}
           {r.retencaoD30 ? ` (base D30: ${r.retencaoD30.base})` : ''}. É aproximada: o WhatsApp às vezes identifica a mesma pessoa de jeitos
