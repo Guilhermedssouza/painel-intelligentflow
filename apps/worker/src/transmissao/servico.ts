@@ -1,0 +1,128 @@
+// Transmissão: envia um texto para os destinos do Telegram da conta, um de cada vez, com intervalo entre eles.
+// "Enviar agora" roda em segundo plano a partir da rota; a agendada é pega pelo tick do agendador (uma vez só: a troca
+// de status agendada → enviando é condicional, então dois ticks nunca enviam a mesma transmissão).
+
+import {
+  destinosDaTransmissao,
+  statusFinalTransmissao,
+  textoTransmissaoTelegram,
+  type ResultadoDestinoTransmissao,
+} from '@intelligentflow/core';
+import { decifrar } from '../cripto';
+import { canalTelegram, checar, type Db, type Destino } from '../db';
+import { log } from '../log';
+import type { ChamarTelegram } from '../telegram/api';
+import { enviarParaDestino } from '../telegram/envio';
+import { contextoToken } from '../telegram/rotas';
+
+export interface DepsTransmissao {
+  db: Db;
+  chave: Buffer;
+  chamarTelegram: ChamarTelegram;
+  agora: () => number;
+  /** Espera entre um destino e o próximo (o teste troca por uma que só registra). */
+  esperar: (ms: number) => Promise<void>;
+  /** Onde a tarefa em segundo plano é registrada (o teste espera por ela). */
+  segundoPlano?: (p: Promise<unknown>) => void;
+}
+
+export interface LinhaTransmissao {
+  id: string;
+  account_id: string;
+  text: string;
+  destination_ids: string[] | null;
+  scheduled_at: string | null;
+  interval_seconds: number;
+  status: string;
+}
+
+const COLUNAS = 'id, account_id, text, destination_ids, scheduled_at, interval_seconds, status';
+
+/** Destinos do Telegram ATIVOS da conta. */
+export async function destinosTelegramAtivos(db: Db, contaId: string): Promise<Destino[]> {
+  const r = await db
+    .from('destinations')
+    .select('id, channel, external_id, name, active')
+    .eq('account_id', contaId)
+    .eq('channel', 'telegram')
+    .eq('active', true)
+    .order('name');
+  return checar(r) as Destino[];
+}
+
+/**
+ * Troca o status de `de` para 'enviando' só se ainda estiver em `de` (quem chegar primeiro leva). Devolve a linha
+ * reivindicada ou null.
+ */
+export async function reivindicar(db: Db, contaId: string, id: string, de: 'agendada'): Promise<LinhaTransmissao | null> {
+  const r = await db.from('broadcasts').update({ status: 'enviando' }).eq('account_id', contaId).eq('id', id).eq('status', de).select(COLUNAS);
+  const linhas = checar(r) as LinhaTransmissao[];
+  return linhas[0] ?? null;
+}
+
+async function gravar(db: Db, contaId: string, id: string, campos: Record<string, unknown>): Promise<void> {
+  checar(await db.from('broadcasts').update(campos).eq('account_id', contaId).eq('id', id));
+}
+
+/** Envia uma transmissão que JÁ está em 'enviando'. Grava o resultado de cada destino conforme avança. Nunca lança. */
+export async function executarTransmissao(deps: DepsTransmissao, t: LinhaTransmissao): Promise<void> {
+  const contaId = t.account_id;
+  const resultados: ResultadoDestinoTransmissao[] = [];
+  const agoraIso = () => new Date(deps.agora()).toISOString();
+  try {
+    const canal = await canalTelegram(deps.db, contaId);
+    const token = canal?.token ? decifrar(canal.token, deps.chave, contextoToken(contaId)) : null;
+    const destinos = destinosDaTransmissao(t.destination_ids ?? [], await destinosTelegramAtivos(deps.db, contaId));
+    if (!token || destinos.length === 0) {
+      const erro = !token ? 'O bot do Telegram não está conectado.' : 'Nenhum dos destinos escolhidos está ativo.';
+      await gravar(deps.db, contaId, t.id, { status: 'falhou', results: [{ destination_id: '', nome: '', ok: false, erro, em: agoraIso() }], sent_at: agoraIso() });
+      return;
+    }
+    const texto = textoTransmissaoTelegram(t.text);
+    for (const [i, d] of destinos.entries()) {
+      if (i > 0) await deps.esperar(t.interval_seconds * 1000);
+      let r: ResultadoDestinoTransmissao;
+      try {
+        const env = await enviarParaDestino({ db: deps.db, chamar: deps.chamarTelegram, contaId, token }, d, { texto });
+        r = env.ok
+          ? { destination_id: d.id, nome: d.name ?? d.external_id, ok: true, em: agoraIso() }
+          : { destination_id: d.id, nome: d.name ?? d.external_id, ok: false, erro: env.erro, em: agoraIso() };
+      } catch (e) {
+        r = { destination_id: d.id, nome: d.name ?? d.external_id, ok: false, erro: 'Erro inesperado ao enviar (veja os logs do worker).', em: agoraIso() };
+        log.erro(`[transmissao] conta=${contaId} transmissao=${t.id} destino=${d.id}: ${(e as Error).name}: ${(e as Error).message}`);
+      }
+      resultados.push(r);
+      await gravar(deps.db, contaId, t.id, { results: resultados }).catch(() => undefined);
+    }
+    await gravar(deps.db, contaId, t.id, { status: statusFinalTransmissao(resultados), results: resultados, sent_at: agoraIso() });
+  } catch (e) {
+    log.erro(`[transmissao] conta=${contaId} transmissao=${t.id} falhou: ${(e as Error).name}: ${(e as Error).message}`);
+    await gravar(deps.db, contaId, t.id, { status: statusFinalTransmissao(resultados), results: resultados, sent_at: agoraIso() }).catch(() => undefined);
+  }
+}
+
+/** Tick do agendador: pega as agendadas vencidas (todas as contas), reivindica cada uma e envia em segundo plano. */
+export async function iniciarTransmissoesVencidas(deps: DepsTransmissao): Promise<number> {
+  const agoraIso = new Date(deps.agora()).toISOString();
+  const r = await deps.db.from('broadcasts').select('id, account_id').eq('status', 'agendada').lte('scheduled_at', agoraIso).order('scheduled_at').limit(20);
+  const vencidas = checar(r) as { id: string; account_id: string }[];
+  let iniciadas = 0;
+  for (const v of vencidas) {
+    const t = await reivindicar(deps.db, v.account_id, v.id, 'agendada').catch(() => null);
+    if (!t) continue;
+    iniciadas++;
+    (deps.segundoPlano ?? ((p) => void p))(executarTransmissao(deps, t));
+  }
+  return iniciadas;
+}
+
+/** Boot do worker: transmissão que ficou em 'enviando' (o worker reiniciou no meio) é fechada com o que já saiu (nenhum = falhou). */
+export async function recuperarTransmissoes(db: Db, agora: number): Promise<number> {
+  const r = await db.from('broadcasts').select('id, account_id, results').eq('status', 'enviando');
+  const presas = checar(r) as { id: string; account_id: string; results: ResultadoDestinoTransmissao[] | null }[];
+  for (const p of presas) {
+    const feitos = Array.isArray(p.results) ? p.results : [];
+    await gravar(db, p.account_id, p.id, { status: statusFinalTransmissao(feitos), sent_at: new Date(agora).toISOString() }).catch(() => undefined);
+  }
+  return presas.length;
+}

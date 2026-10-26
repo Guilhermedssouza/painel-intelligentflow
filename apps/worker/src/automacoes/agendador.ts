@@ -46,6 +46,8 @@ export interface DepsAgendador {
   enfileirarRodada: (p: PedidoRodada) => Promise<void>;
   /** Teste diário das credenciais que expiram (Mercado Livre). Ausente = não testa. */
   testeDiario?: () => Promise<void>;
+  /** Transmissões agendadas que venceram (enviadas em segundo plano, sem segurar o tick). Ausente = não verifica. */
+  transmissoes?: () => Promise<unknown>;
 }
 
 export const CODIGO_ALERTA_WA = 'wa_desconectado';
@@ -83,6 +85,7 @@ export async function tick(deps: DepsAgendador): Promise<{ enfileiradas: PedidoR
   await avaliarAvisos(deps.db, ligadas, agora).catch((e) => log.erro(`[agendador] avisos: ${(e as Error).message}`));
   await monitorarWhatsapp(deps).catch((e) => log.erro(`[agendador] monitor do WhatsApp: ${(e as Error).message}`));
   await deps.testeDiario?.().catch((e) => log.erro(`[agendador] teste diário das credenciais: ${(e as Error).message}`));
+  await deps.transmissoes?.().catch((e) => log.erro(`[agendador] transmissões agendadas: ${(e as Error).message}`));
   return { enfileiradas };
 }
 
