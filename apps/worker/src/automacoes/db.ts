@@ -4,7 +4,7 @@
 // account_id dela, e tudo o que vem depois volta a usar as funções com conta.
 
 import type { DadosAutomacao, DadosConfigTetos, LinhaFila, Marketplace } from '@intelligentflow/core';
-import { CONFIG_TETOS_PADRAO } from '@intelligentflow/core';
+import { CONFIG_TETOS_PADRAO, ordenarFilaDeEnvio } from '@intelligentflow/core';
 import { checar, UNICO_VIOLADO, type Db } from '../db';
 
 export interface LinhaAutomacao {
@@ -229,37 +229,33 @@ export async function reservarItens(
 ): Promise<Reservado[]> {
   const base = () => db.from('queue_items').select('*').eq('account_id', contaId).eq('group_id', groupId).is('run_id', null);
   // Consultas separadas (e não filtro em memória) para que dezenas de ML 'pendente' esperando aprovação não ocupem as 200 vagas
-  // e escondam os 'aprovado' mais novos.
+  // e escondam os 'aprovado' mais novos. Cada consulta roda duas vezes: pela idade e pela ordem manual (`position`, 5C), para
+  // que um item movido para o topo entre mesmo no fundo de uma fila grande. `gte('position', 0)` exclui os sem posição.
+  const buscar = async (filtro: (q: ReturnType<typeof base>) => ReturnType<typeof base>): Promise<LinhaFila[]> => {
+    const [porIdade, porPosicao] = await Promise.all([
+      filtro(base()).order('created_at').limit(200),
+      filtro(base()).gte('position', 0).order('position').limit(200),
+    ]);
+    const vistos = new Set<string>();
+    return [...(checar(porPosicao) as LinhaFila[]), ...(checar(porIdade) as LinhaFila[])].filter((l) => !vistos.has(l.id) && !!vistos.add(l.id));
+  };
+  const aprovados = (q: ReturnType<typeof base>) => q.in('status', ['aprovado']);
+  const pendentesOutras = (q: ReturnType<typeof base>) => q.in('status', ['pendente']).neq('marketplace', 'mercadolivre');
+  // Modo automático do ML: o 'pendente' sai sozinho, MENOS o de catálogo (o link abre o vencedor da compra, que pode ter outro preço).
+  const pendentesMlAnuncio = (q: ReturnType<typeof base>) => q.in('status', ['pendente']).eq('marketplace', 'mercadolivre').neq('ml_catalog', true);
   let candidatos: LinhaFila[];
   if (d.soAprovados) {
-    candidatos = checar(await base().in('status', ['aprovado']).order('created_at').limit(200)) as LinhaFila[];
+    candidatos = await buscar(aprovados);
   } else if (d.mlSoAprovado) {
-    const [aprovados, pendentes] = await Promise.all([
-      base().in('status', ['aprovado']).order('created_at').limit(200),
-      base().in('status', ['pendente']).neq('marketplace', 'mercadolivre').order('created_at').limit(200),
-    ]);
-    candidatos = [...(checar(aprovados) as LinhaFila[]), ...(checar(pendentes) as LinhaFila[])].sort((x, y) => x.created_at.localeCompare(y.created_at)).slice(0, 200);
+    candidatos = [...(await buscar(aprovados)), ...(await buscar(pendentesOutras))];
   } else {
-    // Modo automático do ML: o 'pendente' sai sozinho, MENOS o de catálogo (o link abre o vencedor da compra, que pode ter outro preço).
-    const [aprovados, pendentesOutras, pendentesMlAnuncio] = await Promise.all([
-      base().in('status', ['aprovado']).order('created_at').limit(200),
-      base().in('status', ['pendente']).neq('marketplace', 'mercadolivre').order('created_at').limit(200),
-      base().in('status', ['pendente']).eq('marketplace', 'mercadolivre').neq('ml_catalog', true).order('created_at').limit(200),
-    ]);
-    candidatos = [...(checar(aprovados) as LinhaFila[]), ...(checar(pendentesOutras) as LinhaFila[]), ...(checar(pendentesMlAnuncio) as LinhaFila[])]
-      .sort((x, y) => x.created_at.localeCompare(y.created_at))
-      .slice(0, 200);
+    candidatos = [...(await buscar(aprovados)), ...(await buscar(pendentesOutras)), ...(await buscar(pendentesMlAnuncio))];
   }
   // `excluir`: itens do Mercado Livre que ESTA rodada acabou de coletar. A coleta não envia nada: eles esperam a próxima rodada.
   const elegiveis = candidatos.filter((c) => !d.excluir?.includes(c.id));
-  // Ordem: 1º o que o dono APROVOU na mão (esperou e foi liberado de propósito; sem isso os itens frescos de outras lojas
-  // ocupam todas as vagas da rodada e o aprovado nunca sai), 2º os frescos desta rodada, 3º o resto pela idade.
-  const aprovadoNaMao = (c: LinhaFila) => c.status === 'aprovado';
-  const ordem = [
-    ...elegiveis.filter(aprovadoNaMao),
-    ...elegiveis.filter((c) => !aprovadoNaMao(c) && d.primeiro.includes(c.id)),
-    ...elegiveis.filter((c) => !aprovadoNaMao(c) && !d.primeiro.includes(c.id)),
-  ];
+  // Ordem (core, `ordenarFilaDeEnvio`, a mesma da Produção): 1º a ordem manual, 2º o que o dono APROVOU na mão (sem isso os
+  // frescos de outras lojas ocupam todas as vagas e o aprovado nunca sai), 3º os frescos desta rodada, 4º o resto pela idade.
+  const ordem = ordenarFilaDeEnvio(elegiveis, d.primeiro);
   const reservados: Reservado[] = [];
   for (const c of ordem) {
     if (reservados.length >= d.limite) break;

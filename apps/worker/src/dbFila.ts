@@ -1,7 +1,7 @@
 // Fila de disparo (queue_items), dispatches e histórico. Mesma regra de src/db.ts: TODA função recebe
 // `contaId` (do JWT) e filtra por account_id. Única exceção: recuperarEnviandoPreso (roda no boot).
 
-import type { EnvioAnterior, LinhaFila, Marketplace, StatusItemFila } from '@intelligentflow/core';
+import { moverNaFila, ordenarFilaDeEnvio, type AcaoOrdemFila, type OrigemItem, type EnvioAnterior, type LinhaFila, type Marketplace, type StatusItemFila } from '@intelligentflow/core';
 import { checar, type Db } from './db';
 
 /** Item novo da busca. Os campos de preço/oferta vêm do Offer já filtrado. */
@@ -233,6 +233,36 @@ export async function aprovarItem(db: Db, contaId: string, id: string, aprovar: 
   return (checar(r) as unknown[]).length > 0;
 }
 
+/**
+ * Ordem manual (5C): "Enviar primeiro" / subir / descer. Só mexe em item da conta, 'pendente' ou 'aprovado' e livre
+ * (sem rodada). A lista de referência é a MESMA que a rodada usa (`ordenarFilaDeEnvio`) sobre os itens móveis do grupo.
+ * 'nao_encontrado' = não é da conta, ou não está em status que permita mover.
+ */
+export async function ordenarItem(db: Db, contaId: string, id: string, acao: AcaoOrdemFila): Promise<'ok' | 'nao_encontrado'> {
+  const movivel = ['pendente', 'aprovado'];
+  const alvo = (checar(
+    await db.from('queue_items').select('id, group_id').eq('account_id', contaId).eq('id', id).in('status', movivel).is('run_id', null).limit(1),
+  ) as { id: string; group_id: string }[])[0];
+  if (!alvo) return 'nao_encontrado';
+  const lista = checar(
+    await db
+      .from('queue_items')
+      .select('id, status, created_at, position')
+      .eq('account_id', contaId)
+      .eq('group_id', alvo.group_id)
+      .in('status', movivel)
+      .is('run_id', null)
+      .order('created_at')
+      .limit(1000),
+  ) as { id: string; status: string; created_at: string; position: number | null }[];
+  const mudancas = moverNaFila(ordenarFilaDeEnvio(lista), id, acao);
+  if (mudancas === null) return 'nao_encontrado';
+  for (const m of mudancas) {
+    checar(await db.from('queue_items').update({ position: m.position }).eq('account_id', contaId).eq('id', m.id).in('status', movivel).is('run_id', null));
+  }
+  return 'ok';
+}
+
 /** Remove um item (nunca um que está sendo enviado). */
 export async function removerItem(db: Db, contaId: string, id: string): Promise<boolean> {
   const r = await db.from('queue_items').delete().eq('account_id', contaId).eq('id', id).neq('status', 'enviando').select('id');
@@ -265,6 +295,8 @@ export interface NovoDispatch {
   erro: string | null;
   mensagemId: string | null;
   link: string | null;
+  /** queue_items.source do item (guardado no dispatch: sobrevive a "Limpar enviados"). */
+  origem?: string | null;
   agoraIso: string;
   automationId?: string | null;
   runId?: string | null;
@@ -286,6 +318,7 @@ export async function registrarDispatch(db: Db, contaId: string, d: NovoDispatch
       error: d.erro,
       external_message_id: d.mensagemId,
       affiliate_url: d.link,
+      source: d.origem ?? null,
       created_at: d.agoraIso,
       ...(d.automationId ? { automation_id: d.automationId, run_id: d.runId ?? null } : {}),
     }),
@@ -315,6 +348,7 @@ export interface FiltroHistorico {
   marketplace?: string;
   groupId?: string;
   status?: 'enviado' | 'falhou';
+  origem?: OrigemItem;
 }
 
 export interface LinhaHistorico {
@@ -328,6 +362,7 @@ export interface LinhaHistorico {
   status: 'enviado' | 'falhou';
   error: string | null;
   affiliate_url: string | null;
+  source: OrigemItem | null;
 }
 
 export async function historico(
@@ -339,13 +374,14 @@ export async function historico(
 ): Promise<{ linhas: (LinhaHistorico & { grupo: string | null; destino: string | null })[]; total: number }> {
   let q = db
     .from('dispatches')
-    .select('id, created_at, title, marketplace, group_id, destination_id, channel, status, error, affiliate_url', { count: 'exact' })
+    .select('id, created_at, title, marketplace, group_id, destination_id, channel, status, error, affiliate_url, source', { count: 'exact' })
     .eq('account_id', contaId);
   if (f.de) q = q.gte('created_at', f.de);
   if (f.ate) q = q.lt('created_at', f.ate);
   if (f.marketplace) q = q.eq('marketplace', f.marketplace);
   if (f.groupId) q = q.eq('group_id', f.groupId);
   if (f.status) q = q.eq('status', f.status);
+  if (f.origem) q = q.eq('source', f.origem);
   const de = (pagina - 1) * porPagina;
   const r = await q.order('created_at', { ascending: false }).range(de, de + porPagina - 1);
   const linhas = checar(r) as LinhaHistorico[];

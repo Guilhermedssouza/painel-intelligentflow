@@ -3,7 +3,7 @@
 // abrirAlerta / resolverAlerta (um aviso aberto por conta+código; some sozinho quando a causa some).
 // Já existem e NÃO passam por aqui: wa_desconectado, ml_sessao_expirada, ml_credencial_recusada, automacao_pausada:<id>.
 
-import { CODIGOS_AVISO, filaVazia, janelaAtual, mensagemSemDestinoEfetivo, mlAprovadosParados, ML_APROVADO_PARADO_MS, rodadaComErro, semDestinoEfetivo, semGrupoAtivo, semMarketplace, type AutomacaoParaDestino } from '@intelligentflow/core';
+import { APROVACAO_PENDENTE_MS, aprovacaoPendente, CODIGOS_AVISO, filaVazia, mensagemAprovacaoPendente, janelaAtual, mensagemSemDestinoEfetivo, mlAprovadosParados, ML_APROVADO_PARADO_MS, rodadaComErro, semDestinoEfetivo, semGrupoAtivo, semMarketplace, type AutomacaoParaDestino } from '@intelligentflow/core';
 import { abrirAlerta, resolverAlerta, type NovoAlerta } from '../alertas';
 import { checar, type Db } from '../db';
 import { log } from '../log';
@@ -68,7 +68,7 @@ export async function avaliarAvisosDaConta(db: Db, contaId: string, ligadas: Lin
     action_href: '/marketplaces',
   }, iso);
 
-  const grupos = checar(await db.from('dispatch_groups').select('id, ml_require_approval').eq('account_id', contaId).eq('active', true).limit(500)) as { id: string; ml_require_approval: boolean | null }[];
+  const grupos = checar(await db.from('dispatch_groups').select('id, name, ml_require_approval, require_approval').eq('account_id', contaId).eq('active', true).limit(500)) as { id: string; name: string; ml_require_approval: boolean | null; require_approval: boolean | null }[];
   await aplicar(db, contaId, CODIGOS_AVISO.semGrupoAtivo, semGrupoAtivo(grupos.length), {
     level: 'info',
     message: 'Nenhum grupo de disparo ativo: crie ou ative um grupo para começar a enviar ofertas.',
@@ -136,6 +136,25 @@ export async function avaliarAvisosDaConta(db: Db, contaId: string, ligadas: Lin
   await aplicar(db, contaId, CODIGOS_AVISO.mlAprovadosParados, mlAprovadosParados({ gruposQueExigemAprovacao: exigem.length, aprovadosAntigos: antigos, enviosMlUltimas3h: envios, automacaoNaJanela: naJanela }), {
     level: 'atencao',
     message: 'Há itens do Mercado Livre aprovados esperando há mais de 3 horas e nenhum do Mercado Livre saiu nesse tempo. Confira a Produção.',
+    action_label: 'Ver produção',
+    action_href: '/producao',
+  }, iso);
+
+  // aprovacao_pendente (5C): grupo com "exigir aprovação" e ofertas pendentes há mais de 6 h (nada sai sem o dono aprovar).
+  // Não depende de janela nem de automação: a espera é do dono, a qualquer hora.
+  const exigemTodas = grupos.filter((g) => g.require_approval === true);
+  const esperando = new Map<string, number>();
+  if (exigemTodas.length) {
+    const antigas = checar(
+      await db.from('queue_items').select('id, group_id').eq('account_id', contaId).eq('status', 'pendente').in('group_id', exigemTodas.map((g) => g.id)).lte('created_at', new Date(agora - APROVACAO_PENDENTE_MS).toISOString()).limit(500),
+    ) as { id: string; group_id: string }[];
+    for (const i of antigas) esperando.set(i.group_id, (esperando.get(i.group_id) ?? 0) + 1);
+  }
+  const maisEsperando = exigemTodas.filter((g) => esperando.has(g.id)).sort((a, b) => (esperando.get(b.id) ?? 0) - (esperando.get(a.id) ?? 0))[0];
+  const totalEsperando = [...esperando.values()].reduce((x, y) => x + y, 0);
+  await aplicar(db, contaId, CODIGOS_AVISO.aprovacaoPendente, aprovacaoPendente(totalEsperando), {
+    level: 'atencao',
+    message: mensagemAprovacaoPendente(totalEsperando, maisEsperando?.name ?? '', Math.max(0, esperando.size - 1)),
     action_label: 'Ver produção',
     action_href: '/producao',
   }, iso);

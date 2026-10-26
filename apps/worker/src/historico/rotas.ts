@@ -1,7 +1,7 @@
 // Histórico (docs/01-ESPECIFICACAO-TELAS.md §17): dispatches da conta, filtros e paginação no servidor.
-// POST /history { de?, ate?, marketplace?, group_id?, status?, pagina?, por_pagina? }
+// POST /history { de?, ate?, marketplace?, group_id?, status?, origem?, pagina?, por_pagina? }
 
-import { MARKETPLACE_IDS } from '@intelligentflow/core';
+import { ehOrigemItem, MARKETPLACE_IDS, type OrigemItem } from '@intelligentflow/core';
 import { Hono } from 'hono';
 import { contaDaRequisicao, type ComConta } from '../conta';
 import type { Db } from '../db';
@@ -34,11 +34,14 @@ export function rotasHistorico(deps: { db: Db }): Hono<ComConta> {
     if (b.group_id != null && b.group_id !== '' && !UUID.test(String(b.group_id))) return c.json({ ok: false, erro: 'Grupo inválido.' }, 400);
     if (b.status != null && b.status !== '' && b.status !== 'enviado' && b.status !== 'falhou') return c.json({ ok: false, erro: 'Status inválido.' }, 400);
 
+    if (b.origem != null && b.origem !== '' && !ehOrigemItem(b.origem)) return c.json({ ok: false, erro: 'Origem inválida.' }, 400);
+
     const filtro: FiltroHistorico = {
       de,
       ate,
       marketplace: b.marketplace ? String(b.marketplace) : undefined,
       groupId: b.group_id ? String(b.group_id) : undefined,
+      origem: b.origem ? (b.origem as OrigemItem) : undefined,
       status: b.status ? (b.status as 'enviado' | 'falhou') : undefined,
     };
     const pagina = Math.max(1, Math.floor(Number(b.pagina) || 1));

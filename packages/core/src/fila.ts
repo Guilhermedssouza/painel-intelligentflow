@@ -50,6 +50,8 @@ export interface LinhaFila {
   origin?: string | null;
   run_id?: string | null;
   refreshed_at?: string | null;
+  /** Ordem manual na fila do grupo (5C): menor sai antes; null = sem ordem manual. */
+  position?: number | null;
 }
 
 const num = (v: unknown): number | undefined => {
@@ -342,4 +344,67 @@ export function avaliarRebusca(
     },
     ...(mudou ? { aviso: `Preço atualizado na rebusca: ${antesDepois}` } : {}),
   };
+}
+
+// ===== Origem do item (5C) =====
+
+/** Valores de queue_items.source (check da 0001). Lista fechada: o Histórico só filtra por eles. */
+export const ORIGENS_ITEM = ['automacao', 'disparo_manual', 'busca_manual', 'extensao'] as const;
+export type OrigemItem = (typeof ORIGENS_ITEM)[number];
+export const ROTULO_ORIGEM: Record<OrigemItem, string> = {
+  automacao: 'Automação',
+  disparo_manual: 'Disparo manual',
+  busca_manual: 'Busca manual',
+  extensao: 'Extensão',
+};
+export const ehOrigemItem = (v: unknown): v is OrigemItem => typeof v === 'string' && (ORIGENS_ITEM as readonly string[]).includes(v);
+
+// ===== Ordem da fila (5C) =====
+
+export type AcaoOrdemFila = 'primeiro' | 'subir' | 'descer';
+export const ACOES_ORDEM_FILA: readonly AcaoOrdemFila[] = ['primeiro', 'subir', 'descer'];
+
+type ItemOrdenavel = { id: string; status: string; created_at: string; position?: number | null };
+
+/**
+ * Ordem em que a rodada USA os itens de um grupo (e em que a Produção os mostra):
+ * 1º os com ordem manual (`position` crescente), 2º os aprovados na mão, 3º os frescos desta rodada (`primeiro`),
+ * 4º o resto pela idade. A ordem só muda a PRIORIDADE: quem pode sair continua sendo decidido por `status` e pelas
+ * regras do grupo/ML na reserva; esta função nunca libera item nenhum.
+ */
+export function ordenarFilaDeEnvio<T extends ItemOrdenavel>(itens: readonly T[], primeiro: readonly string[] = []): T[] {
+  const faixa = (i: T) => (i.position != null ? 0 : i.status === 'aprovado' ? 1 : primeiro.includes(i.id) ? 2 : 3);
+  return [...itens].sort((a, b) => {
+    const fa = faixa(a);
+    const fb = faixa(b);
+    if (fa !== fb) return fa - fb;
+    if (fa === 0 && a.position !== b.position) return (a.position as number) - (b.position as number);
+    return a.created_at.localeCompare(b.created_at);
+  });
+}
+
+/**
+ * Novas posições depois de mover `id` na lista JÁ ordenada (`ordenarFilaDeEnvio`). Renumera 1..k só do começo da lista
+ * (até o item movido e todos os que já têm posição), então itens sem ordem manual lá no fundo continuam sem. Devolve só
+ * o que mudou; [] = nada a fazer (já está no limite) e null = item não está na lista.
+ */
+export function moverNaFila(ordenados: readonly ItemOrdenavel[], id: string, acao: AcaoOrdemFila): { id: string; position: number }[] | null {
+  const idx = ordenados.findIndex((i) => i.id === id);
+  if (idx < 0) return null;
+  const alvo = acao === 'primeiro' ? 0 : acao === 'subir' ? idx - 1 : idx + 1;
+  if (alvo < 0 || alvo >= ordenados.length || alvo === idx) return [];
+  const nova = ordenados.map((i) => i.id);
+  nova.splice(idx, 1);
+  nova.splice(alvo, 0, id);
+  let ultimoComPosicao = -1;
+  ordenados.forEach((i, n) => {
+    if (i.position != null) ultimoComPosicao = n;
+  });
+  const k = Math.max(idx, alvo, ultimoComPosicao) + 1;
+  const antes = new Map(ordenados.map((i) => [i.id, i.position ?? null]));
+  const mudou: { id: string; position: number }[] = [];
+  nova.slice(0, k).forEach((nid, n) => {
+    if (antes.get(nid) !== n + 1) mudou.push({ id: nid, position: n + 1 });
+  });
+  return mudou;
 }

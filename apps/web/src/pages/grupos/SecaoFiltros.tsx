@@ -29,14 +29,16 @@ function BlocoMercadoLivre({ f, set }: { f: EstadoForm; set: (p: Partial<EstadoF
           <div>
             <Label htmlFor="ml-exigir-aprovacao">Mercado Livre: exigir aprovação</Label>
             <p className="text-xs text-muted-foreground">
-              {f.ml_require_approval
+              {f.require_approval
+                ? 'Sem efeito: "Exigir aprovação antes de enviar (todas as lojas)" está ligado neste grupo e vale para o Mercado Livre também.'
+                : f.ml_require_approval
                 ? 'Semi-automático: você confere e aprova cada oferta na Produção; só as aprovadas saem.'
                 : 'Automático: as ofertas saem sozinhas, sem você conferir.'}
             </p>
           </div>
-          <Switch id="ml-exigir-aprovacao" checked={f.ml_require_approval} onChange={(v) => set({ ml_require_approval: v })} aria-label="Mercado Livre: exigir aprovação" />
+          <Switch id="ml-exigir-aprovacao" checked={f.require_approval || f.ml_require_approval} disabled={f.require_approval} onChange={(v) => set({ ml_require_approval: v })} aria-label="Mercado Livre: exigir aprovação" />
         </div>
-        {!f.ml_require_approval && (
+        {!f.require_approval && !f.ml_require_approval && (
           <p role="alert" className="rounded-md bg-warning/15 px-3 py-2 text-xs font-medium text-warning">
             Atenção: o preço do Mercado Livre pode estar errado. O preço do hub nem sempre bate com o da página do produto, e no modo automático ninguém confere antes de postar.
           </p>
@@ -112,6 +114,13 @@ export function SecaoFiltros({
 
   return (
     <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
+        <div>
+          <Label htmlFor="exigir-aprovacao">Exigir aprovação antes de enviar (todas as lojas)</Label>
+          <p className="text-xs text-muted-foreground">Nada sai sem você aprovar na Produção. Vale para a automação; "Enviar agora" e o Disparar continuam por sua conta.</p>
+        </div>
+        <Switch id="exigir-aprovacao" checked={f.require_approval} onChange={(v) => set({ require_approval: v })} aria-label="Exigir aprovação antes de enviar (todas as lojas)" />
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">Filtros de oferta</h3>
         <div className="flex flex-wrap items-center gap-2">
