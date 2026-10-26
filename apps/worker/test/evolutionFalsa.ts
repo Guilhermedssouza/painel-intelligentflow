@@ -25,6 +25,8 @@ interface Instancia {
 export interface OpcoesEvolutionFalsa {
   grupos?: { id: string; subject: string; size: number; isCommunity?: boolean }[];
   convites?: Record<string, { id: string; subject: string; size: number }>;
+  /** Link de convite por groupJid (GET /group/inviteCode). Ausente = o número não é admin (erro da Evolution). */
+  linksConvite?: Record<string, string>;
   /** Quantas vezes o create ainda responde "em uso" depois de um delete (remoção em segundo plano). */
   createEmUsoAposDelete?: number;
   /** Nomes que já existem na Evolution mas o connectionState não viu (corrida): o create responde 403 "em uso". */
@@ -112,6 +114,11 @@ export function evolutionFalsa(opcoes: OpcoesEvolutionFalsa = {}) {
       case 'GET /group/inviteInfo': {
         const c = opcoes.convites?.[query.inviteCode ?? ''];
         return c ? ok(c) : erro(404, ['No invite info', query.inviteCode ?? '']);
+      }
+      case 'GET /group/inviteCode': {
+        const link = opcoes.linksConvite?.[query.groupJid ?? ''];
+        if (!link) return erro(400, ['not-authorized']);
+        return ok({ inviteUrl: link, inviteCode: link.split('/').pop() });
       }
       case 'GET /group/acceptInviteCode': {
         const c = opcoes.convites?.[query.inviteCode ?? ''];
