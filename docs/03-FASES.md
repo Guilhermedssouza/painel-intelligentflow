@@ -461,7 +461,16 @@ Uso: link curto para **entrar no canal/grupo** e medir cliques. **Não** embrulh
 - [ ] **Falta (dono):** migration 0011, DNS `go`, Proxy Host no Nginx Proxy Manager, `LINKS_HOST` no `.env` da VPS, deploy e teste com um link real no celular.
 - Decisões: o **endereço (slug) não muda** depois de criado (links divulgados quebrariam); teto de 200 links por conta até a Fase 10; UA vazio conta como robô; HEAD redireciona mas não conta clique; contagem "hoje/7 dias" usa o dia de Brasília (UTC−3).
 - Fora de 9A (continua na Fase 9): rotação "enche e passa", destino `wa_group`, Páginas Ponte, Meta Ads, Campanhas, Visão Business, geolocalização. O recurso `links` hoje só é checado na interface; **o worker ainda não bloqueia por plano** (entra na Fase 10, antes de vender).
-- Páginas ponte com editor simples e pixel.
+
+### 9B — Páginas Ponte (26/10/2026) — código pronto, falta migration e deploy
+Página exibida antes do grupo, ligada a um Link Inteligente (`go.<host>/<slug>` responde 200 com a página em vez do 302).
+- [x] `packages/core/src/paginaPonte.ts` (com teste): `renderizarPaginaPonte` (HTML completo, tudo escapado, tema só `#RRGGBB`, Open Graph, `noindex`, sem fonte externa) e `validarPaginaPonte` (título 1–80, texto 0–600, botão 1–30, imagem https ≤500, pixel Meta só dígitos 5–20, GA `G-…`). Pixel/GA só entram no `<script>` depois do regex.
+- [x] Redirecionador: link com página **da mesma conta** → 200 + CSP restrita, `no-store`, `nosniff`, `strict-origin-when-cross-origin`. Clique gravado na visita. Botão → `/<slug>/entrar` (302, mesma rotação/allowlist, **não** grava clique). Página apagada, de outra conta ou com falha de leitura → 302 direto.
+- [x] Rotas autenticadas `/paginas-ponte` (listar com nº de links, criar, editar, excluir) e campo `bridge_page_id` em `/links` (o worker confere que a página é da conta). Excluir página solta os links na mesma operação (duas escritas, sem transação: se a 2ª falhar, os links já foram soltos). Teto de 50 páginas por conta.
+- [x] Telas: Páginas Ponte (lista, formulário com prévia ao vivo em `iframe sandbox` usando a mesma função, pixel desligado) e select "Página ponte" no formulário do link.
+- [x] Migration 0013: `revoke` de escrita em `bridge_pages` e índice parcial em `smart_links (bridge_page_id)`.
+- [ ] **Falta (dono):** aplicar a migration 0013, deploy do worker e teste no celular (página, botão, prévia no WhatsApp).
+- Decisões: só a visita conta (clique no botão não é medido nesta fase); imagem por URL https colada, sem upload; o `slug` de `bridge_pages` é automático (`p-` + 8 caracteres) e não aparece na tela; sem consentimento de cookies (vem com as páginas legais).
 - Meta Ads (OAuth, importação diária de gasto).
 - Campanhas e Visão Business (custo por entrada = gasto ÷ entradas monitoradas no período). Deixar claro na tela que a atribuição é aproximada.
 

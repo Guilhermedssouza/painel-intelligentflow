@@ -12,6 +12,7 @@ import { rotasHistorico } from './historico/rotas';
 import { rotasTransmissao } from './transmissao/rotas';
 import { rotasLinks } from './links/rotas';
 import { rotasRedirect } from './links/redirect';
+import { rotasPaginasPonte } from './links/rotasPaginas';
 import type { FerramentasImagem } from './telegram/envio';
 import { criarAdaptadores, type Adaptadores } from './marketplaces/registro';
 import { criarRebuscador } from './marketplaces/lojaPronta';
@@ -120,7 +121,7 @@ export function criarApp(deps: Deps): Hono {
   const segundoPlanoLinks = segundoPlanoQueRegistra(deps.segundoPlano);
   if (deps.linksHost) {
     const host = deps.linksHost.toLowerCase();
-    const redirect = rotasRedirect({ db: deps.db, agora, aleatorio: deps.aleatorio ?? Math.random, segundoPlano: segundoPlanoLinks, limitePorMinuto: deps.limiteCliquesPorMinuto });
+    const redirect = rotasRedirect({ db: deps.db, agora, aleatorio: deps.aleatorio ?? Math.random, segundoPlano: segundoPlanoLinks, host, limitePorMinuto: deps.limiteCliquesPorMinuto });
     app.use('*', async (c, next) => {
       const h = (c.req.header('host') ?? new URL(c.req.url).host).toLowerCase().replace(/:\d+$/, '');
       if (h === host) return redirect.fetch(c.req.raw);
@@ -200,6 +201,7 @@ export function criarApp(deps: Deps): Hono {
   painel.route('/', rotasAutomacoes({ db: deps.db, agora, servico, segundoPlano }));
   painel.route('/', rotasHistorico({ db: deps.db }));
   painel.route('/', rotasLinks({ db: deps.db, agora, linksHost: deps.linksHost }));
+  painel.route('/', rotasPaginasPonte({ db: deps.db, agora }));
   app.route('/', painel);
 
   app.notFound((c) => c.json({ ok: false, erro: 'rota não encontrada' }, 404));

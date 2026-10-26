@@ -12,14 +12,15 @@ export interface LinhaLink {
   targets: unknown;
   rotation: string;
   utm: unknown;
+  bridge_page_id: string | null;
   created_at: string;
 }
 
-const COLUNAS = 'id, slug, name, targets, rotation, utm, created_at';
+const COLUNAS = 'id, slug, name, targets, rotation, utm, bridge_page_id, created_at';
 export const MAX_LINKS_POR_CONTA = 200;
 
-export async function linkPorSlug(db: Db, slug: string): Promise<Pick<LinhaLink, 'id' | 'targets' | 'rotation' | 'utm'> | null> {
-  return checar(await db.from('smart_links').select('id, targets, rotation, utm').eq('slug', slug).maybeSingle());
+export async function linkPorSlug(db: Db, slug: string): Promise<Pick<LinhaLink, 'id' | 'targets' | 'rotation' | 'utm' | 'bridge_page_id'> & { account_id: string } | null> {
+  return checar(await db.from('smart_links').select('id, account_id, targets, rotation, utm, bridge_page_id').eq('slug', slug).maybeSingle());
 }
 
 export async function gravarClique(db: Db, linkId: string, c: CliqueParaGravar, clicadoEm: string): Promise<void> {
@@ -42,20 +43,21 @@ export async function contarLinks(db: Db, contaId: string): Promise<number> {
 }
 
 /** null = endereço já em uso (índice único). */
-export async function criarLink(db: Db, contaId: string, d: DadosLink, agoraIso: string): Promise<LinhaLink | null> {
+export async function criarLink(db: Db, contaId: string, d: DadosLink & { bridge_page_id?: string | null }, agoraIso: string): Promise<LinhaLink | null> {
   const r = await db
     .from('smart_links')
-    .insert({ account_id: contaId, slug: d.slug, name: d.name, targets: d.targets, rotation: d.rotation, utm: d.utm, created_at: agoraIso })
+    .insert({ account_id: contaId, slug: d.slug, name: d.name, targets: d.targets, rotation: d.rotation, utm: d.utm, bridge_page_id: d.bridge_page_id ?? null, created_at: agoraIso })
     .select(COLUNAS)
     .single();
   if (r.error?.code === UNICO_VIOLADO) return null;
   return checar(r) as LinhaLink;
 }
 
-export async function atualizarLink(db: Db, contaId: string, id: string, d: Omit<DadosLink, 'slug'>): Promise<LinhaLink | null> {
+export async function atualizarLink(db: Db, contaId: string, id: string, d: Omit<DadosLink, 'slug'> & { bridge_page_id?: string | null }): Promise<LinhaLink | null> {
   const r = await db
     .from('smart_links')
-    .update({ name: d.name, targets: d.targets, rotation: d.rotation, utm: d.utm })
+    // bridge_page_id ausente = não mexe; null = tira a página ponte.
+    .update({ name: d.name, targets: d.targets, rotation: d.rotation, utm: d.utm, ...(d.bridge_page_id !== undefined ? { bridge_page_id: d.bridge_page_id } : {}) })
     .eq('account_id', contaId)
     .eq('id', id)
     .select(COLUNAS)
