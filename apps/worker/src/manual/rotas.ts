@@ -1,16 +1,20 @@
-// Disparo manual por URL (tela Disparar), só AliExpress e Shopee (as lojas com `buscarPorId`). A conta vem SEMPRE do JWT.
+// Disparo manual por URL (tela Disparar e extensão do Chrome). A conta vem SEMPRE do JWT.
+// - AliExpress e Shopee: pelo endereço (as lojas com `buscarPorId`).
+// - Mercado Livre: SÓ pela extensão, que manda os dados lidos da página (`pagina`): a VPS não abre página de produto do ML
+//   (captcha) e o hub não tem o preço da página. O worker revalida com `ofertaDaPaginaMl` e gera o link de afiliado (createLink).
 //
-// POST /manual/lookup  { url }  → produto da loja (endereço COMPLETO da página; link curto não é resolvido)
-// POST /manual/queue   { url, itens: [{ group_id, item_id? }], coupon?, texto?, enviar_agora? }
+// POST /manual/lookup  { url, pagina? }  → produto da loja (endereço COMPLETO da página; link curto não é resolvido)
+// POST /manual/queue   { url, pagina?, origem?: 'disparo_manual' | 'extensao', itens: [{ group_id, item_id? }], coupon?, texto?, enviar_agora? }
 //        → um item da fila por grupo (source 'disparo_manual'); com enviar_agora, envia em segundo plano pelo MESMO
 //          caminho do "Enviar agora" (reivindicarItem + processarEnvio). Nada de caminho de envio novo.
 //
-// O servidor refaz a busca do produto ao enfileirar: preço, título, imagem e link NUNCA vêm do navegador (preço errado em
-// post público custa a credibilidade do grupo). O navegador só escolhe grupos e edita cupom e texto da mensagem.
+// AliExpress/Shopee: o servidor refaz a busca do produto ao enfileirar: preço, título, imagem e link NUNCA vêm do navegador.
+// Mercado Livre (extensão): título, foto e preço vêm da página aberta no navegador do dono (é o preço que o link abre); o
+// link de afiliado é sempre gerado aqui. Quem forjar a leitura só engana os próprios grupos.
 // Os filtros do grupo (desconto, nota…) não se aplicam: quem cola a URL escolheu o produto. O dedupe por destino
 // do envio continua valendo (destino que já recebeu o produto nos últimos dias é pulado).
 
-import { descontoDaOferta, identificarProduto, linkCurtoOk, marketplaceInfo, MSG_URL_NAO_SUPORTADA, separarVariantes, type Marketplace, type Offer } from '@intelligentflow/core';
+import { descontoDaOferta, identificarProduto, identificarProdutoMl, linkCurtoOk, marketplaceInfo, MSG_URL_NAO_SUPORTADA, ofertaDaPaginaMl, separarVariantes, type Marketplace, type Offer, type PaginaMl } from '@intelligentflow/core';
 import { Hono } from 'hono';
 import { contaDaRequisicao, type ComConta } from '../conta';
 import { haEnvioEmAndamento, finalizarItem, inserirItens, reivindicarItem, type NovoItemFila } from '../dbFila';
@@ -51,7 +55,7 @@ class ErroManual extends Error {
 }
 
 /** Oferta da loja → linha da fila (a mesma forma que a busca manual grava). */
-export function novoItemDeOferta(o: Offer, link: string): NovoItemFila {
+export function novoItemDeOferta(o: Offer, link: string, rotulo = 'disparo manual'): NovoItemFila {
   const { desconto, origem } = descontoDaOferta(o);
   return {
     marketplace: o.marketplace,
@@ -73,7 +77,7 @@ export function novoItemDeOferta(o: Offer, link: string): NovoItemFila {
     rating: o.rating ?? null,
     reviews: o.reviews ?? null,
     sales: o.sales ?? null,
-    origin: 'disparo manual',
+    origin: rotulo,
   };
 }
 
@@ -91,13 +95,56 @@ export async function resolverEntrada(deps: Pick<DepsManual, 'fetchFn' | 'prazoL
   throw new ErroManual(r.motivo === 'timeout' || r.motivo === 'rede' ? MSG_LINK_CURTO_TEMPO : MSG_URL_NAO_SUPORTADA, r.motivo === 'timeout' || r.motivo === 'rede' ? 502 : 400);
 }
 
+/** Origem do pedido: a tela Disparar ou a extensão do Chrome (vira `queue_items.source`). */
+export type OrigemManual = 'disparo_manual' | 'extensao';
+
+/** Loja e id do pedido: ML vem da extensão (com `pagina`); o resto, do endereço. Sem rede. */
+export function alvoDoPedido(url: string, pagina: unknown): { ok: true; marketplace: Marketplace; externalId: string } | { ok: false; erro: string } {
+  if (pagina !== undefined && pagina !== null) {
+    const ml = identificarProdutoMl(url);
+    return ml.ok ? { ok: true, marketplace: 'mercadolivre', externalId: ml.externalId } : ml;
+  }
+  const id = identificarProduto(url);
+  if (!id.ok && identificarProdutoMl(url).ok) return { ok: false, erro: 'Para o Mercado Livre, use a extensão do Chrome na página do produto (o preço vem da página).' };
+  return id;
+}
+
+/** Produto do ML lido da página pela extensão → oferta revalidada + link de afiliado gerado aqui (createLink). */
+async function produtoDaPaginaMl(
+  deps: Pick<DepsManual, 'db' | 'chave' | 'adaptadores'>,
+  contaId: string,
+  url: string,
+  pagina: unknown,
+  origem: string,
+): Promise<{ marketplace: Marketplace; item: NovoItemFila }> {
+  const lida = ofertaDaPaginaMl((pagina && typeof pagina === 'object' ? pagina : {}) as PaginaMl);
+  if (!lida.ok) throw new ErroManual(lida.erro, 400);
+  const pedido = identificarProdutoMl(url);
+  if (!pedido.ok || pedido.externalId !== lida.oferta.externalId) throw new ErroManual('A página lida não é a do produto pedido. Recarregue a página e tente de novo.', 400);
+  const loja = await lojaPronta(deps.db, deps.chave, deps.adaptadores, contaId, 'mercadolivre', TIMEOUT_CHAMADA_RODADA_MS);
+  if (!loja) throw new ErroManual('Conecte o Mercado Livre em Marketplaces antes de usar a extensão.', 400);
+  try {
+    const link = await loja.adaptador.affiliateLink(loja.credencial, lida.oferta);
+    if (!linkCurtoOk(link)) throw new ErroManual('O Mercado Livre não devolveu um link de afiliado curto para esse produto.', 502);
+    return { marketplace: 'mercadolivre', item: novoItemDeOferta(lida.oferta, link, origem) };
+  } catch (e) {
+    if (e instanceof ErroManual) throw e;
+    if (e instanceof ErroMarketplace) throw new ErroManual(e.mensagem, e.tipo === 'credencial' ? 400 : 502);
+    throw e;
+  }
+}
+
 /** URL → produto da loja (rebusca por id) + link de afiliado curto. Erros viram ErroManual em português. */
 export async function produtoDaUrl(
   deps: Pick<DepsManual, 'db' | 'chave' | 'adaptadores' | 'fetchFn' | 'prazoLinkCurtoMs'>,
   contaId: string,
   url: unknown,
+  pagina?: unknown,
+  origem: OrigemManual = 'disparo_manual',
 ): Promise<{ marketplace: Marketplace; item: NovoItemFila }> {
-  const id = identificarProduto(await resolverEntrada(deps, url));
+  const rotuloOrigem = origem === 'extensao' ? 'extensão' : 'disparo manual';
+  if (pagina !== undefined && pagina !== null) return produtoDaPaginaMl(deps, contaId, typeof url === 'string' ? url : '', pagina, rotuloOrigem);
+  const id = alvoDoPedido(await resolverEntrada(deps, url), undefined);
   if (!id.ok) throw new ErroManual(id.erro, 400);
   const nome = marketplaceInfo(id.marketplace).nome;
   const loja = await lojaPronta(deps.db, deps.chave, deps.adaptadores, contaId, id.marketplace, TIMEOUT_CHAMADA_RODADA_MS);
@@ -113,7 +160,7 @@ export async function produtoDaUrl(
     link ??= oferta.affiliateUrl;
     if (!link) link = await adaptador.affiliateLink(loja.credencial, oferta);
     if (!linkCurtoOk(link)) throw new ErroManual(`A ${nome} não devolveu um link de afiliado curto para esse produto.`, 502);
-    return { marketplace: id.marketplace, item: novoItemDeOferta(oferta, link) };
+    return { marketplace: id.marketplace, item: novoItemDeOferta(oferta, link, rotuloOrigem) };
   } catch (e) {
     if (e instanceof ErroManual) throw e;
     if (e instanceof ErroMarketplace) throw new ErroManual(e.mensagem, e.tipo === 'credencial' ? 400 : 502);
@@ -132,7 +179,7 @@ export function rotasManual(deps: DepsManual): Hono<ComConta> {
     const espera = limite.tentar(contaId, deps.agora());
     if (espera > 0) return c.json({ ok: false, erro: `Aguarde ${Math.ceil(espera / 1000)} s para buscar de novo.` }, 429);
     try {
-      const { item } = await produtoDaUrl(deps, contaId, b.url);
+      const { item } = await produtoDaUrl(deps, contaId, b.url, b.pagina, b.origem === 'extensao' ? 'extensao' : 'disparo_manual');
       return c.json({ ok: true, item });
     } catch (e) {
       if (e instanceof ErroManual) return c.json({ ok: false, erro: e.erro }, e.status);
@@ -170,6 +217,8 @@ export function rotasManual(deps: DepsManual): Hono<ComConta> {
       }
     }
     const enviarAgora = b.enviar_agora === true;
+    if (b.origem !== undefined && b.origem !== 'disparo_manual' && b.origem !== 'extensao') return c.json({ ok: false, erro: 'Origem inválida.' }, 400);
+    const origem: OrigemManual = b.origem === 'extensao' ? 'extensao' : 'disparo_manual';
 
     // Todos os grupos precisam existir, ter a loja do produto (vem do endereço, sem rede) e ter destino ANTES de gastar uma chamada à loja.
     // O link curto é resolvido uma vez aqui; `produtoDaUrl` recebe o endereço final (que já não é link curto, então não abre a rede de novo).
@@ -180,7 +229,7 @@ export function rotasManual(deps: DepsManual): Hono<ComConta> {
       if (e instanceof ErroManual) return c.json({ ok: false, erro: e.erro }, e.status);
       throw e;
     }
-    const alvo = identificarProduto(urlFinal);
+    const alvo = alvoDoPedido(urlFinal, b.pagina);
     if (!alvo.ok) return c.json({ ok: false, erro: alvo.erro }, 400);
     const grupos = [];
     for (const gid of grupoIds as string[]) {
@@ -201,7 +250,7 @@ export function rotasManual(deps: DepsManual): Hono<ComConta> {
     try {
       if (enviarAgora && (await haEnvioEmAndamento(deps.db, contaId))) return c.json({ ok: false, erro: 'Já há um envio em andamento. Espere terminar para enviar outro.' }, 409);
 
-      const { item } = await produtoDaUrl(deps, contaId, urlFinal);
+      const { item } = await produtoDaUrl(deps, contaId, urlFinal, b.pagina, origem);
       const criados = [];
       for (const [i, g] of grupos.entries()) {
         const [linha] = await inserirItens(
@@ -210,7 +259,7 @@ export function rotasManual(deps: DepsManual): Hono<ComConta> {
           g.id,
           [{ ...item, ...(cupom ? { coupon: cupom } : {}), custom_text: texto, ...(typeof idsDeItem[i] === 'string' ? { id: idsDeItem[i] as string } : {}) }],
           iso(),
-          'disparo_manual',
+          origem,
         );
         criados.push({ linha: linha!, grupo: g });
       }

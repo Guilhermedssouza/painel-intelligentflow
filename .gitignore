@@ -7,3 +7,6 @@ dist/
 .DS_Store
 .netlify/
 coverage/
+
+# Extensão montada no build do painel (apps/extension/scripts/build.mjs)
+apps/web/public/extensao/

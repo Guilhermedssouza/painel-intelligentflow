@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "IntelligentFlow",
+  "short_name": "IntelligentFlow",
+  "version": "__VERSAO__",
+  "description": "Envie o produto da página aberta (Mercado Livre, Shopee, AliExpress) para os seus grupos do IntelligentFlow.",
+  "action": {
+    "default_title": "Enviar para o IntelligentFlow",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icone-16.png", "48": "icone-48.png", "128": "icone-128.png" }
+  },
+  "icons": { "16": "icone-16.png", "48": "icone-48.png", "128": "icone-128.png" },
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["__WORKER__/*", "__SUPABASE__/*"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  }
+}

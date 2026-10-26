@@ -109,9 +109,8 @@ export const EXPLICACOES = {
   },
   extensao: {
     oQueE: 'Uma extensão do Chrome que manda o produto da página que você está vendo direto para a fila.',
-    paraQueServe: 'Postar produtos da Amazon, do Mercado Livre e da Shopee com o preço que aparece na página, sem copiar e colar.',
-    exemplo: 'Você está num produto do Mercado Livre, clica no ícone, escolhe o grupo e ele entra na fila com o seu link de afiliado.',
-    aviso: 'Em construção.',
+    paraQueServe: 'Postar um produto que você mesmo achou navegando (Mercado Livre, Shopee e AliExpress), com o preço que aparece na página, sem copiar e colar.',
+    exemplo: 'Você está num produto do Mercado Livre com preço bom, clica no ícone IF, marca o grupo e clica em "Enviar agora": o post sai com o preço da página e o seu link de afiliado.',
   },
 } satisfies Record<string, Explicacao>;
 
