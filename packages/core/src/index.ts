@@ -11,6 +11,7 @@ export * from './similaridade';
 export * from './transmissao';
 export * from './convite';
 export * from './monitoramento';
+export * from './extensao';
 export * from './geral';
 export * from './agenda';
 export * from './rodada';

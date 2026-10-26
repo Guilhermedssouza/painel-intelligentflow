@@ -453,6 +453,16 @@ Aceite da Fase 7:
 - [ ] 7 dias rodando com ML e Amazon; taxa de falha registrada no Histórico.
 - [ ] Cookie expirado detectado e avisado no mesmo dia. — código e testes prontos em 17/10/2026 (teste diário + aviso); falta produção.
 
+## Extensão do Chrome (26/10/2026) — código e testes; extensão carregada num Chromium de teste (tela de login); fluxo com conta real não testado
+Descoberta ao vivo no Chrome do dono (só leitura): `claude/EXTENSAO-DESCOBERTA.md` no Projeto.
+- [x] `packages/core/src/extensao.ts` (com teste, inclusive com o que foi lido de 2 páginas reais): `identificarProdutoMl` (catálogo `/p/MLB…`, anúncio `/up/MLBU…` e `produto.mercadolivre…-_JM`; recusa catálogo com `pdp_filters`, porque o link de afiliado perde o vendedor escolhido), `centavosDoAriaMl` ("275 reales con 08 centavos"), `ofertaDaPaginaMl` (Pix/cupom + "outros meios" igual ao hub; preço grande conferido com `meta[itemprop=price]`; foto só `*.mlstatic.com`).
+- [x] Worker: `/manual/lookup` e `/manual/queue` aceitam `pagina` (só ML) e `origem: 'extensao'` (vira `queue_items.source`). O ML só entra por aqui (colar endereço do ML no Disparar explica que é pela extensão). O link é sempre gerado no worker (createLink, sessão salva). **Decisão:** no ML o preço vem do navegador do dono (é o preço que o link abre); quem forjar só engana os próprios grupos.
+- [x] `apps/extension`: Manifest V3, permissões mínimas (`activeTab`, `scripting`, `storage` + o worker e o Supabase). Lê a página só no clique (`executeScript`), não lê cookie. Login com a conta do painel (sessão no `chrome.storage.local`). Popup: prévia, grupos da loja, cupom, "Colocar na fila"/"Enviar agora". Shopee/AliExpress: só o endereço (API oficial, igual ao Disparar).
+- [x] Build: `pnpm --filter @intelligentflow/extension build` monta `dist/` e o ZIP em `apps/web/public/extensao/` (não versionado), com as mesmas `VITE_*` do Netlify; o build do painel chama esse build antes. Página Extensão: botão "Baixar extensão", passo a passo e como usar.
+- **Amazon fora:** a política de Associados (lida em 26/10) só permite divulgar preço obtido pela PA-API e proíbe encurtador que esconda a Amazon. Quando a conta de Associado estiver regularizada: posts da Amazon **sem preço**.
+- Testes por mutação (todas pegas): sem conferir que a página é a do produto pedido; sem conferir o `meta` do preço; sem usar "outros meios" como preço; aceitar `pdp_filters`; aceitar foto fora do ML.
+- [ ] **Conferir ao vivo (dono):** instalar o ZIP, entrar, abrir um produto do ML → prévia com o preço da página → "Colocar na fila" → item na Produção com origem Extensão.
+
 ## Fase 8 — Recursos "Profissional": Transmissão, Monitoramento, IA
 - Transmissão (agora / agendada, todos ou selecionados).
 ### Fase 8A — Transmissão, só Telegram (26/10/2026; código e testes; tela só com typecheck e build; nada enviado ao vivo)

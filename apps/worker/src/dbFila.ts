@@ -134,7 +134,7 @@ export async function inserirItens(
   groupId: string,
   itens: NovoItemFila[],
   agoraIso: string,
-  origem: 'busca_manual' | 'automacao' | 'disparo_manual' = 'busca_manual',
+  origem: 'busca_manual' | 'automacao' | 'disparo_manual' | 'extensao' = 'busca_manual',
 ): Promise<LinhaFila[]> {
   if (!itens.length) return [];
   const linhas = itens.map((i) => ({
