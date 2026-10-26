@@ -6,7 +6,7 @@ import { PageHeader } from '@/components/PageHeader';
 export function MetaAds() {
   return (
     <>
-      <PageHeader
+      <PageHeader ajuda="metaAds"
         titulo="Meta Ads"
         subtitulo="Conecte anúncios e compare o custo do Meta com as entradas reais no grupo."
       />

@@ -256,7 +256,7 @@ function Conteudo() {
 export function PaginasPonte() {
   return (
     <>
-      <PageHeader titulo="Páginas Ponte" subtitulo="Personalize a página exibida antes do grupo." />
+      <PageHeader ajuda="paginasPonte" titulo="Páginas Ponte" subtitulo="Personalize a página exibida antes do grupo." />
       <Bloqueado recurso="paginas_ponte">
         <Conteudo />
       </Bloqueado>

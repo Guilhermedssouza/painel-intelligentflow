@@ -12,7 +12,7 @@ export function Produtos() {
 
   return (
     <>
-      <PageHeader titulo="Buscar Produtos" subtitulo="Busque ofertas sob demanda e acompanhe a fila de disparo." />
+      <PageHeader ajuda="produtos" titulo="Buscar Produtos" subtitulo="Busque ofertas sob demanda e acompanhe a fila de disparo." />
       {erro && <p className="mb-4 text-sm text-destructive">Não consegui carregar os grupos: {erro}</p>}
       <BuscaManual grupos={grupos ?? []} aoTerminar={mudou} />
       <Fila grupos={grupos ?? []} versao={versao} aoMudar={mudou} />

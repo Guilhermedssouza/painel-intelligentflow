@@ -146,7 +146,7 @@ function Conteudo() {
 export function Monitoramento() {
   return (
     <>
-      <PageHeader titulo="Monitoramento" subtitulo="Acompanhe entradas, saídas, evasão, retenção e crescimento dos grupos." />
+      <PageHeader ajuda="monitoramento" titulo="Monitoramento" subtitulo="Acompanhe entradas, saídas, evasão, retenção e crescimento dos grupos." />
       <Bloqueado recurso="monitoramento">
         <Conteudo />
       </Bloqueado>

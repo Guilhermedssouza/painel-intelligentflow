@@ -408,3 +408,16 @@ export function moverNaFila(ordenados: readonly ItemOrdenavel[], id: string, aca
   });
   return mudou;
 }
+
+/**
+ * O item só sai depois de aprovado? (mesma regra da reserva da rodada, `reservarItens`):
+ * grupo com "exigir aprovação" (todas as lojas), ou Mercado Livre com o grupo no modo semi-automático, ou ML de catálogo.
+ * `ml_require_approval` ausente = exige (falha segura, como na rodada).
+ */
+export function soSaiAprovado(
+  grupo: { require_approval?: boolean | null; ml_require_approval?: boolean | null },
+  item: { marketplace?: string | null; ml_catalog?: boolean | null },
+): boolean {
+  if (grupo.require_approval === true) return true;
+  return item.marketplace === 'mercadolivre' && (grupo.ml_require_approval !== false || item.ml_catalog === true);
+}

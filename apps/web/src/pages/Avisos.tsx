@@ -52,7 +52,7 @@ export function Avisos() {
 
   return (
     <>
-      <PageHeader
+      <PageHeader ajuda="avisos"
         titulo="Avisos"
         subtitulo="Alertas automáticos sobre o status das automações e integrações."
         acoes={<Badge variant={criticos > 0 ? 'destructive' : 'secondary'}>{criticos === 1 ? '1 crítico' : `${criticos} críticos`}</Badge>}

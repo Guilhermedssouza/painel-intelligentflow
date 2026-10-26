@@ -6,7 +6,7 @@ import { PageHeader } from '@/components/PageHeader';
 export function Campanhas() {
   return (
     <>
-      <PageHeader
+      <PageHeader ajuda="campanhas"
         titulo="Campanhas"
         subtitulo="Vincule campanha, link e grupo para acompanhar o custo por entrada real."
       />

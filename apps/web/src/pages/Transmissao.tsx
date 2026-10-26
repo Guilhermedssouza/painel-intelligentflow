@@ -126,7 +126,7 @@ export function Transmissao() {
 
   return (
     <>
-      <PageHeader
+      <PageHeader ajuda="transmissao"
         titulo="Transmissão"
         subtitulo="Programe avisos rápidos, recados e cupons relâmpago para todos os seus grupos de uma vez."
         acoes={

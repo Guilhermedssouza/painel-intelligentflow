@@ -122,7 +122,7 @@ export function ConviteAutomatico() {
 
   return (
     <>
-      <PageHeader
+      <PageHeader ajuda="convite"
         titulo="Convite Automático"
         subtitulo="Agende mensagens de convite para incentivar a divulgação dos seus grupos."
         acoes={

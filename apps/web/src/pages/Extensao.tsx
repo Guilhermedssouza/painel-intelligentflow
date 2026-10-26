@@ -16,7 +16,7 @@ const PASSOS = [
 export function Extensao() {
   return (
     <>
-      <PageHeader
+      <PageHeader ajuda="extensao"
         titulo="Extensão do Chrome"
         subtitulo="Envie produtos da Amazon e do Mercado Livre para a fila direto da página da loja."
         acoes={

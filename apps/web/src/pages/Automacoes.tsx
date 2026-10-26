@@ -244,7 +244,7 @@ export function Automacoes() {
 
   return (
     <>
-      <PageHeader
+      <PageHeader ajuda="automacoes"
         titulo="Automações"
         subtitulo="Rodadas automáticas: a cada intervalo, dentro da janela, o robô busca ofertas frescas e posta alguns itens por canal."
         acoes={

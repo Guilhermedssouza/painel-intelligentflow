@@ -36,7 +36,7 @@ export function Grupos() {
 
   return (
     <>
-      <PageHeader
+      <PageHeader ajuda="grupos"
         titulo="Grupos de Disparo"
         subtitulo="Configure regras de disparo, limites diários, automações e comissões."
         acoes={

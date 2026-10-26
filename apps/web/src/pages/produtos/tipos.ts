@@ -1,7 +1,7 @@
 import type { LinhaFila, LinhaGrupo } from '@intelligentflow/core';
 
 export type ItemFila = LinhaFila;
-export type GrupoResumo = Pick<LinhaGrupo, 'id' | 'name' | 'marketplaces' | 'template' | 'extra_texts' | 'max_offers_day' | 'image_mode' | 'active' | 'require_approval'>;
+export type GrupoResumo = Pick<LinhaGrupo, 'id' | 'name' | 'marketplaces' | 'template' | 'extra_texts' | 'max_offers_day' | 'image_mode' | 'active' | 'require_approval' | 'ml_require_approval'>;
 
 export interface DescarteBusca {
   chave: string;

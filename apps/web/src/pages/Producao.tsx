@@ -1,4 +1,4 @@
-import { ordenarFilaDeEnvio, type AcaoOrdemFila } from '@intelligentflow/core';
+import { ordenarFilaDeEnvio, soSaiAprovado, type AcaoOrdemFila } from '@intelligentflow/core';
 import { ArrowDown, ArrowUp, Check, ChevronsUp, ClipboardCheck, Loader2, Pencil, SkipForward, Trash2, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
@@ -98,7 +98,7 @@ export function Producao() {
 
   return (
     <>
-      <PageHeader titulo="Produção" subtitulo="Revise o que será enviado em cada grupo." />
+      <PageHeader ajuda="producao" titulo="Produção" subtitulo="Revise o que será enviado em cada grupo." />
       <div className="mb-3">
         <Mensagem aviso={aviso} />
         {erro && <p className="text-sm text-destructive">Não consegui carregar a produção: {erro}</p>}
@@ -132,10 +132,19 @@ export function Producao() {
               </span>
             </CardHeader>
             <CardContent className="space-y-4">
-              {proximos.slice(0, POR_GRUPO).map((i, posicao) => (
+              {proximos.slice(0, POR_GRUPO).map((i, posicao) => {
+                // Pendente que só sai aprovado: a rodada pula. O "#" só promete ordem para quem pode sair.
+                const preso = i.status === 'pendente' && soSaiAprovado(grupo, i);
+                const vez = preso ? null : proximos.slice(0, posicao + 1).filter((x) => !(x.status === 'pendente' && soSaiAprovado(grupo, x))).length;
+                return (
                 <article key={i.id} className="space-y-2 rounded-xl border p-3" data-testid="item-producao" data-posicao={posicao + 1}>
                   <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="font-medium text-muted-foreground">#{posicao + 1}</span>
+                    <span className="font-medium text-muted-foreground">{vez ? `#${vez}` : '—'}</span>
+                    {preso && (
+                      <Badge variant="warning" data-testid="selo-so-aprovado">
+                        Só sai depois de aprovado
+                      </Badge>
+                    )}
                     <ChipLoja marketplace={i.marketplace} />
                     <Badge variant={i.status === 'aprovado' ? 'success' : 'secondary'} data-testid="selo-status">
                       {i.status === 'aprovado' ? 'Aprovado' : 'Pendente'}
@@ -175,7 +184,8 @@ export function Producao() {
                     </Button>
                   </div>
                 </article>
-              ))}
+                );
+              })}
               {proximos.length > POR_GRUPO && <p className="text-center text-xs text-muted-foreground">+ {proximos.length - POR_GRUPO} na fila depois destes.</p>}
               {proximos.length === 0 && <p className="text-sm text-muted-foreground">Nada pendente neste grupo.</p>}
               {pulados.length > 0 && (

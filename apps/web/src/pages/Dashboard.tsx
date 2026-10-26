@@ -139,7 +139,7 @@ export function Dashboard() {
 
   return (
     <>
-      <PageHeader titulo={`${saudacao()}, ${nomeDoUsuario(auth)}`} subtitulo="Resumo dos seus disparos de hoje." />
+      <PageHeader ajuda="dashboard" titulo={`${saudacao()}, ${nomeDoUsuario(auth)}`} subtitulo="Resumo dos seus disparos de hoje." />
 
       <Atencao
         pendencias={

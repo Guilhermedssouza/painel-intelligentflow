@@ -55,7 +55,7 @@ export async function carregarFila(aba: Aba): Promise<DadosFila> {
 export async function carregarGruposResumo(): Promise<GrupoResumo[]> {
   const { data, error } = await supabase
     .from('dispatch_groups')
-    .select('id, name, marketplaces, template, extra_texts, max_offers_day, image_mode, active, require_approval')
+    .select('id, name, marketplaces, template, extra_texts, max_offers_day, image_mode, active, require_approval, ml_require_approval')
     .order('name');
   if (error) throw new Error(error.message);
   return (data ?? []) as GrupoResumo[];
