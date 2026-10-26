@@ -9,6 +9,7 @@ import { EnvioPorConta, rotasFila } from './fila/rotas';
 import { rotasManual } from './manual/rotas';
 import { rotasGrupos } from './grupos/rotas';
 import { rotasHistorico } from './historico/rotas';
+import { rotasTransmissao } from './transmissao/rotas';
 import type { FerramentasImagem } from './telegram/envio';
 import { criarAdaptadores, type Adaptadores } from './marketplaces/registro';
 import { criarRebuscador } from './marketplaces/lojaPronta';
@@ -167,6 +168,10 @@ export function criarApp(deps: Deps): Hono {
   const adaptadores = deps.adaptadores ?? criarAdaptadores();
   painel.route('/', rotasMarketplaces({ db: deps.db, chave: deps.chave, adaptadores, agora }));
   painel.route('/', rotasGrupos({ db: deps.db, agora }));
+  painel.route(
+    '/',
+    rotasTransmissao({ db: deps.db, chave: deps.chave, chamarTelegram: deps.chamarTelegram, agora, esperar: deps.esperarEnvio ?? esperarPadrao, segundoPlano: segundoPlanoQueRegistra(deps.segundoPlano) }),
+  );
   painel.route('/', rotasBusca({ db: deps.db, chave: deps.chave, adaptadores, agora }));
   const segundoPlano = segundoPlanoQueRegistra(deps.segundoPlano);
   const envios = new EnvioPorConta();

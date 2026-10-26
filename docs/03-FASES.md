@@ -438,6 +438,13 @@ Aceite da Fase 7:
 
 ## Fase 8 — Recursos "Profissional": Transmissão, Monitoramento, IA
 - Transmissão (agora / agendada, todos ou selecionados).
+### Fase 8A — Transmissão, só Telegram (26/10/2026; código e testes; tela só com typecheck e build; nada enviado ao vivo)
+- [x] `packages/core/src/transmissao.ts`: `validarTransmissao` (texto 1–3500, destinos do Telegram ativos da conta, vazio = todos, agendar entre +1 min e +30 dias, intervalo 5–300 s), `textoTransmissaoTelegram` (texto escapado: nunca vira HTML), `destinosDaTransmissao`, `statusFinalTransmissao`.
+- [x] Worker: `POST /transmissoes` (envia agora em segundo plano ou agenda), `POST /transmissoes/:id/cancelar` (só agendada), `DELETE /transmissoes/:id` (não enquanto envia). Envio um destino por vez com o intervalo escolhido; resultado de cada destino gravado em `broadcasts.results` conforme avança. Tick do agendador pega as agendadas vencidas e reivindica cada uma com troca condicional de status (dois ticks nunca enviam a mesma). Boot fecha as que ficaram em `enviando` com o que já saiu.
+- [x] Tela Transmissão: mensagem, destinos (todos ou escolhidos), agendar (horário do navegador), intervalo, lista com status e resultado por destino, cancelar/excluir.
+- [x] Migration **0012**: `broadcasts.results`, `broadcasts.sent_at`, status `cancelada`, índice das agendadas, escrita revogada do navegador.
+- Decisões: só Telegram (WhatsApp quando o envio no WhatsApp estiver ligado num número separado); sem imagem nesta versão; transmissão **não** conta nos tetos anti-ban do Telegram das rodadas (é envio deliberado do dono, poucas mensagens).
+- Testes por mutação (todas pegas): sem troca condicional de status; sem intervalo; sem escape; sem conferir destino da conta; cancelar e excluir sem filtro de conta.
 - Monitoramento (webhook de participantes, estatística diária, evasão, retenção D7/D30, gráfico).
 - IA de títulos/copies (Claude API) com fallback para o template e contador mensal.
 
