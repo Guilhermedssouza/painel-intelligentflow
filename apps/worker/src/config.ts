@@ -13,6 +13,8 @@ export interface Config {
   urlWebhookWa: string;
   /** Postgres do Supabase direto (pooler em modo SESSÃO, porta 5432) para o pg-boss. Sem ela: agendador em memória. */
   databaseUrl?: string;
+  /** Host público do redirecionador de links (LINKS_HOST). Vazio = redirecionador desligado. */
+  linksHost?: string;
   /** Intervalo mínimo entre coletas do Mercado Livre por grupo, em horas (ML_COLETA_INTERVALO_HORAS, padrão 12). */
   mlColetaIntervaloHoras: number;
 }
@@ -40,6 +42,7 @@ export function lerConfig(env: NodeJS.ProcessEnv = process.env): Config {
       : undefined,
     urlWebhookWa: (env.WA_WEBHOOK_URL || 'http://if-worker:3000').replace(/\/+$/, ''),
     databaseUrl: env.DATABASE_URL || undefined,
+    linksHost: env.LINKS_HOST?.trim().toLowerCase() || undefined,
     mlColetaIntervaloHoras: lerHoras(env.ML_COLETA_INTERVALO_HORAS, 12),
   };
 }

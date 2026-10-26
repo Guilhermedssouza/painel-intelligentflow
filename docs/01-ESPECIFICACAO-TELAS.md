@@ -193,6 +193,8 @@ Suportado: Amazon · Shopee · AliExpress · KaBuM. O concorrente diz que ML nã
 ## 12. Links Inteligentes (Redirecionador) [nosso — bloqueada]
 "Crie campanhas, links rastreáveis e acompanhe seus acessos." Criar link: slug (`go.intelligentflow.app.br/{slug}`), destino (grupo WA por convite, canal TG, URL), UTMs, rotação entre vários grupos (quando um enche, vai pro próximo — limite de participantes). Métricas: cliques por dia, origem (UTM), dispositivo.
 
+[26/10] Fase 9A (versão mínima) implementada: destino só URL de WhatsApp/Telegram/Instagram (allowlist), rotação único/aleatório, métricas por dia, `utm_source` e dispositivo; sem robôs de prévia. Não é para link de afiliado de produto. Ver `docs/03-FASES.md`.
+
 ## 13. Páginas Ponte [nosso — bloqueada]
 "Personalize a página exibida antes do grupo." Editor simples: título, texto, imagem, botão, cores, pixel do Meta/GA. Publicada em subdomínio nosso (sem custo de domínio). Ligada a um Link Inteligente.
 

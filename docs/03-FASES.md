@@ -450,6 +450,17 @@ Aceite da Fase 7:
 
 ## Fase 9 — Recursos "Premium": Links, Páginas Ponte, Meta Ads, Campanhas, Visão Business
 - Redirecionador no worker (`go.intelligentflow.app.br/{slug}`), rotação "enche e passa", UTM, cliques.
+
+### 9A — Links Inteligentes, versão mínima (26/10/2026) — código pronto, falta colocar no ar
+Uso: link curto para **entrar no canal/grupo** e medir cliques. **Não** embrulha link de afiliado de produto (os termos do ML proíbem alterar o link gerado).
+- [x] Redirecionador no worker (`LINKS_HOST`, `go.intelligentflow.app.br/<slug>` → 302). Clique gravado em segundo plano, sem IP; robôs de prévia entram como `device = bot` e ficam fora dos totais; limite de 60 cliques/min por IP (em memória).
+- [x] Destinos `type: url` (1 a 5) com **allowlist de host** (WhatsApp, Telegram, Instagram e o painel), só `https`, conferida na criação **e** de novo no redirect. Rotação `unico` e `aleatorio`.
+- [x] Regras puras em `packages/core/src/links.ts` (com teste): `validarSlug`, `validarDestino(s)`, `validarLink`, `escolherDestino`, `deviceDoUserAgent`, `utmDaQuery`, `montarClique`.
+- [x] Rotas autenticadas no worker (`/links`: listar, criar, editar, excluir, `/links/:id/stats`); o navegador não grava (migration 0011).
+- [x] Tela: lista com Copiar e cliques hoje / 7 dias / total, formulário, detalhe com gráfico de 7 dias, por `utm_source` e por dispositivo.
+- [ ] **Falta (dono):** migration 0011, DNS `go`, Proxy Host no Nginx Proxy Manager, `LINKS_HOST` no `.env` da VPS, deploy e teste com um link real no celular.
+- Decisões: o **endereço (slug) não muda** depois de criado (links divulgados quebrariam); teto de 200 links por conta até a Fase 10; UA vazio conta como robô; HEAD redireciona mas não conta clique; contagem "hoje/7 dias" usa o dia de Brasília (UTC−3).
+- Fora de 9A (continua na Fase 9): rotação "enche e passa", destino `wa_group`, Páginas Ponte, Meta Ads, Campanhas, Visão Business, geolocalização. O recurso `links` hoje só é checado na interface; **o worker ainda não bloqueia por plano** (entra na Fase 10, antes de vender).
 - Páginas ponte com editor simples e pixel.
 - Meta Ads (OAuth, importação diária de gasto).
 - Campanhas e Visão Business (custo por entrada = gasto ÷ entradas monitoradas no período). Deixar claro na tela que a atribuição é aproximada.
