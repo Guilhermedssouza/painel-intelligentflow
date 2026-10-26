@@ -15,3 +15,4 @@ export * from './rodada';
 export * from './urlProduto';
 export * from './avisos';
 export * from './links';
+export * from './paginaPonte';
