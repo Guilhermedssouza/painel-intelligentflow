@@ -12,6 +12,7 @@ import { Hono } from 'hono';
 import { contaDaRequisicao, type ComConta } from '../conta';
 import type { Db } from '../db';
 import { atualizarLink, cliquesDoLink, contarCliques, contarLinks, criarLink, excluirLink, linkDaConta, listarLinks, MAX_LINKS_POR_CONTA } from '../dbLinks';
+import { paginaDaConta } from '../dbPaginas';
 import { ehUuid } from '../uuid';
 
 export interface DepsRotasLinks {
@@ -37,6 +38,15 @@ export function rotasLinks(deps: DepsRotasLinks): Hono<ComConta> {
     }
   };
 
+  /** undefined = campo ausente; null = sem página; string = página DA MESMA CONTA (senão, erro). */
+  const lerPagina = async (contaId: string, corpo: unknown): Promise<{ ok: true; id: string | null | undefined } | { ok: false; erro: string }> => {
+    const v = corpo && typeof corpo === 'object' ? (corpo as Record<string, unknown>).bridge_page_id : undefined;
+    if (v === undefined) return { ok: true, id: undefined };
+    if (v === null || v === '') return { ok: true, id: null };
+    if (typeof v !== 'string' || !ehUuid(v) || !(await paginaDaConta(deps.db, contaId, v))) return { ok: false, erro: 'Página ponte não encontrada.' };
+    return { ok: true, id: v };
+  };
+
   app.get('/links', async (c) => {
     const contaId = contaDaRequisicao(c);
     const links = await listarLinks(deps.db, contaId);
@@ -54,12 +64,15 @@ export function rotasLinks(deps: DepsRotasLinks): Hono<ComConta> {
 
   app.post('/links', async (c) => {
     const contaId = contaDaRequisicao(c);
-    const r = validarLink(await lerCorpo(c.req.raw), { exigirSlug: true });
+    const corpo = await lerCorpo(c.req.raw);
+    const r = validarLink(corpo, { exigirSlug: true });
     if (!r.ok) return c.json({ ok: false, erro: r.erro }, 400);
+    const pg = await lerPagina(contaId, corpo);
+    if (!pg.ok) return c.json({ ok: false, erro: pg.erro }, 400);
     if ((await contarLinks(deps.db, contaId)) >= MAX_LINKS_POR_CONTA) {
       return c.json({ ok: false, erro: `Limite de ${MAX_LINKS_POR_CONTA} links por conta atingido. Exclua algum para criar outro.` }, 409);
     }
-    const link = await criarLink(deps.db, contaId, { ...r.dados, slug: r.dados.slug! }, new Date(deps.agora()).toISOString());
+    const link = await criarLink(deps.db, contaId, { ...r.dados, slug: r.dados.slug!, bridge_page_id: pg.id }, new Date(deps.agora()).toISOString());
     if (!link) return c.json({ ok: false, erro: 'Esse endereço já está em uso. Escolha outro.' }, 409);
     return c.json({ ok: true, link }, 201);
   });
@@ -68,9 +81,12 @@ export function rotasLinks(deps: DepsRotasLinks): Hono<ComConta> {
     const contaId = contaDaRequisicao(c);
     const id = c.req.param('id');
     if (!ehUuid(id)) return c.json(NAO_ACHEI, 404);
-    const r = validarLink(await lerCorpo(c.req.raw), { exigirSlug: false });
+    const corpo = await lerCorpo(c.req.raw);
+    const r = validarLink(corpo, { exigirSlug: false });
     if (!r.ok) return c.json({ ok: false, erro: r.erro }, 400);
-    const link = await atualizarLink(deps.db, contaId, id, r.dados);
+    const pg = await lerPagina(contaId, corpo);
+    if (!pg.ok) return c.json({ ok: false, erro: pg.erro }, 400);
+    const link = await atualizarLink(deps.db, contaId, id, { ...r.dados, bridge_page_id: pg.id });
     if (!link) return c.json(NAO_ACHEI, 404);
     return c.json({ ok: true, link });
   });
