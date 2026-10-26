@@ -142,7 +142,7 @@ export function Configuracoes() {
 
   return (
     <>
-      <PageHeader titulo="Configurações" subtitulo="Assinatura, perfil e segurança da sua conta." />
+      <PageHeader ajuda="configuracoes" titulo="Configurações" subtitulo="Assinatura, perfil e segurança da sua conta." />
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="lg:col-span-2">
           <CardHeader>

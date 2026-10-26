@@ -123,7 +123,7 @@ export function Marketplaces() {
 
   return (
     <>
-      <PageHeader
+      <PageHeader ajuda="marketplaces"
         titulo="Marketplaces"
         subtitulo={
           <>

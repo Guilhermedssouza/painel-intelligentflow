@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   FILTROS_PADRAO,
+  soSaiAprovado,
   IDADE_MAX_ML_MS,
   MAX_CHARS_LINK,
   mlExpirado,
@@ -225,5 +226,20 @@ describe('mlExpirado (validade do preço do Mercado Livre, 24 h)', () => {
     expect(mlExpirado({ marketplace: 'shopee', created_at: h(48) }, T)).toBe(false);
     expect(mlExpirado({ marketplace: 'aliexpress', created_at: h(48) }, T)).toBe(false);
     expect(mlExpirado({ marketplace: 'mercadolivre', created_at: 'lixo' }, T)).toBe(false);
+  });
+});
+
+describe('soSaiAprovado (mesma regra da reserva da rodada)', () => {
+  it('exigir aprovação no grupo vale para todas as lojas', () => {
+    expect(soSaiAprovado({ require_approval: true, ml_require_approval: false }, { marketplace: 'shopee' })).toBe(true);
+  });
+  it('Mercado Livre: semi-automático ou catálogo exige; automático e anúncio não', () => {
+    expect(soSaiAprovado({ ml_require_approval: true }, { marketplace: 'mercadolivre' })).toBe(true);
+    expect(soSaiAprovado({}, { marketplace: 'mercadolivre' })).toBe(true); // coluna ausente = exige (falha segura)
+    expect(soSaiAprovado({ ml_require_approval: false }, { marketplace: 'mercadolivre', ml_catalog: true })).toBe(true);
+    expect(soSaiAprovado({ ml_require_approval: false }, { marketplace: 'mercadolivre', ml_catalog: false })).toBe(false);
+  });
+  it('outras lojas sem "exigir aprovação" saem sozinhas', () => {
+    expect(soSaiAprovado({ require_approval: false, ml_require_approval: true }, { marketplace: 'aliexpress' })).toBe(false);
   });
 });

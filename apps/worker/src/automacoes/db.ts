@@ -4,7 +4,7 @@
 // account_id dela, e tudo o que vem depois volta a usar as funções com conta.
 
 import type { DadosAutomacao, DadosConfigTetos, LinhaFila, Marketplace } from '@intelligentflow/core';
-import { CONFIG_TETOS_PADRAO, ordenarFilaDeEnvio } from '@intelligentflow/core';
+import { CONFIG_TETOS_PADRAO, ordenarFilaDeEnvio, soSaiAprovado } from '@intelligentflow/core';
 import { checar, UNICO_VIOLADO, type Db } from '../db';
 
 export interface LinhaAutomacao {
@@ -260,7 +260,7 @@ export async function reservarItens(
   for (const c of ordem) {
     if (reservados.length >= d.limite) break;
     // Na hora de reservar vale a regra do item: se o dono desaprovou (aprovado → pendente) depois da consulta, não reserva.
-    const soAprovado = d.soAprovados || (c.marketplace === 'mercadolivre' && (d.mlSoAprovado || c.ml_catalog === true));
+    const soAprovado = soSaiAprovado({ require_approval: d.soAprovados, ml_require_approval: d.mlSoAprovado }, c);
     const permitidos = soAprovado ? ['aprovado'] : ['pendente', 'aprovado'];
     const r = checar(
       await db

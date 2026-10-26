@@ -398,7 +398,7 @@ function Conteudo() {
 export function LinksInteligentes() {
   return (
     <>
-      <PageHeader titulo="Links Inteligentes" subtitulo="Links curtos para entrar no seu canal ou grupo, com contagem de cliques." />
+      <PageHeader ajuda="links" titulo="Links Inteligentes" subtitulo="Links curtos para entrar no seu canal ou grupo, com contagem de cliques." />
       <Bloqueado recurso="links">
         <Conteudo />
       </Bloqueado>

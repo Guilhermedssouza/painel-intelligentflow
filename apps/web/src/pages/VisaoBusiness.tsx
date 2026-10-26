@@ -6,7 +6,7 @@ import { PageHeader } from '@/components/PageHeader';
 export function VisaoBusiness() {
   return (
     <>
-      <PageHeader
+      <PageHeader ajuda="visaoBusiness"
         titulo="Visão Business"
         subtitulo="Organize links, campanhas, Meta Ads e monitoramento para descobrir o custo por entrada real."
       />

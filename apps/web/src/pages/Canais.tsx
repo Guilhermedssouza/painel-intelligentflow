@@ -17,7 +17,7 @@ export function Canais() {
   const { conta } = useAuth();
   return (
     <>
-      <PageHeader titulo="Canais de Disparo" subtitulo="Conecte o WhatsApp e o Telegram que vão enviar as ofertas." />
+      <PageHeader ajuda="canais" titulo="Canais de Disparo" subtitulo="Conecte o WhatsApp e o Telegram que vão enviar as ofertas." />
       <div className="grid gap-4 lg:grid-cols-2">
         <CartaoWhatsApp />
 

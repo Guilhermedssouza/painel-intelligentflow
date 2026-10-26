@@ -140,7 +140,7 @@ export function Disparar() {
 
   return (
     <>
-      <PageHeader titulo="Disparo manual" subtitulo="Cole a URL de um produto e dispare para seus grupos agora." />
+      <PageHeader ajuda="disparar" titulo="Disparo manual" subtitulo="Cole a URL de um produto e dispare para seus grupos agora." />
       <form onSubmit={buscar} className="mb-2 flex flex-col gap-2 sm:flex-row">
         <Input placeholder="https://..." value={url} onChange={(e) => setUrl(e.target.value)} disabled={buscando} aria-label="Endereço do produto" inputMode="url" />
         <Button type="submit" variant="brand" disabled={buscando || url.trim().length < 10}>

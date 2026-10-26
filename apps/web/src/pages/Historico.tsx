@@ -87,7 +87,7 @@ export function Historico() {
 
   return (
     <>
-      <PageHeader titulo="Histórico" subtitulo="Todas as ofertas enviadas." />
+      <PageHeader ajuda="historico" titulo="Histórico" subtitulo="Todas as ofertas enviadas." />
 
       <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <div className="space-y-1.5">
