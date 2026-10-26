@@ -115,6 +115,10 @@ export function evolutionFalsa(opcoes: OpcoesEvolutionFalsa = {}) {
         const c = opcoes.convites?.[query.inviteCode ?? ''];
         return c ? ok(c) : erro(404, ['No invite info', query.inviteCode ?? '']);
       }
+      case 'GET /group/findGroupInfos': {
+        const g = (opcoes.grupos ?? []).find((x) => x.id === query.groupJid);
+        return g ? ok({ id: g.id, subject: g.subject, size: g.size, participants: [] }) : erro(404, ['Error fetching group', 'item-not-found']);
+      }
       case 'GET /group/inviteCode': {
         const link = opcoes.linksConvite?.[query.groupJid ?? ''];
         if (!link) return erro(400, ['not-authorized']);

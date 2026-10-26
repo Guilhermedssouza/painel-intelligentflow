@@ -11,6 +11,7 @@ import { rotasGrupos } from './grupos/rotas';
 import { rotasHistorico } from './historico/rotas';
 import { rotasTransmissao } from './transmissao/rotas';
 import { rotasConvite } from './convite/rotas';
+import { rotasMonitoramento } from './monitoramento/rotas';
 import { rotasLinks } from './links/rotas';
 import { rotasRedirect } from './links/redirect';
 import { rotasPaginasPonte } from './links/rotasPaginas';
@@ -93,7 +94,7 @@ export function depsDeEnvio(deps: Deps, adaptadores: Adaptadores) {
 
 export function criarServicoDoApp(deps: Deps): ServicoAutomacoes {
   const adaptadores = deps.adaptadores ?? criarAdaptadores();
-  return criarServicoAutomacoes({ ...depsDeEnvio(deps, adaptadores), adaptadores, esperarRodada: deps.esperarRodada, segundoPlano: deps.segundoPlano, timeoutMarketplaceMs: deps.timeoutMarketplaceMs, intervaloColetaMlMs: deps.intervaloColetaMlMs });
+  return criarServicoAutomacoes({ ...depsDeEnvio(deps, adaptadores), adaptadores, esperarRodada: deps.esperarRodada, segundoPlano: deps.segundoPlano, timeoutMarketplaceMs: deps.timeoutMarketplaceMs, intervaloColetaMlMs: deps.intervaloColetaMlMs, urlWebhookWa: (deps.urlWebhookWa ?? 'http://if-worker:3000').replace(/\/+$/, '') });
 }
 
 const iniciadoEm = Date.now();
@@ -204,6 +205,7 @@ export function criarApp(deps: Deps): Hono {
   painel.route('/', rotasHistorico({ db: deps.db }));
   painel.route('/', rotasLinks({ db: deps.db, agora, linksHost: deps.linksHost }));
   painel.route('/', rotasPaginasPonte({ db: deps.db, agora }));
+  painel.route('/', rotasMonitoramento({ db: deps.db, agora }));
   app.route('/', painel);
 
   app.notFound((c) => c.json({ ok: false, erro: 'rota não encontrada' }, 404));

@@ -6,7 +6,6 @@
 import { Hono, type Context } from 'hono';
 import { renderizar, templatePronto } from '@intelligentflow/core';
 import { contaDaRequisicao, type ComConta } from '../conta';
-import { cifrar, decifrar } from '../cripto';
 import {
   atualizarStatusWa,
   canalWhatsapp,
@@ -14,16 +13,14 @@ import {
   destino as buscarDestino,
   destinosWhatsapp,
   salvarDestinoWhatsapp,
-  salvarSegredoWa,
   type CanalWhatsapp,
   type Db,
 } from '../db';
-import { gerarSegredo } from '../telegram/segredo';
 import { LimiteTeste, OFERTA_TESTE } from '../telegram/teste';
 import { ErroEvolution, traduzirErroEvolution, type ApiEvolution, type QrEvolution, type WebhookInstancia } from './evolution';
 import { mapearEstado } from './eventos';
 import type { CacheQr } from './qr';
-import { contextoSegredoWa } from './webhook';
+import { webhookDaContaWa } from './webhook';
 
 export interface DepsWhatsapp {
   db: Db;
@@ -84,22 +81,8 @@ export function rotasWhatsapp(deps: DepsWhatsapp): Hono<ComConta> {
   }
 
   /** Segredo do webhook da conta (gera e grava cifrado na primeira vez, ou se `novo`). */
-  async function webhookDaConta(contaId: string, canal: CanalWhatsapp, novo = false): Promise<WebhookInstancia> {
-    let segredo: string | null = null;
-    if (canal.segredo && !novo) {
-      try {
-        segredo = decifrar(canal.segredo, deps.chave, contextoSegredoWa(contaId));
-      } catch {
-        segredo = null; // CREDENTIALS_KEY trocada: gera outro
-      }
-    }
-    if (!segredo) {
-      segredo = gerarSegredo();
-      // Grava ANTES de mandar para a Evolution: o primeiro evento já precisa conferir.
-      await salvarSegredoWa(deps.db, contaId, cifrar(segredo, deps.chave, contextoSegredoWa(contaId)));
-    }
-    return { url: `${deps.urlWebhook}/wa/webhook/${contaId}`, segredo };
-  }
+  const webhookDaConta = (contaId: string, canal: CanalWhatsapp, novo = false) =>
+    webhookDaContaWa({ db: deps.db, chave: deps.chave, urlWebhook: deps.urlWebhook }, contaId, canal, novo);
 
   function guardarQr(contaId: string, qr: QrEvolution | null) {
     if (qr && (qr.base64 || qr.pairingCode)) deps.qrs.guardar(contaId, qr, deps.agora());

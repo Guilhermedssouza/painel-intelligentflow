@@ -10,6 +10,7 @@ export * from './fila';
 export * from './similaridade';
 export * from './transmissao';
 export * from './convite';
+export * from './monitoramento';
 export * from './geral';
 export * from './agenda';
 export * from './rodada';

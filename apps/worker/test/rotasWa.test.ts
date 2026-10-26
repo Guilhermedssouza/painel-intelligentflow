@@ -55,7 +55,7 @@ describe('POST /wa/conectar (QR)', () => {
       url: `http://if-worker:3000/wa/webhook/${A.conta}`,
       byEvents: false,
       base64: false,
-      events: ['QRCODE_UPDATED', 'CONNECTION_UPDATE'],
+      events: ['QRCODE_UPDATED', 'CONNECTION_UPDATE', 'GROUP_PARTICIPANTS_UPDATE'],
     });
     expect(criar.corpo.webhook.events).not.toContain('MESSAGES_UPSERT');
 
