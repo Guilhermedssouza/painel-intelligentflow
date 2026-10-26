@@ -26,6 +26,7 @@ interface LinkLinha {
   targets: { type: 'url'; url: string }[];
   rotation: string;
   utm: Record<string, string>;
+  bridge_page_id: string | null;
   cliques: { hoje: number; sete_dias: number; total: number };
 }
 interface Lista {
@@ -80,6 +81,12 @@ function BotaoCopiar({ texto }: { texto: string }) {
 }
 
 function Formulario({ host, link, aoFechar, aoSalvar }: { host: string; link: LinkLinha | null; aoFechar: () => void; aoSalvar: () => void }) {
+  const paginas = useConsulta(async () => {
+    const r = await chamarWorker<{ paginas: { id: string; title: string | null }[] }>('/paginas-ponte', undefined, 'GET');
+    if (!r.ok) throw new Error(r.erro);
+    return r.paginas;
+  }, []);
+  const [paginaId, setPaginaId] = useState(link?.bridge_page_id ?? '');
   const [nome, setNome] = useState(link?.name ?? '');
   const [slug, setSlug] = useState(link?.slug ?? '');
   const [slugEditado, setSlugEditado] = useState(false);
@@ -90,7 +97,7 @@ function Formulario({ host, link, aoFechar, aoSalvar }: { host: string; link: Li
   const [salvando, setSalvando] = useState(false);
 
   async function salvar() {
-    const corpo = { name: nome, slug, targets: destinos.map((url) => ({ type: 'url', url: url.trim() })), rotation: rotacao, utm: Object.fromEntries(Object.entries(utm).filter(([, v]) => v.trim())) };
+    const corpo = { name: nome, slug, targets: destinos.map((url) => ({ type: 'url', url: url.trim() })), rotation: rotacao, utm: Object.fromEntries(Object.entries(utm).filter(([, v]) => v.trim())), bridge_page_id: paginaId || null };
     const v = validarLink(corpo, { exigirSlug: !link });
     if (!v.ok) return setErro(v.erro);
     setErro(null);
@@ -169,6 +176,20 @@ function Formulario({ host, link, aoFechar, aoSalvar }: { host: string; link: Li
               Enche e passa — em breve
             </option>
           </Select>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="lk-pagina">Página ponte (opcional)</Label>
+          <Select id="lk-pagina" value={paginaId} onChange={(e) => setPaginaId(e.target.value)}>
+            <option value="">Nenhuma (vai direto)</option>
+            {paginas.dados?.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.title || 'Sem título'}
+              </option>
+            ))}
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            {paginas.erro ? 'Não foi possível carregar as páginas ponte.' : 'Quem abrir o link vê essa página antes de entrar no grupo. Crie páginas em Páginas Ponte.'}
+          </p>
         </div>
         <details className="rounded-md border px-3 py-2">
           <summary className="cursor-pointer text-sm font-medium">UTMs padrão (opcional)</summary>
@@ -322,6 +343,7 @@ function Conteudo() {
               <CardContent className="space-y-3">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                   <Badge variant="secondary">{ROTULO_ROTACAO[l.rotation] ?? l.rotation}</Badge>
+                  {l.bridge_page_id && <Badge variant="secondary">com página ponte</Badge>}
                   {l.targets.map((t, i) => (
                     <span key={i} className="max-w-full truncate font-mono text-xs text-muted-foreground">
                       {t.url.replace(/^https:\/\//, '')}
