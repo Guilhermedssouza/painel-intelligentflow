@@ -39,6 +39,7 @@ const depsApp: Deps = {
   origens: config.origens,
   evolution: config.evolution ? criarApiEvolution(config.evolution) : undefined,
   urlWebhookWa: config.urlWebhookWa,
+  linksHost: config.linksHost,
   intervaloColetaMlMs: config.mlColetaIntervaloHoras * 3_600_000,
 };
 // Automações: o mesmo serviço atende as rotas (Rodar agora, Pausar todas) e o agendador.

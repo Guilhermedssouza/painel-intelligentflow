@@ -9,6 +9,8 @@ import { EnvioPorConta, rotasFila } from './fila/rotas';
 import { rotasManual } from './manual/rotas';
 import { rotasGrupos } from './grupos/rotas';
 import { rotasHistorico } from './historico/rotas';
+import { rotasLinks } from './links/rotas';
+import { rotasRedirect } from './links/redirect';
 import type { FerramentasImagem } from './telegram/envio';
 import { criarAdaptadores, type Adaptadores } from './marketplaces/registro';
 import { criarRebuscador } from './marketplaces/lojaPronta';
@@ -62,6 +64,10 @@ export interface Deps {
   /** Rede e prazo do link curto do Disparar (o teste troca; padrão: fetch e 5 s). */
   fetchLinkCurto?: typeof fetch;
   prazoLinkCurtoMs?: number;
+  /** Host público do redirecionador de links (LINKS_HOST, ex.: go.intelligentflow.app.br). Sem ele, o redirecionador fica desligado. */
+  linksHost?: string;
+  /** Cliques por IP por minuto no redirecionador (padrão 60; o teste baixa). */
+  limiteCliquesPorMinuto?: number;
   /** Intervalo mínimo entre coletas do Mercado Livre por grupo (padrão 12 h). */
   intervaloColetaMlMs?: number;
 }
@@ -108,6 +114,18 @@ export function criarApp(deps: Deps): Hono {
   // Um limite só para "Enviar mensagem de teste": 1 a cada 10 s por conta, somando Telegram e WhatsApp.
   const limiteTeste = new LimiteTeste(10_000);
   const qrs = new CacheQr();
+
+  // Redirecionador público (Fase 9A): no Host LINKS_HOST só ele responde; no host da API nada muda.
+  const segundoPlanoLinks = segundoPlanoQueRegistra(deps.segundoPlano);
+  if (deps.linksHost) {
+    const host = deps.linksHost.toLowerCase();
+    const redirect = rotasRedirect({ db: deps.db, agora, aleatorio: deps.aleatorio ?? Math.random, segundoPlano: segundoPlanoLinks, limitePorMinuto: deps.limiteCliquesPorMinuto });
+    app.use('*', async (c, next) => {
+      const h = (c.req.header('host') ?? new URL(c.req.url).host).toLowerCase().replace(/:\d+$/, '');
+      if (h === host) return redirect.fetch(c.req.raw);
+      await next();
+    });
+  }
 
   app.use('*', secureHeaders());
   app.use('*', bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.json({ ok: false, erro: 'Requisição grande demais.' }, 413) }));
@@ -176,6 +194,7 @@ export function criarApp(deps: Deps): Hono {
   const servico = deps.automacoes ?? criarServicoDoApp({ ...deps, adaptadores });
   painel.route('/', rotasAutomacoes({ db: deps.db, agora, servico, segundoPlano }));
   painel.route('/', rotasHistorico({ db: deps.db }));
+  painel.route('/', rotasLinks({ db: deps.db, agora, linksHost: deps.linksHost }));
   app.route('/', painel);
 
   app.notFound((c) => c.json({ ok: false, erro: 'rota não encontrada' }, 404));

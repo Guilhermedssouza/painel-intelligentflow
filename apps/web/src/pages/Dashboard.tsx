@@ -3,6 +3,7 @@ import { AlertTriangle, BarChart3, CalendarDays, CheckCircle2, CircleDashed, Clo
 import { Link } from 'react-router';
 import { nomeDoUsuario, useAuth } from '@/auth/AuthProvider';
 import { ChipLoja } from '@/components/ChipLoja';
+import { GraficoSeteDias } from '@/components/GraficoSeteDias';
 import { EmptyState } from '@/components/EmptyState';
 import { PageHeader } from '@/components/PageHeader';
 import { StatCard } from '@/components/StatCard';
@@ -78,21 +79,6 @@ async function carregarNumeros() {
 
 function Bolinha({ ligado }: { ligado: boolean }) {
   return <span className={`inline-block size-2 rounded-full ${ligado ? 'bg-success' : 'bg-destructive'}`} />;
-}
-
-function GraficoSeteDias({ serie }: { serie: { dia: string; rotulo: string; total: number }[] }) {
-  const maximo = Math.max(1, ...serie.map((p) => p.total));
-  return (
-    <div className="flex h-44 items-end gap-2" role="img" aria-label={`Disparos por dia: ${serie.map((p) => `${p.rotulo} ${p.total}`).join(', ')}`}>
-      {serie.map((p) => (
-        <div key={p.dia} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1">
-          <span className="text-xs font-medium tabular-nums">{p.total}</span>
-          <div className="w-full rounded-t bg-primary" style={{ height: `${(p.total / maximo) * 100}%`, minHeight: p.total > 0 ? 4 : 2, opacity: p.total > 0 ? 1 : 0.25 }} />
-          <span className="text-[11px] text-muted-foreground">{p.rotulo}</span>
-        </div>
-      ))}
-    </div>
-  );
 }
 
 /** "Pendências para começar" e os avisos críticos abertos (até 3). Some quando não há nada. */
@@ -184,7 +170,7 @@ export function Dashboard() {
           </CardHeader>
           <CardContent>
             {dados && dados.estaSemana > 0 ? (
-              <GraficoSeteDias serie={dados.serie} />
+              <GraficoSeteDias serie={dados.serie} unidade="Disparos" />
             ) : (
               <EmptyState icone={BarChart3} titulo="Nenhum disparo nos últimos 7 dias" className="py-8" />
             )}

@@ -42,6 +42,8 @@ export function cenario(
     timeoutMarketplaceMs?: number;
     fetchLinkCurto?: typeof fetch;
     prazoLinkCurtoMs?: number;
+    linksHost?: string;
+    limiteCliquesPorMinuto?: number;
   } = {},
 ) {
   const chave = randomBytes(32);
@@ -109,6 +111,8 @@ export function cenario(
     timeoutMarketplaceMs: opcoes.timeoutMarketplaceMs,
     fetchLinkCurto: opcoes.fetchLinkCurto,
     prazoLinkCurtoMs: opcoes.prazoLinkCurtoMs,
+    linksHost: opcoes.linksHost,
+    limiteCliquesPorMinuto: opcoes.limiteCliquesPorMinuto,
   };
   const automacoes = criarServicoDoApp(depsApp);
   const app = criarApp({ ...depsApp, automacoes });
