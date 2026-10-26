@@ -50,6 +50,8 @@ export interface DepsAgendador {
   transmissoes?: () => Promise<unknown>;
   /** Convites automáticos na hora marcada (enviados em segundo plano). Ausente = não verifica. */
   convites?: () => Promise<unknown>;
+  /** Monitoramento: foto do nº de participantes dos grupos (no máximo 1 por conta por hora). Ausente = não faz. */
+  monitoramento?: () => Promise<unknown>;
 }
 
 export const CODIGO_ALERTA_WA = 'wa_desconectado';
@@ -89,6 +91,7 @@ export async function tick(deps: DepsAgendador): Promise<{ enfileiradas: PedidoR
   await deps.testeDiario?.().catch((e) => log.erro(`[agendador] teste diário das credenciais: ${(e as Error).message}`));
   await deps.transmissoes?.().catch((e) => log.erro(`[agendador] transmissões agendadas: ${(e as Error).message}`));
   await deps.convites?.().catch((e) => log.erro(`[agendador] convites: ${(e as Error).message}`));
+  await deps.monitoramento?.().catch((e) => log.erro(`[agendador] monitoramento: ${(e as Error).message}`));
   return { enfileiradas };
 }
 

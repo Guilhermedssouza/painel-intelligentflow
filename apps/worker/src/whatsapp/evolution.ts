@@ -43,8 +43,11 @@ export interface WebhookInstancia {
 }
 
 export const HEADER_SEGREDO_WA = 'x-if-webhook-secret';
-/** Só o que o painel usa. Nada de MESSAGES_UPSERT (o número fica em muitos grupos). */
-export const EVENTOS_WEBHOOK = ['QRCODE_UPDATED', 'CONNECTION_UPDATE'] as const;
+/**
+ * Só o que o painel usa. Nada de MESSAGES_UPSERT (o número fica em muitos grupos).
+ * GROUP_PARTICIPANTS_UPDATE: entradas e saídas dos grupos (Monitoramento). Poucos eventos (um por entrada/saída).
+ */
+export const EVENTOS_WEBHOOK = ['QRCODE_UPDATED', 'CONNECTION_UPDATE', 'GROUP_PARTICIPANTS_UPDATE'] as const;
 
 export interface ApiEvolution {
   /** POST /instance/create. "Já existe" (403 "already in use") → { jaExistia: true }. */
@@ -65,6 +68,8 @@ export interface ApiEvolution {
   infoConvite(nome: string, codigo: string): Promise<ConviteEvolution>;
   /** GET /group/acceptInviteCode/{instance}?inviteCode= */
   aceitarConvite(nome: string, codigo: string): Promise<{ groupJid: string | null }>;
+  /** GET /group/findGroupInfos/{instance}?groupJid= → nº de participantes (Monitoramento). Grupo não encontrado → null. */
+  infoGrupo(nome: string, groupJid: string): Promise<{ participantes: number } | null>;
   /** GET /group/inviteCode/{instance}?groupJid= → link oficial de convite (o número precisa ser admin do grupo). */
   linkConvite(nome: string, groupJid: string): Promise<string | null>;
   /** POST /message/sendText/{instance}. `previa`: o WhatsApp monta a prévia do primeiro link (padrão: sem prévia). */
@@ -220,6 +225,18 @@ export function criarApiEvolution(opcoes: { url: string; apiKey: string; fetchFn
     async aceitarConvite(nome, codigo) {
       const r = await chamar<{ groupJid?: unknown }>('GET', `/group/acceptInviteCode/${inst(nome)}?inviteCode=${encodeURIComponent(codigo)}`);
       return { groupJid: typeof r?.groupJid === 'string' ? r.groupJid : null };
+    },
+
+    async infoGrupo(nome, groupJid) {
+      try {
+        const r = await chamar<{ size?: unknown; participants?: unknown }>('GET', `/group/findGroupInfos/${inst(nome)}?groupJid=${encodeURIComponent(groupJid)}`);
+        const n = typeof r?.size === 'number' ? r.size : Array.isArray(r?.participants) ? r.participants.length : null;
+        return n !== null && Number.isInteger(n) && n >= 0 ? { participantes: n } : null;
+      } catch (e) {
+        // Grupo que o número não participa mais: a Evolution responde 404 "Error fetching group".
+        if (e instanceof ErroEvolution && e.codigo === 404) return null;
+        throw e;
+      }
     },
 
     async linkConvite(nome, groupJid) {

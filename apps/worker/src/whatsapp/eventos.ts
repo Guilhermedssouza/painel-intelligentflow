@@ -4,6 +4,10 @@
 // - qrcode.updated → data.qrcode = { instance, pairingCode, code, base64 }
 //   (limite de QR atingido → data = { message, statusCode }, sem qrcode)
 // - connection.update → data = { instance, state: open|connecting|close|refused, statusReason, wuid?, profileName?, profilePictureUrl? }
+// - group-participants.update → data = { id: "<grupo>@g.us", author, action, participants, participantsData? }
+//   (formato e cuidados em packages/core/src/monitoramento.ts)
+
+import { interpretarParticipantes, type EventoParticipantes } from '@intelligentflow/core';
 
 export type StatusWa = 'conectado' | 'conectando' | 'desconectado';
 
@@ -18,6 +22,7 @@ export type AcaoWa =
   | { tipo: 'qr'; base64: string | null; pairingCode: string | null }
   | { tipo: 'qr_esgotado' }
   | { tipo: 'estado'; status: StatusWa; telefone: string | null; nome: string | null; foto: string | null }
+  | { tipo: 'participantes'; evento: EventoParticipantes }
   | { tipo: 'ignorar'; motivo: string }
   | { tipo: 'recusar'; motivo: string };
 
@@ -70,6 +75,11 @@ export function interpretarEventoWa(corpo: unknown, instanciaEsperada: string): 
       nome: status === 'conectado' ? texto(data.profileName) : null,
       foto: status === 'conectado' && foto && /^https:\/\//.test(foto) ? foto : null,
     };
+  }
+
+  if (evento === 'GROUP_PARTICIPANTS_UPDATE') {
+    const ev = interpretarParticipantes(data);
+    return ev ? { tipo: 'participantes', evento: ev } : { tipo: 'ignorar', motivo: 'group-participants.update em formato inesperado ou ação não usada' };
   }
 
   return { tipo: 'ignorar', motivo: `evento ${evento || 'sem nome'} não usado` };

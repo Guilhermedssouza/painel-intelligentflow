@@ -7,6 +7,7 @@ import type { Adaptadores } from '../marketplaces/registro';
 import { criarTesteDiarioMl } from '../marketplaces/sessaoMl';
 import { iniciarTransmissoesVencidas, recuperarTransmissoes } from '../transmissao/servico';
 import { iniciarConvitesDevidos } from '../convite/servico';
+import { criarMonitoramento } from '../monitoramento/servico';
 import { recuperarRodadas, tick, type PedidoRodada } from './agendador';
 import { executarRodada, type GatilhoRodada, type ResultadoRodada } from './rodada';
 import { esperarComParada, Paradas } from './paradas';
@@ -21,7 +22,7 @@ export interface ServicoAutomacoes {
 }
 
 export function criarServicoAutomacoes(
-  deps: DepsEnvio & { adaptadores: Adaptadores; esperarRodada?: (ms: number, sinal: AbortSignal) => Promise<void>; segundoPlano?: (p: Promise<unknown>) => void; timeoutMarketplaceMs?: number; intervaloColetaMlMs?: number },
+  deps: DepsEnvio & { adaptadores: Adaptadores; esperarRodada?: (ms: number, sinal: AbortSignal) => Promise<void>; segundoPlano?: (p: Promise<unknown>) => void; timeoutMarketplaceMs?: number; intervaloColetaMlMs?: number; urlWebhookWa?: string },
 ): ServicoAutomacoes {
   const paradas = new Paradas();
   const depsRodada = { ...deps, paradas, esperarRodada: deps.esperarRodada ?? esperarComParada };
@@ -34,11 +35,13 @@ export function criarServicoAutomacoes(
   const transmissoes = () =>
     iniciarTransmissoesVencidas({ db: deps.db, chave: deps.chave, chamarTelegram: deps.chamarTelegram, agora: deps.agora, esperar: deps.esperar, segundoPlano: deps.segundoPlano });
   const convites = () => iniciarConvitesDevidos({ db: deps.db, evolution: deps.evolution, agora: deps.agora, esperar: deps.esperar, segundoPlano: deps.segundoPlano });
+  const monitor = criarMonitoramento({ db: deps.db, evolution: deps.evolution, chave: deps.chave, urlWebhook: deps.urlWebhookWa, agora: deps.agora });
+  const monitoramento = () => monitor.tick();
   const testeDiario = criarTesteDiarioMl({ db: deps.db, chave: deps.chave, adaptadores: deps.adaptadores, agora: deps.agora });
   return {
     paradas,
     rodar,
-    tick: () => tick({ db: deps.db, agora: deps.agora, enfileirarRodada: (p) => enfileirar(p), testeDiario, transmissoes, convites }),
+    tick: () => tick({ db: deps.db, agora: deps.agora, enfileirarRodada: (p) => enfileirar(p), testeDiario, transmissoes, convites, monitoramento }),
     recuperar: async () => {
       await recuperarTransmissoes(deps.db, deps.agora()).catch((e) => log.erro(`[transmissao] recuperação falhou: ${(e as Error).message}`));
       return recuperarRodadas(deps.db, deps.agora());
