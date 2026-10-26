@@ -29,6 +29,8 @@ export interface EstadoForm {
   ml_categories: CategoriaMl[];
   ml_promotion_type: TipoPromocaoMl;
   ml_require_approval: boolean;
+  /** Exigir aprovação antes de enviar (todas as lojas): nada sai sem aprovar na Produção. */
+  require_approval: boolean;
   amazon_category: string;
   keywords_required: string;
   keywords_blocked: string;
@@ -66,6 +68,7 @@ export function estadoInicial(grupo?: LinhaGrupo, destinos: string[] = []): Esta
     ml_categories: g.ml_categories ?? [],
     ml_promotion_type: g.ml_promotion_type ?? 'todas',
     ml_require_approval: g.ml_require_approval ?? true,
+    require_approval: g.require_approval ?? false,
     amazon_category: g.amazon_category ?? 'all',
     keywords_required: (g.keywords_required ?? []).join(', '),
     keywords_blocked: (g.keywords_blocked ?? []).join(', '),
@@ -125,7 +128,7 @@ export function paraCorpo(e: EstadoForm): Record<string, unknown> {
     template_preset: e.template_preset,
     image_mode: e.image_mode,
     ai_copy: false,
-    require_approval: false,
+    require_approval: e.require_approval,
     active: e.active,
     destination_ids: e.destination_ids,
   };

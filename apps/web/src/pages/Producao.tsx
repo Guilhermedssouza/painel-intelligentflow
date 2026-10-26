@@ -1,4 +1,5 @@
-import { Check, ClipboardCheck, Loader2, Pencil, SkipForward, Trash2, Undo2 } from 'lucide-react';
+import { ordenarFilaDeEnvio, type AcaoOrdemFila } from '@intelligentflow/core';
+import { ArrowDown, ArrowUp, Check, ChevronsUp, ClipboardCheck, Loader2, Pencil, SkipForward, Trash2, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { ChipLoja } from '@/components/ChipLoja';
@@ -69,6 +70,15 @@ export function Producao() {
     await recarregar();
   }
 
+  async function ordenar(item: ItemFila, acao: AcaoOrdemFila) {
+    setOcupado(item.id);
+    setAviso(null);
+    const r = await chamarWorker(`/queue/${item.id}/ordem`, { acao });
+    setOcupado(null);
+    if (!r.ok) setAviso({ tipo: 'erro', texto: r.erro });
+    await recarregar();
+  }
+
   async function remover(item: ItemFila) {
     setOcupado(item.id);
     const r = await chamarWorker(`/queue/${item.id}`, undefined, 'DELETE');
@@ -81,7 +91,8 @@ export function Producao() {
   const colunas = (dados?.grupos ?? [])
     .map((g) => {
       const meus = (dados?.itens ?? []).filter((i) => i.group_id === g.id);
-      return { grupo: g, proximos: meus.filter((i) => i.status !== 'pulado'), pulados: meus.filter((i) => i.status === 'pulado') };
+      return { grupo: g, // Mesma ordem que a rodada usa (ordem manual → aprovados → idade): o #1 daqui é o primeiro a sair.
+        proximos: ordenarFilaDeEnvio(meus.filter((i) => i.status !== 'pulado')), pulados: meus.filter((i) => i.status === 'pulado') };
     })
     .filter((c) => c.proximos.length || c.pulados.length);
 
@@ -112,6 +123,11 @@ export function Producao() {
             <CardHeader className="flex-row items-center justify-between gap-2">
               <CardTitle className="truncate">{grupo.name}</CardTitle>
               <span className="shrink-0 text-xs text-muted-foreground">
+                {grupo.require_approval && (
+                  <Badge variant="warning" className="mr-2" data-testid="selo-exige-aprovacao">
+                    Exige aprovação
+                  </Badge>
+                )}
                 {proximos.length} na fila{!grupo.active && ' · grupo pausado'}
               </span>
             </CardHeader>
@@ -125,6 +141,7 @@ export function Producao() {
                       {i.status === 'aprovado' ? 'Aprovado' : 'Pendente'}
                     </Badge>
                     {i.custom_text && <Badge variant="outline">texto editado</Badge>}
+                    {i.position != null && <Badge variant="outline">ordem manual</Badge>}
                   </div>
                   <PreviaEnvio item={i} grupo={grupo} />
                   <ConferenciaMl marketplace={i.marketplace} url={i.url} catalogo={i.ml_catalog === true} linkAfiliado={i.affiliate_url} />
@@ -134,10 +151,19 @@ export function Producao() {
                         <Undo2 /> Desaprovar
                       </Button>
                     ) : (
-                      <Button size="sm" variant="brand" onClick={() => void aprovar(i, true)} disabled={!!ocupado}>
+                      <Button size="sm" variant="brand" className={grupo.require_approval ? 'ring-2 ring-primary/40' : undefined} onClick={() => void aprovar(i, true)} disabled={!!ocupado}>
                         <Check /> Aprovar
                       </Button>
                     )}
+                    <Button size="sm" variant="outline" onClick={() => void ordenar(i, 'primeiro')} disabled={!!ocupado || posicao === 0} title="Vai para o topo: é o primeiro a sair">
+                      <ChevronsUp /> Enviar primeiro
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => void ordenar(i, 'subir')} disabled={!!ocupado || posicao === 0} aria-label={`Subir: ${i.title}`}>
+                      <ArrowUp />
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => void ordenar(i, 'descer')} disabled={!!ocupado || posicao === proximos.length - 1} aria-label={`Descer: ${i.title}`}>
+                      <ArrowDown />
+                    </Button>
                     <Button size="sm" variant="outline" onClick={() => setEditando(i)} disabled={!!ocupado}>
                       <Pencil /> Editar texto
                     </Button>

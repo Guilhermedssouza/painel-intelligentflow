@@ -1,4 +1,4 @@
-import { MARKETPLACES } from '@intelligentflow/core';
+import { MARKETPLACES, ORIGENS_ITEM, ROTULO_ORIGEM } from '@intelligentflow/core';
 import { ChevronLeft, ChevronRight, ExternalLink, History, Loader2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
@@ -23,6 +23,7 @@ interface Linha {
   status: 'enviado' | 'falhou';
   error: string | null;
   affiliate_url: string | null;
+  source: string | null;
   grupo: string | null;
   destino: string | null;
 }
@@ -46,6 +47,7 @@ export function Historico() {
   const [loja, setLoja] = useState('');
   const [grupo, setGrupo] = useState('');
   const [status, setStatus] = useState('');
+  const [origem, setOrigem] = useState('');
   const [pagina, setPagina] = useState(1);
   const [grupos, setGrupos] = useState<GrupoResumo[]>([]);
   const [dados, setDados] = useState<Pagina | null>(null);
@@ -57,7 +59,7 @@ export function Historico() {
   }, []);
 
   // Mudou um filtro: volta para a página 1.
-  useEffect(() => setPagina(1), [periodo, loja, grupo, status]);
+  useEffect(() => setPagina(1), [periodo, loja, grupo, status, origem]);
 
   useEffect(() => {
     let vivo = true;
@@ -68,6 +70,7 @@ export function Historico() {
       marketplace: loja || undefined,
       group_id: grupo || undefined,
       status: status || undefined,
+      origem: origem || undefined,
       pagina,
       por_pagina: 25,
     }).then((r) => {
@@ -80,13 +83,13 @@ export function Historico() {
     return () => {
       vivo = false;
     };
-  }, [periodo, loja, grupo, status, pagina]);
+  }, [periodo, loja, grupo, status, origem, pagina]);
 
   return (
     <>
       <PageHeader titulo="Histórico" subtitulo="Todas as ofertas enviadas." />
 
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <div className="space-y-1.5">
           <Label htmlFor="h-periodo">Período</Label>
           <Select id="h-periodo" value={periodo} onChange={(e) => setPeriodo(e.target.value as typeof periodo)}>
@@ -127,6 +130,17 @@ export function Historico() {
             <option value="falhou">Falhou</option>
           </Select>
         </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="h-origem">Origem</Label>
+          <Select id="h-origem" value={origem} onChange={(e) => setOrigem(e.target.value)}>
+            <option value="">Todas</option>
+            {ORIGENS_ITEM.map((o) => (
+              <option key={o} value={o}>
+                {ROTULO_ORIGEM[o]}
+              </option>
+            ))}
+          </Select>
+        </div>
       </div>
 
       {erro && <p className="mb-3 text-sm text-destructive">Não consegui carregar o histórico: {erro}</p>}
@@ -136,7 +150,7 @@ export function Historico() {
         <EmptyState
           icone={History}
           titulo="Nenhum disparo ainda — configure um grupo e faça um disparo manual."
-          descricao={loja || grupo || status || periodo !== 'tudo' ? 'Se você já enviou algo, tente ampliar o período ou limpar os filtros.' : undefined}
+          descricao={loja || grupo || status || origem || periodo !== 'tudo' ? 'Se você já enviou algo, tente ampliar o período ou limpar os filtros.' : undefined}
           acao={
             <Button asChild variant="outline">
               <Link to="/grupos">Ir para Grupos</Link>
@@ -156,6 +170,7 @@ export function Historico() {
                   <th className="px-3 py-2 font-medium">Loja</th>
                   <th className="px-3 py-2 font-medium">Grupo</th>
                   <th className="px-3 py-2 font-medium">Destino</th>
+                  <th className="px-3 py-2 font-medium">Origem</th>
                   <th className="px-3 py-2 font-medium">Canal</th>
                   <th className="px-3 py-2 font-medium">Status</th>
                   <th className="px-3 py-2 font-medium">Link</th>
@@ -171,6 +186,9 @@ export function Historico() {
                     <td className="px-3 py-2">{l.marketplace ? <ChipLoja marketplace={l.marketplace as never} /> : '—'}</td>
                     <td className="px-3 py-2">{l.grupo ?? <span className="text-muted-foreground">grupo removido</span>}</td>
                     <td className="px-3 py-2">{l.destino ?? <span className="text-muted-foreground">—</span>}</td>
+                    <td className="px-3 py-2" data-testid="origem">
+                      {l.source && l.source in ROTULO_ORIGEM ? <Badge variant="outline">{ROTULO_ORIGEM[l.source as keyof typeof ROTULO_ORIGEM]}</Badge> : <span className="text-muted-foreground">—</span>}
+                    </td>
                     <td className="px-3 py-2">{l.channel === 'telegram' ? 'Telegram' : 'WhatsApp'}</td>
                     <td className="max-w-56 px-3 py-2">
                       <Badge variant={l.status === 'enviado' ? 'success' : 'destructive'}>{l.status === 'enviado' ? 'Enviado' : 'Falhou'}</Badge>

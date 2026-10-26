@@ -10,12 +10,27 @@ export const CODIGOS_AVISO = {
   filaVazia: 'fila_vazia',
   mlAprovadosParados: 'ml_aprovados_parados',
   semDestinoEfetivo: 'sem_destino_efetivo',
+  aprovacaoPendente: 'aprovacao_pendente',
 } as const;
 
 /** Sem envio por tanto tempo (dentro da janela) = fila vazia. */
 export const FILA_VAZIA_MS = 6 * 60 * 60_000;
 /** Item do Mercado Livre aprovado há mais que isso sem sair = parado. */
 export const ML_APROVADO_PARADO_MS = 3 * 60 * 60_000;
+
+/** Oferta pendente em grupo que exige aprovação há mais que isso = esperando você. */
+export const APROVACAO_PENDENTE_MS = 6 * 60 * 60_000;
+
+/** `aprovacao_pendente` (5C): ofertas esperando aprovação do dono há mais de 6 h em grupo com "exigir aprovação". */
+export function aprovacaoPendente(ofertasEsperando: number): boolean {
+  return ofertasEsperando > 0;
+}
+
+export function mensagemAprovacaoPendente(total: number, grupo: string, outrosGrupos: number): string {
+  const ofertas = total === 1 ? '1 oferta esperando' : `${total} ofertas esperando`;
+  const resto = outrosGrupos > 0 ? ` (e mais ${outrosGrupos} ${outrosGrupos === 1 ? 'grupo' : 'grupos'})` : '';
+  return `${ofertas} sua aprovação no grupo "${grupo}"${resto}. Nada sai desse grupo sem você aprovar na Produção.`;
+}
 
 /** `sem_marketplace`: nenhuma loja conectada. */
 export function semMarketplace(lojasConectadas: number): boolean {

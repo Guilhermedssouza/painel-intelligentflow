@@ -175,6 +175,7 @@ export async function gravarResultado(
     erro: r.ok ? (r.aviso ?? null) : r.motivo,
     mensagemId: r.ok ? r.mensagemId : null,
     link: item.affiliate_url,
+    origem: item.source,
     agoraIso: new Date(deps.agora()).toISOString(),
     automationId: automacao?.automationId,
     runId: automacao?.runId,

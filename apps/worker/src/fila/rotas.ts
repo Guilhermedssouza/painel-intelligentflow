@@ -5,12 +5,13 @@
 // POST   /queue/:id/texto   { texto } editar o texto do item (custom_text; vazio = volta ao template do grupo)
 // POST   /queue/:id/aprovar { aprovar: true | false } pendente → aprovado / aprovado → pendente (só esses status)
 // POST   /queue/:id/pular   { pular: true | false } tirar da vez (status 'pulado') sem apagar / voltar para a fila
+// POST   /queue/:id/ordem  { acao: 'primeiro' | 'subir' | 'descer' } ordem manual da fila do grupo (pendente/aprovado)
 // DELETE /queue/:id         remover
 // POST   /queue/limpar      { escopo: 'enviados' | 'todos' }
 //
 // pg-boss fica para a Fase 4: aqui é processamento simples no processo do worker. Um envio manual por vez por conta.
 
-import { separarVariantes } from '@intelligentflow/core';
+import { ACOES_ORDEM_FILA, separarVariantes, type AcaoOrdemFila } from '@intelligentflow/core';
 import { Hono } from 'hono';
 import { contaDaRequisicao, type ComConta } from '../conta';
 import { ehUuid } from '../uuid';
@@ -20,6 +21,7 @@ import {
   finalizarItem,
   haEnvioEmAndamento,
   itemDaConta,
+  ordenarItem,
   aprovarItem,
   pularItem,
   reivindicarItem,
@@ -147,6 +149,15 @@ export function rotasFila(deps: DepsFila): Hono<ComConta> {
     if (!ehUuid(c.req.param('id'))) return c.json({ ok: false, erro: 'Item não encontrado.' }, 404);
     const ok = await aprovarItem(deps.db, contaId, c.req.param('id'), b.aprovar);
     return ok ? c.json({ ok: true }) : c.json({ ok: false, erro: b.aprovar ? 'Só dá para aprovar um item pendente.' : 'Esse item não está aprovado.' }, 409);
+  });
+
+  app.post('/queue/:id/ordem', async (c) => {
+    const contaId = contaDaRequisicao(c);
+    const b = (await c.req.json().catch(() => ({}))) as { acao?: unknown };
+    if (typeof b.acao !== 'string' || !(ACOES_ORDEM_FILA as readonly string[]).includes(b.acao)) return c.json({ ok: false, erro: 'Ação inválida.' }, 400);
+    if (!ehUuid(c.req.param('id'))) return c.json({ ok: false, erro: 'Item não encontrado.' }, 404);
+    const r = await ordenarItem(deps.db, contaId, c.req.param('id'), b.acao as AcaoOrdemFila);
+    return r === 'ok' ? c.json({ ok: true }) : c.json({ ok: false, erro: 'Item não encontrado, ou já está em envio/enviado/pulado.' }, 404);
   });
 
   app.delete('/queue/:id', async (c) => {
