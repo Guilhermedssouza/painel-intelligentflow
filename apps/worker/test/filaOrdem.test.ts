@@ -98,15 +98,17 @@ describe('POST /queue/:id/ordem', () => {
     expect([a, b, c].map((i) => t.linha(i).position)).toEqual([1, 3, 2]);
   });
 
-  it('não mexe em item de outra conta (404) nem na posição dele', async () => {
+  it('não mexe em item de outra conta (404) nem na posição dele, nem o usa como vizinho', async () => {
     const t = await montar();
     const g = await t.grupo();
-    const meu = t.item(g, 'pendente', 2);
-    const deB = t.item(g, 'pendente', 1, {}, B.conta);
+    const deB = t.item(g, 'pendente', 5, {}, B.conta); // mais antigo: viria ANTES do meu na fila misturada
+    const meu = t.item(g, 'pendente', 1);
+    const meu2 = t.item(g, 'pendente', 0.5);
     expect((await t.ordem(deB, 'primeiro')).status).toBe(404);
     expect(t.linha(deB).position ?? null).toBeNull();
-    // e o item da B não entra na lista de referência da A
-    await t.ordem(meu, 'primeiro');
+    // mover o meu item não pode renumerar nem usar o da B como vizinho
+    expect((await t.ordem(meu2, 'primeiro')).status).toBe(200);
+    expect([meu, meu2].map((i) => t.linha(i).position)).toEqual([2, 1]);
     expect(t.linha(deB).position ?? null).toBeNull();
   });
 
