@@ -1,17 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
   AGENDAMENTO_MAX_MS,
+  INTERVALO_MIN_WHATSAPP,
   INTERVALO_TRANSMISSAO,
   LIMITE_TEXTO_TRANSMISSAO,
   destinosDaTransmissao,
   statusFinalTransmissao,
   textoTransmissaoTelegram,
+  textoTransmissaoWhatsapp,
   validarTransmissao,
 } from '../src';
 
 const D1 = 'da000000-0000-4000-a000-000000000001';
 const D2 = 'da000000-0000-4000-a000-000000000002';
 const OUTRA = 'db000000-0000-4000-a000-000000000009';
+const W1 = 'dc000000-0000-4000-a000-000000000001';
 const AGORA = Date.parse('2026-10-26T12:00:00Z');
 const ctx = { destinosTelegramAtivos: new Set([D1, D2]), agoraMs: AGORA };
 
@@ -37,10 +40,30 @@ describe('validarTransmissao', () => {
     expect(validarTransmissao({ text: 'oi', destination_ids: [D1, D1] }, ctx)).toMatchObject({ ok: true, dados: { destination_ids: [D1] } });
   });
 
-  it('sem nenhum destino do Telegram ativo na conta: erro claro', () => {
+  it('sem nenhum destino ativo (nem Telegram nem WhatsApp): erro claro', () => {
     const r = validarTransmissao({ text: 'oi' }, { destinosTelegramAtivos: new Set(), agoraMs: AGORA });
     expect(r).toMatchObject({ ok: false });
-    expect(r.ok ? [] : r.erros.join(' ')).toMatch(/Telegram ativo/);
+    expect(r.ok ? [] : r.erros.join(' ')).toMatch(/Nenhum destino ativo/);
+    // Só WhatsApp na conta: vale
+    expect(validarTransmissao({ text: 'oi' }, { destinosTelegramAtivos: new Set(), destinosWhatsappAtivos: new Set([W1]), agoraMs: AGORA }).ok).toBe(true);
+  });
+
+  it('WhatsApp: aceita grupo da conta; intervalo mínimo e padrão sobem para 30 s quando algum grupo WA recebe', () => {
+    const c = { ...ctx, destinosWhatsappAtivos: new Set([W1]) };
+    // Lista vazia = todos, inclusive o grupo WA → padrão 30
+    expect(validarTransmissao({ text: 'oi' }, c)).toMatchObject({ ok: true, dados: { interval_seconds: INTERVALO_MIN_WHATSAPP } });
+    expect(validarTransmissao({ text: 'oi', destination_ids: [W1] }, c).ok).toBe(true);
+    expect(validarTransmissao({ text: 'oi', destination_ids: [W1], interval_seconds: 29 }, c)).toMatchObject({ ok: false, erros: [expect.stringMatching(/WhatsApp.*30/)] });
+    expect(validarTransmissao({ text: 'oi', interval_seconds: 10 }, c).ok).toBe(false); // todos inclui o WA
+    // Só Telegram escolhido: continua valendo o mínimo de 5 s
+    expect(validarTransmissao({ text: 'oi', destination_ids: [D1], interval_seconds: 5 }, c)).toMatchObject({ ok: true, dados: { interval_seconds: 5 } });
+    expect(validarTransmissao({ text: 'oi', destination_ids: [D1] }, c)).toMatchObject({ ok: true, dados: { interval_seconds: INTERVALO_TRANSMISSAO.padrao } });
+    // Grupo WA de outra conta não está no conjunto
+    expect(validarTransmissao({ text: 'oi', destination_ids: [OUTRA] }, c).ok).toBe(false);
+  });
+
+  it('texto do WhatsApp sai como digitado (sem escape de HTML)', () => {
+    expect(textoTransmissaoWhatsapp('*Cupom* <RELAMPAGO> & frete')).toBe('*Cupom* <RELAMPAGO> & frete');
   });
 
   it('intervalo: inteiro dentro dos limites', () => {

@@ -192,7 +192,7 @@ export function criarApp(deps: Deps): Hono {
   painel.route('/', rotasConvite({ db: deps.db, evolution: deps.evolution, agora, esperar: deps.esperarEnvio ?? esperarPadrao, segundoPlano: segundoPlanoQueRegistra(deps.segundoPlano) }));
   painel.route(
     '/',
-    rotasTransmissao({ db: deps.db, chave: deps.chave, chamarTelegram: deps.chamarTelegram, agora, esperar: deps.esperarEnvio ?? esperarPadrao, segundoPlano: segundoPlanoQueRegistra(deps.segundoPlano) }),
+    rotasTransmissao({ db: deps.db, chave: deps.chave, chamarTelegram: deps.chamarTelegram, evolution: deps.evolution, agora, esperar: deps.esperarEnvio ?? esperarPadrao, segundoPlano: segundoPlanoQueRegistra(deps.segundoPlano) }),
   );
   painel.route('/', rotasBusca({ db: deps.db, chave: deps.chave, adaptadores, agora }));
   const segundoPlano = segundoPlanoQueRegistra(deps.segundoPlano);

@@ -1,4 +1,5 @@
-// Transmissão: envia um texto para os destinos do Telegram da conta, um de cada vez, com intervalo entre eles.
+// Transmissão: envia um texto para os destinos da conta (Telegram e grupos do WhatsApp), um de cada vez, com intervalo
+// entre eles.
 // "Enviar agora" roda em segundo plano a partir da rota; a agendada é pega pelo tick do agendador (uma vez só: a troca
 // de status agendada → enviando é condicional, então dois ticks nunca enviam a mesma transmissão).
 
@@ -6,11 +7,13 @@ import {
   destinosDaTransmissao,
   statusFinalTransmissao,
   textoTransmissaoTelegram,
+  textoTransmissaoWhatsapp,
   type ResultadoDestinoTransmissao,
 } from '@intelligentflow/core';
 import { decifrar } from '../cripto';
-import { canalTelegram, checar, type Db, type Destino } from '../db';
+import { canalTelegram, checar, whatsappPorConta, type Db, type Destino } from '../db';
 import { log } from '../log';
+import { ErroEvolution, traduzirErroEvolution, type ApiEvolution } from '../whatsapp/evolution';
 import type { ChamarTelegram } from '../telegram/api';
 import { enviarParaDestino } from '../telegram/envio';
 import { contextoToken } from '../telegram/rotas';
@@ -19,6 +22,8 @@ export interface DepsTransmissao {
   db: Db;
   chave: Buffer;
   chamarTelegram: ChamarTelegram;
+  /** undefined = WhatsApp não configurado no worker: grupos do WhatsApp falham com o motivo. */
+  evolution?: ApiEvolution;
   agora: () => number;
   /** Espera entre um destino e o próximo (o teste troca por uma que só registra). */
   esperar: (ms: number) => Promise<void>;
@@ -38,16 +43,17 @@ export interface LinhaTransmissao {
 
 const COLUNAS = 'id, account_id, text, destination_ids, scheduled_at, interval_seconds, status';
 
-/** Destinos do Telegram ATIVOS da conta. */
-export async function destinosTelegramAtivos(db: Db, contaId: string): Promise<Destino[]> {
+/** Destinos ATIVOS da conta que recebem transmissão: primeiro os do Telegram, depois os grupos do WhatsApp (por nome). */
+export async function destinosAtivosTransmissao(db: Db, contaId: string): Promise<Destino[]> {
   const r = await db
     .from('destinations')
     .select('id, channel, external_id, name, active')
     .eq('account_id', contaId)
-    .eq('channel', 'telegram')
+    .in('channel', ['telegram', 'whatsapp'])
     .eq('active', true)
     .order('name');
-  return checar(r) as Destino[];
+  const todos = checar(r) as Destino[];
+  return [...todos.filter((d) => d.channel === 'telegram'), ...todos.filter((d) => d.channel === 'whatsapp')];
 }
 
 /**
@@ -70,26 +76,54 @@ export async function executarTransmissao(deps: DepsTransmissao, t: LinhaTransmi
   const resultados: ResultadoDestinoTransmissao[] = [];
   const agoraIso = () => new Date(deps.agora()).toISOString();
   try {
-    const canal = await canalTelegram(deps.db, contaId);
-    const token = canal?.token ? decifrar(canal.token, deps.chave, contextoToken(contaId)) : null;
-    const destinos = destinosDaTransmissao(t.destination_ids ?? [], await destinosTelegramAtivos(deps.db, contaId));
-    if (!token || destinos.length === 0) {
-      const erro = !token ? 'O bot do Telegram não está conectado.' : 'Nenhum dos destinos escolhidos está ativo.';
-      await gravar(deps.db, contaId, t.id, { status: 'falhou', results: [{ destination_id: '', nome: '', ok: false, erro, em: agoraIso() }], sent_at: agoraIso() });
+    const destinos = destinosDaTransmissao(t.destination_ids ?? [], await destinosAtivosTransmissao(deps.db, contaId));
+    if (destinos.length === 0) {
+      await gravar(deps.db, contaId, t.id, {
+        status: 'falhou',
+        results: [{ destination_id: '', nome: '', ok: false, erro: 'Nenhum dos destinos escolhidos está ativo.', em: agoraIso() }],
+        sent_at: agoraIso(),
+      });
       return;
     }
-    const texto = textoTransmissaoTelegram(t.text);
+    // Credenciais só do canal que vai ser usado. Canal desconectado: os destinos dele falham com o motivo; os outros saem.
+    let token: string | null = null;
+    if (destinos.some((d) => d.channel === 'telegram')) {
+      const canal = await canalTelegram(deps.db, contaId);
+      token = canal?.token ? decifrar(canal.token, deps.chave, contextoToken(contaId)) : null;
+    }
+    let instancia: string | null = null;
+    let motivoWa = 'O WhatsApp não está configurado no servidor.';
+    if (destinos.some((d) => d.channel === 'whatsapp') && deps.evolution) {
+      const wa = await whatsappPorConta(deps.db, contaId);
+      if (wa && wa.status === 'conectado') instancia = wa.instancia;
+      else motivoWa = 'O WhatsApp está desconectado. Conecte em Canais.';
+    }
+    const textoTg = textoTransmissaoTelegram(t.text);
+    const textoWa = textoTransmissaoWhatsapp(t.text);
+
     for (const [i, d] of destinos.entries()) {
       if (i > 0) await deps.esperar(t.interval_seconds * 1000);
+      const nome = d.name ?? d.external_id;
       let r: ResultadoDestinoTransmissao;
       try {
-        const env = await enviarParaDestino({ db: deps.db, chamar: deps.chamarTelegram, contaId, token }, d, { texto });
-        r = env.ok
-          ? { destination_id: d.id, nome: d.name ?? d.external_id, ok: true, em: agoraIso() }
-          : { destination_id: d.id, nome: d.name ?? d.external_id, ok: false, erro: env.erro, em: agoraIso() };
+        if (d.channel === 'whatsapp') {
+          if (!instancia || !deps.evolution) r = { destination_id: d.id, nome, ok: false, erro: motivoWa, em: agoraIso() };
+          else {
+            await deps.evolution.enviarTexto(instancia, d.external_id, textoWa, { previa: true });
+            r = { destination_id: d.id, nome, ok: true, em: agoraIso() };
+          }
+        } else if (!token) {
+          r = { destination_id: d.id, nome, ok: false, erro: 'O bot do Telegram não está conectado.', em: agoraIso() };
+        } else {
+          const env = await enviarParaDestino({ db: deps.db, chamar: deps.chamarTelegram, contaId, token }, d, { texto: textoTg });
+          r = env.ok ? { destination_id: d.id, nome, ok: true, em: agoraIso() } : { destination_id: d.id, nome, ok: false, erro: env.erro, em: agoraIso() };
+        }
       } catch (e) {
-        r = { destination_id: d.id, nome: d.name ?? d.external_id, ok: false, erro: 'Erro inesperado ao enviar (veja os logs do worker).', em: agoraIso() };
-        log.erro(`[transmissao] conta=${contaId} transmissao=${t.id} destino=${d.id}: ${(e as Error).name}: ${(e as Error).message}`);
+        if (e instanceof ErroEvolution) r = { destination_id: d.id, nome, ok: false, erro: traduzirErroEvolution(e), em: agoraIso() };
+        else {
+          r = { destination_id: d.id, nome, ok: false, erro: 'Erro inesperado ao enviar (veja os logs do worker).', em: agoraIso() };
+          log.erro(`[transmissao] conta=${contaId} transmissao=${t.id} destino=${d.id}: ${(e as Error).name}: ${(e as Error).message}`);
+        }
       }
       resultados.push(r);
       await gravar(deps.db, contaId, t.id, { results: resultados }).catch(() => undefined);

@@ -10,7 +10,7 @@ import { Hono } from 'hono';
 import { contaDaRequisicao, type ComConta } from '../conta';
 import { checar } from '../db';
 import { ehUuid } from '../uuid';
-import { destinosTelegramAtivos, executarTransmissao, type DepsTransmissao, type LinhaTransmissao } from './servico';
+import { destinosAtivosTransmissao, executarTransmissao, type DepsTransmissao, type LinhaTransmissao } from './servico';
 
 const COLUNAS = 'id, account_id, text, destination_ids, scheduled_at, interval_seconds, status';
 
@@ -20,8 +20,12 @@ export function rotasTransmissao(deps: DepsTransmissao): Hono<ComConta> {
   app.post('/transmissoes', async (c) => {
     const contaId = contaDaRequisicao(c);
     const corpo = await c.req.json().catch(() => null);
-    const ativos = await destinosTelegramAtivos(deps.db, contaId);
-    const v = validarTransmissao(corpo, { destinosTelegramAtivos: new Set(ativos.map((d) => d.id)), agoraMs: deps.agora() });
+    const ativos = await destinosAtivosTransmissao(deps.db, contaId);
+    const v = validarTransmissao(corpo, {
+      destinosTelegramAtivos: new Set(ativos.filter((d) => d.channel === 'telegram').map((d) => d.id)),
+      destinosWhatsappAtivos: new Set(ativos.filter((d) => d.channel === 'whatsapp').map((d) => d.id)),
+      agoraMs: deps.agora(),
+    });
     if (!v.ok) return c.json({ ok: false, erro: v.erros[0], erros: v.erros }, 400);
 
     const agora = !v.dados.scheduled_at;
