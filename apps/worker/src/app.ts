@@ -10,6 +10,7 @@ import { rotasManual } from './manual/rotas';
 import { rotasGrupos } from './grupos/rotas';
 import { rotasHistorico } from './historico/rotas';
 import { rotasTransmissao } from './transmissao/rotas';
+import { rotasConvite } from './convite/rotas';
 import { rotasLinks } from './links/rotas';
 import { rotasRedirect } from './links/redirect';
 import { rotasPaginasPonte } from './links/rotasPaginas';
@@ -187,6 +188,7 @@ export function criarApp(deps: Deps): Hono {
   const adaptadores = deps.adaptadores ?? criarAdaptadores();
   painel.route('/', rotasMarketplaces({ db: deps.db, chave: deps.chave, adaptadores, agora }));
   painel.route('/', rotasGrupos({ db: deps.db, agora }));
+  painel.route('/', rotasConvite({ db: deps.db, evolution: deps.evolution, agora, esperar: deps.esperarEnvio ?? esperarPadrao, segundoPlano: segundoPlanoQueRegistra(deps.segundoPlano) }));
   painel.route(
     '/',
     rotasTransmissao({ db: deps.db, chave: deps.chave, chamarTelegram: deps.chamarTelegram, agora, esperar: deps.esperarEnvio ?? esperarPadrao, segundoPlano: segundoPlanoQueRegistra(deps.segundoPlano) }),

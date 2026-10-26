@@ -48,6 +48,8 @@ export interface DepsAgendador {
   testeDiario?: () => Promise<void>;
   /** Transmissões agendadas que venceram (enviadas em segundo plano, sem segurar o tick). Ausente = não verifica. */
   transmissoes?: () => Promise<unknown>;
+  /** Convites automáticos na hora marcada (enviados em segundo plano). Ausente = não verifica. */
+  convites?: () => Promise<unknown>;
 }
 
 export const CODIGO_ALERTA_WA = 'wa_desconectado';
@@ -86,6 +88,7 @@ export async function tick(deps: DepsAgendador): Promise<{ enfileiradas: PedidoR
   await monitorarWhatsapp(deps).catch((e) => log.erro(`[agendador] monitor do WhatsApp: ${(e as Error).message}`));
   await deps.testeDiario?.().catch((e) => log.erro(`[agendador] teste diário das credenciais: ${(e as Error).message}`));
   await deps.transmissoes?.().catch((e) => log.erro(`[agendador] transmissões agendadas: ${(e as Error).message}`));
+  await deps.convites?.().catch((e) => log.erro(`[agendador] convites: ${(e as Error).message}`));
   return { enfileiradas };
 }
 

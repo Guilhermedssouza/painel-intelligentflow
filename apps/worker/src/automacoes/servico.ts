@@ -6,6 +6,7 @@ import { log } from '../log';
 import type { Adaptadores } from '../marketplaces/registro';
 import { criarTesteDiarioMl } from '../marketplaces/sessaoMl';
 import { iniciarTransmissoesVencidas, recuperarTransmissoes } from '../transmissao/servico';
+import { iniciarConvitesDevidos } from '../convite/servico';
 import { recuperarRodadas, tick, type PedidoRodada } from './agendador';
 import { executarRodada, type GatilhoRodada, type ResultadoRodada } from './rodada';
 import { esperarComParada, Paradas } from './paradas';
@@ -32,11 +33,12 @@ export function criarServicoAutomacoes(
   };
   const transmissoes = () =>
     iniciarTransmissoesVencidas({ db: deps.db, chave: deps.chave, chamarTelegram: deps.chamarTelegram, agora: deps.agora, esperar: deps.esperar, segundoPlano: deps.segundoPlano });
+  const convites = () => iniciarConvitesDevidos({ db: deps.db, evolution: deps.evolution, agora: deps.agora, esperar: deps.esperar, segundoPlano: deps.segundoPlano });
   const testeDiario = criarTesteDiarioMl({ db: deps.db, chave: deps.chave, adaptadores: deps.adaptadores, agora: deps.agora });
   return {
     paradas,
     rodar,
-    tick: () => tick({ db: deps.db, agora: deps.agora, enfileirarRodada: (p) => enfileirar(p), testeDiario, transmissoes }),
+    tick: () => tick({ db: deps.db, agora: deps.agora, enfileirarRodada: (p) => enfileirar(p), testeDiario, transmissoes, convites }),
     recuperar: async () => {
       await recuperarTransmissoes(deps.db, deps.agora()).catch((e) => log.erro(`[transmissao] recuperação falhou: ${(e as Error).message}`));
       return recuperarRodadas(deps.db, deps.agora());

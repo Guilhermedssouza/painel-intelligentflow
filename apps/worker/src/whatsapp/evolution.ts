@@ -65,8 +65,10 @@ export interface ApiEvolution {
   infoConvite(nome: string, codigo: string): Promise<ConviteEvolution>;
   /** GET /group/acceptInviteCode/{instance}?inviteCode= */
   aceitarConvite(nome: string, codigo: string): Promise<{ groupJid: string | null }>;
-  /** POST /message/sendText/{instance} */
-  enviarTexto(nome: string, numero: string, texto: string): Promise<void>;
+  /** GET /group/inviteCode/{instance}?groupJid= → link oficial de convite (o número precisa ser admin do grupo). */
+  linkConvite(nome: string, groupJid: string): Promise<string | null>;
+  /** POST /message/sendText/{instance}. `previa`: o WhatsApp monta a prévia do primeiro link (padrão: sem prévia). */
+  enviarTexto(nome: string, numero: string, texto: string, opcoes?: { previa?: boolean }): Promise<void>;
   /** POST /message/sendMedia/{instance}: imagem pela URL, com legenda (opcional). */
   enviarImagem(nome: string, numero: string, imagem: { url: string; legenda?: string }): Promise<{ id: string | null }>;
 }
@@ -220,8 +222,13 @@ export function criarApiEvolution(opcoes: { url: string; apiKey: string; fetchFn
       return { groupJid: typeof r?.groupJid === 'string' ? r.groupJid : null };
     },
 
-    async enviarTexto(nome, numero, texto) {
-      await chamar('POST', `/message/sendText/${inst(nome)}`, { number: numero, text: texto, linkPreview: false }, 60_000);
+    async linkConvite(nome, groupJid) {
+      const r = await chamar<{ inviteUrl?: unknown }>('GET', `/group/inviteCode/${inst(nome)}?groupJid=${encodeURIComponent(groupJid)}`);
+      return typeof r?.inviteUrl === 'string' ? r.inviteUrl : null;
+    },
+
+    async enviarTexto(nome, numero, texto, opcoes) {
+      await chamar('POST', `/message/sendText/${inst(nome)}`, { number: numero, text: texto, linkPreview: opcoes?.previa === true }, 60_000);
     },
 
     async enviarImagem(nome, numero, imagem) {

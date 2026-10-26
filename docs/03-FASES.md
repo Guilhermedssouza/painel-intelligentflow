@@ -315,6 +315,15 @@ Aceite da Fase 4:
   - [20/10] **Dashboard: "Pendências para começar"** (loja, WhatsApp, grupo) e **bloco de avisos**.
   - [20/10] **Central de ajuda / Blog "Dicas e tutoriais"** (`/ajuda`, Markdown no repo, texto nosso) ligada no rodapé e nos "Onde encontrar…" dos modais. Ver `01` §20.1.
 
+### Convite Automático (resto da Fase 5) — 26/10/2026 (código e testes; tela só com typecheck e build)
+- [x] Endpoint da Evolution **confirmado ao vivo** (26/10, pela VPS, só leitura): `GET /group/inviteCode/{instance}?groupJid=<jid>` → `{ inviteUrl: "https://chat.whatsapp.com/…", inviteCode }`. O número precisa ser admin do grupo.
+- [x] `packages/core/src/convite.ts`: `validarConvite` (grupos de WhatsApp ativos da conta, mensagem 1–1000 com `{link}` obrigatório, imagem https opcional, intervalo 30–600 s, horas 0–23; ligado exige grupo e hora), `montarMensagemConvite`, `linkConviteValido` (só `https://chat.whatsapp.com/<código>`), `vagaConvite` (hora de Brasília → "AAAA-MM-DDTHH").
+- [x] Worker: `POST /convite` (salva, upsert por conta), `POST /convite/enviar-agora` (1 por minuto por conta). Tick do agendador: conta com convite ligado e hora marcada → reivindica a vaga (`last_slot`, troca condicional) e envia em segundo plano: um grupo por vez, com o intervalo; texto com prévia do link, ou imagem com o convite na legenda. Resultado por grupo em `last_results`.
+- [x] Tela Convite Automático: Ativo, grupos, mensagem com "Adicionar tag {link}", imagem (URL), intervalo, 24 horários + Marcar todos, Salvar e "Salvar e enviar agora", último resultado.
+- [x] Migration **0014**: `image_url`, `last_slot` (not null default ''), `last_run_at`, `last_results`, índice dos ativos, escrita revogada do navegador.
+- Decisões: imagem por URL colada (sem upload/Storage nesta fase); convite **não** conta nos tetos anti-ban das rodadas (é 1–2 por dia); sem conferir se o bot é admin antes (a Evolution recusa e o motivo fica no resultado).
+- Mutações (todas pegas): vaga sem troca condicional; link sem validação; grupos sem filtro de conta; sem intervalo; ignorar WhatsApp desconectado; sem exigir `{link}`; sem fuso de Brasília.
+
 Aceite:
 - [x] Item editado na Produção sai exatamente como no preview (teste automatizado acima; falta conferir uma vez no canal real).
 - [ ] Convite sai nos horários marcados, com o link certo de cada grupo.
