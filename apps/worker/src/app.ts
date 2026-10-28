@@ -35,6 +35,7 @@ import { rotasWebhookWa } from './whatsapp/webhook';
 export const ORIGENS_PADRAO = [
   'https://painel-intelligentflow.netlify.app',
   'https://painel.intelligentflow.app.br',
+  'https://intelligentflow.apponline.app.br',
   'http://localhost:5173',
 ];
 

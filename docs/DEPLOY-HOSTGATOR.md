@@ -1,5 +1,7 @@
 # Painel na Hostgator (painel.intelligentflow.app.br)
 
+> **Decisão de 28/10/2026:** o endereço em uso é `https://intelligentflow.apponline.app.br` (o dono optou por mantê-lo). O `painel.intelligentflow.app.br` continua liberado (DNS, CORS, Supabase) como reserva. Risco aceito: `apponline.app.br` não é um domínio do dono; se mudar ou sair do ar, painel e links dos anúncios caem. Supabase: Site URL = `https://intelligentflow.apponline.app.br`; Redirect URLs com os dois endereços + localhost.
+
 O painel é um site estático (Vite). Na Hostgator ele roda como arquivos comuns; o worker, o Supabase e o WhatsApp continuam onde estão (VPS e Supabase). **Nada do worker muda de lugar.**
 
 Criado em 28/10/2026 porque o Netlify pausou os deploys de produção por falta de créditos. O que foi testado e o que não foi está no fim.
