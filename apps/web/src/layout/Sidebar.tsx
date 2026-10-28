@@ -1,5 +1,5 @@
 import { temRecurso } from '@intelligentflow/core';
-import { ChevronRight, Lock, LogOut, MessageCircle, Puzzle } from 'lucide-react';
+import { ChevronRight, LifeBuoy, Lock, LogOut, MessageCircle, Puzzle } from 'lucide-react';
 import { Link, NavLink } from 'react-router';
 import { nomeDoUsuario, useAuth } from '@/auth/AuthProvider';
 import { Wordmark } from '@/components/Wordmark';
@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useCriticosAbertos } from '@/lib/avisos';
 import { MENU } from '@/lib/menu';
+import { SUPORTE } from '@/lib/suporte';
 import { cn } from '@/lib/utils';
 
 export function Sidebar({ aoNavegar }: { aoNavegar?: () => void }) {
@@ -71,11 +72,28 @@ export function Sidebar({ aoNavegar }: { aoNavegar?: () => void }) {
           <span className="flex-1">Extensão do Chrome</span>
           <ChevronRight className="size-4 opacity-60" />
         </Link>
-        <div className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm">
+        <Link
+          to="/ajuda"
+          onClick={aoNavegar}
+          className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:bg-secondary"
+        >
+          <LifeBuoy className="size-4 text-brand-cyan" />
+          <span className="flex-1">Dicas e tutoriais</span>
+          <ChevronRight className="size-4 opacity-60" />
+        </Link>
+        <a
+          href={SUPORTE.link}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:bg-secondary"
+        >
           <MessageCircle className="size-4 text-success" />
-          <span className="flex-1">Suporte via WhatsApp</span>
-          <span className="text-[11px] text-muted-foreground">em breve</span>
-        </div>
+          <span className="min-w-0 flex-1">
+            <span className="block">Suporte via WhatsApp</span>
+            <span className="block text-[11px] text-muted-foreground">{SUPORTE.numeroFormatado}</span>
+          </span>
+          <ChevronRight className="size-4 opacity-60" />
+        </a>
         <div className="flex items-center justify-between gap-2 px-1 pt-1">
           <Badge variant="brand">{auth.conta?.plano?.name ?? '—'}</Badge>
           <Link to="/planos" onClick={aoNavegar} className="text-xs font-medium text-primary hover:underline">

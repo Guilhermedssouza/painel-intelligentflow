@@ -1,6 +1,7 @@
 import { formatarPreco, LOJAS_DISPARO_MANUAL, marketplaceInfo, type LinhaFila } from '@intelligentflow/core';
 import { Link2, ListPlus, Loader2, Search, Send } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router';
 import { ChipLoja } from '@/components/ChipLoja';
 import { EmptyState } from '@/components/EmptyState';
 import { PageHeader } from '@/components/PageHeader';
@@ -253,6 +254,11 @@ export function Disparar() {
             <Button variant="brand" onClick={() => void disparar(true)} disabled={!escolhidosLista.length || !!enviando || criados.length > 0}>
               {enviando === 'agora' ? <Loader2 className="animate-spin" /> : <Send />} Disparar agora
             </Button>
+            {criados.length > 0 && (
+              <Button asChild variant="ghost">
+                <Link to="/historico">Ver no Histórico →</Link>
+              </Button>
+            )}
           </div>
         </div>
       )}

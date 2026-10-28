@@ -1,6 +1,7 @@
 import { marketplaceAtivo, type MarketplaceInfo } from '@intelligentflow/core';
 import { ChevronDown, ExternalLink, Loader2, ShieldCheck } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'react-router';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
@@ -10,6 +11,13 @@ import { formatarDataHora } from '@/lib/datas';
 import { chamarWorker } from '@/lib/worker';
 import { Mensagem } from './Mensagem';
 import type { Aviso, StatusLoja } from './tipos';
+
+// Artigo da Central de ajuda com o passo a passo completo de cada loja (src/ajuda).
+const ARTIGO_DA_LOJA: Record<string, string> = {
+  shopee: 'conectar-shopee',
+  aliexpress: 'conectar-aliexpress',
+  mercadolivre: 'conectar-mercado-livre',
+};
 
 const CLASSE_TEXTAREA =
   'flex min-h-20 w-full rounded-md border border-input bg-transparent px-3 py-2 font-mono text-base shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 md:text-sm';
@@ -137,6 +145,11 @@ export function ModalCredencial({
                 <li key={p}>{p}</li>
               ))}
             </ol>
+          )}
+          {ARTIGO_DA_LOJA[loja.id] && (
+            <Link to={`/ajuda/${ARTIGO_DA_LOJA[loja.id]}`} target="_blank" className="mt-1 inline-block text-xs text-muted-foreground hover:text-foreground hover:underline">
+              Guia completo na Central de ajuda →
+            </Link>
           )}
         </div>
 

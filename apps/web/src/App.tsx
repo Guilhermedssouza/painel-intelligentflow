@@ -2,6 +2,7 @@ import { createBrowserRouter, RouterProvider } from 'react-router';
 import { AuthProvider } from '@/auth/AuthProvider';
 import { RequireAuth, SomenteDeslogado } from '@/auth/RequireAuth';
 import { AppLayout } from '@/layout/AppLayout';
+import { Ajuda, ArtigoAjuda } from '@/pages/Ajuda';
 import { Automacoes } from '@/pages/Automacoes';
 import { Campanhas } from '@/pages/Campanhas';
 import { Canais } from '@/pages/Canais';
@@ -39,6 +40,8 @@ const router = createBrowserRouter([
     ],
   },
   { path: '/redefinir-senha', element: <RedefinirSenha /> },
+  { path: '/ajuda', element: <Ajuda /> },
+  { path: '/ajuda/:slug', element: <ArtigoAjuda /> },
   {
     element: <RequireAuth />,
     children: [

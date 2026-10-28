@@ -10,7 +10,23 @@ import { fileURLToPath } from 'node:url';
 
 const raiz = dirname(dirname(fileURLToPath(import.meta.url)));
 const dist = join(raiz, 'dist');
-const env = process.env;
+// Build local (sem Netlify): as variáveis VITE_* podem estar em apps/web/.env.local ou apps/web/.env.
+// O que já vem do ambiente (Netlify) tem prioridade.
+function lerArquivoEnv(caminho) {
+  try {
+    const saida = {};
+    for (const linha of readFileSync(caminho, 'utf8').split(/\r?\n/)) {
+      const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(linha);
+      if (!m || linha.trim().startsWith('#')) continue;
+      saida[m[1]] = m[2].replace(/^(['"])(.*)\1$/, '$2');
+    }
+    return saida;
+  } catch {
+    return {};
+  }
+}
+const pastaWeb = join(raiz, '..', 'web');
+const env = { ...lerArquivoEnv(join(pastaWeb, '.env')), ...lerArquivoEnv(join(pastaWeb, '.env.local')), ...process.env };
 
 const origem = (url, padrao) => {
   try {

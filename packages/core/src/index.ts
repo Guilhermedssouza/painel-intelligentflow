@@ -19,3 +19,5 @@ export * from './urlProduto';
 export * from './avisos';
 export * from './links';
 export * from './paginaPonte';
+export * from './suporte';
+export * from './ajudaMarkdown';

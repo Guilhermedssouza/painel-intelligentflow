@@ -10,3 +10,6 @@ coverage/
 
 # Extensão montada no build do painel (apps/extension/scripts/build.mjs)
 apps/web/public/extensao/
+
+# ZIP do painel para a Hostgator (gerado por pnpm build:hostgator)
+painel-hostgator.zip

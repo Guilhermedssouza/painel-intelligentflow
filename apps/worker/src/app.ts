@@ -32,7 +32,11 @@ import { rotasWhatsapp } from './whatsapp/rotas';
 import { rotasWebhookWa } from './whatsapp/webhook';
 
 /** Só o painel (produção e dev local) chama o worker pelo navegador. */
-export const ORIGENS_PADRAO = ['https://painel-intelligentflow.netlify.app', 'http://localhost:5173'];
+export const ORIGENS_PADRAO = [
+  'https://painel-intelligentflow.netlify.app',
+  'https://painel.intelligentflow.app.br',
+  'http://localhost:5173',
+];
 
 export interface Deps {
   db: Db;
