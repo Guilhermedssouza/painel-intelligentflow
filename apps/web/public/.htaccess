@@ -11,6 +11,10 @@
   RewriteCond %{HTTP:X-Forwarded-Proto} !=https
   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 
+  # /extensao é rota do painel E nome da pasta com o ZIP da extensão: sem esta regra o Apache vê a pasta, não acha index e responde 403.
+  # O ZIP (/extensao/intelligentflow-extensao.zip) continua sendo servido como arquivo.
+  RewriteRule ^extensao/?$ /index.html [L]
+
   # Arquivos e pastas que existem (assets, extensão, favicon) são servidos como estão
   RewriteCond %{REQUEST_FILENAME} -f [OR]
   RewriteCond %{REQUEST_FILENAME} -d
