@@ -13,6 +13,7 @@ export const HOSTS_DESTINO_PERMITIDOS = [
   'instagram.com',
   'www.instagram.com',
   'painel-intelligentflow.netlify.app',
+  'painel.intelligentflow.app.br',
 ] as const;
 
 export const ROTACOES_LINK = ['unico', 'aleatorio'] as const;

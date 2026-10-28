@@ -42,6 +42,7 @@ describe('validarDestino (allowlist anti-phishing)', () => {
     'https://instagram.com/ofertas',
     'https://www.instagram.com/ofertas',
     'https://painel-intelligentflow.netlify.app/x',
+    'https://painel.intelligentflow.app.br/x',
     'https://T.ME/ofertasbr',
   ])('aceita %s', (u) => {
     expect(validarDestino(url(u)).ok).toBe(true);
@@ -58,6 +59,8 @@ describe('validarDestino (allowlist anti-phishing)', () => {
     'javascript:alert(1)',
     'https://go.intelligentflow.app.br/outro',
     'https://intelligentflow.app.br/x',
+    'https://painel.intelligentflow.app.br.evil.com/x',
+    'https://outro.painel.intelligentflow.app.br/x',
     'https://shopee.com.br/produto',
     'https://mercadolivre.com.br/x',
     'ftp://t.me/x',

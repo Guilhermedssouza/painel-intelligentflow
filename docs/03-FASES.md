@@ -512,6 +512,16 @@ Página exibida antes do grupo, ligada a um Link Inteligente (`go.<host>/<slug>`
 - Meta Ads (OAuth, importação diária de gasto).
 - Campanhas e Visão Business (custo por entrada = gasto ÷ entradas monitoradas no período). Deixar claro na tela que a atribuição é aproximada.
 
+## Fases finais — suporte, Central de ajuda e Hostgator (28/10/2026)
+Backup antes de começar: `main` em `ef397e2` (merge do #33). Trabalho em branch própria; a `main` não foi tocada. Código e testes; login real, Supabase, VPS e Hostgator não foram alcançados.
+- [x] **Suporte no rodapé do menu.** O card "em breve" virou link `wa.me` com mensagem pronta e o número visível. Número: `VITE_SUPORTE_WHATSAPP` (opcional) ou o da empresa, 24 99951-2371 (decisão de 20/10). Número inválido na variável cai no padrão. `core/src/suporte.ts` com teste.
+- [x] **Central de ajuda `/ajuda` (pública).** 10 artigos em `apps/web/src/ajuda/*.md` (primeiros passos, Shopee, AliExpress, Mercado Livre, Telegram, WhatsApp, primeiro grupo, automação, "não está postando", extensão). Leitor de Markdown próprio e seguro em `core/src/ajudaMarkdown.ts` (só https, rota interna e âncora; HTML no texto continua texto). Card "Dicas e tutoriais" no menu; os modais de Shopee, AliExpress e Mercado Livre apontam para o artigo. Texto nosso.
+- [x] **Dashboard "Pendências para começar"** já existia (conferido no código e na tela).
+- [x] **Disparar:** botão "Ver no Histórico" depois de enviar ou colocar na fila.
+- [x] **Hostgator:** `apps/web/public/.htaccess`, `pnpm build:hostgator` (gera `painel-hostgator.zip`), build da extensão lê `apps/web/.env.local`, CORS do worker e lista de destinos dos links liberam `painel.intelligentflow.app.br`. Guia: `docs/DEPLOY-HOSTGATOR.md`.
+- Já existia e não foi refeito: interruptor "Exigir aprovação" no grupo (5C) e origem no Histórico.
+- **Não feito, de propósito:** (1) nomes das categorias do Mercado Livre: a lista oficial não é alcançável daqui e um nome errado para um código faz o hub devolver "mais vendidos gerais" sem aviso; falta o dono colar o JSON de `https://api.mercadolibre.com/sites/MLB/categories` aberto no navegador. (2) clique do botão da Página Ponte: exige coluna nova em `link_clicks` e filtro em todas as contagens atuais. (3) card de imagem Playwright e imagem no Convite: o dono descartou em 28/10 e em 26/10.
+
 ## Fase 10 — Venda: planos, limites e cobrança
 - Limites por plano aplicados no banco (trigger/função) e na interface (cadeados, "x / y").
 - Tela Planos (mensal/anual), teste de 7 dias, cobrança (Mercado Pago ou Stripe — decidir aqui), webhooks de pagamento, bloqueio ao vencer.

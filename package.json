@@ -10,6 +10,8 @@
     "dev:worker": "pnpm --filter @intelligentflow/worker dev",
     "build": "pnpm -r build",
     "test": "pnpm -r test",
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck",
+    "build:painel": "pnpm --filter @intelligentflow/web build",
+    "build:hostgator": "pnpm build:painel && node apps/extension/scripts/empacotar-painel.mjs"
   }
 }

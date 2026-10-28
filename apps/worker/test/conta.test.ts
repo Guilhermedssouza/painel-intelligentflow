@@ -144,6 +144,26 @@ describe('CORS', () => {
     expect(r.headers.get('access-control-allow-origin')).toBe('https://painel-intelligentflow.netlify.app');
   });
 
+  it('libera o painel na Hostgator (painel.intelligentflow.app.br)', async () => {
+    const { app } = cenario();
+    const r = await app.request('/telegram/conectar', {
+      method: 'OPTIONS',
+      headers: { origin: 'https://painel.intelligentflow.app.br', 'access-control-request-method': 'POST' },
+    });
+    expect(r.headers.get('access-control-allow-origin')).toBe('https://painel.intelligentflow.app.br');
+  });
+
+  it('não libera um site parecido com o do painel', async () => {
+    const { app } = cenario();
+    for (const origin of ['https://painel.intelligentflow.app.br.falso.com', 'https://falso-painel.intelligentflow.app.br', 'http://painel.intelligentflow.app.br']) {
+      const r = await app.request('/telegram/conectar', {
+        method: 'OPTIONS',
+        headers: { origin, 'access-control-request-method': 'POST' },
+      });
+      expect(r.headers.get('access-control-allow-origin')).not.toBe(origin);
+    }
+  });
+
   it('libera o localhost:5173', async () => {
     const { app } = cenario();
     const r = await app.request('/telegram/conectar', {
