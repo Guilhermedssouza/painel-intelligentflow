@@ -522,6 +522,16 @@ Backup antes de começar: `main` em `ef397e2` (merge do #33). Trabalho em branch
 - Já existia e não foi refeito: interruptor "Exigir aprovação" no grupo (5C) e origem no Histórico.
 - **Não feito, de propósito:** (1) nomes das categorias do Mercado Livre: a lista oficial não é alcançável daqui e um nome errado para um código faz o hub devolver "mais vendidos gerais" sem aviso; falta o dono colar o JSON de `https://api.mercadolibre.com/sites/MLB/categories` aberto no navegador. (2) clique do botão da Página Ponte: exige coluna nova em `link_clicks` e filtro em todas as contagens atuais. (3) card de imagem Playwright e imagem no Convite: o dono descartou em 28/10 e em 26/10.
 
+## Administração da plataforma e plano Cortesia (28/10/2026) — código pronto, falta migration e deploy
+Pedido do dono (fora do roteiro numerado): criar a conta de outra pessoa (um amigo, sem cobrança) e controlar o plano dela pelo painel, sem que ela veja a administração. Detalhes e operação: `docs/ADMINISTRACAO.md`.
+- [x] `packages/core/src/admin.ts` (com teste): planos atribuíveis (o Dono nunca), validação de e-mail, senha (10 a 72 bytes) e nome, e gerador de senha sem viés.
+- [x] Migration 0017: `platform_admins` (RLS; o painel só lê a própria linha; escrita revogada), `admin_log` (RLS sem policy, ninguém lê pelo navegador) e plano `cortesia` (igual ao Dono, fora da lista à venda). O dono entra em `platform_admins` pelo e-mail.
+- [x] Worker `src/admin/`: `GET /admin/contas`, `POST /admin/contas` (cria usuário no Supabase Auth com e-mail já confirmado e aplica o plano) e `POST /admin/contas/:id/plano`. O middleware confere `platform_admins` antes de qualquer rota. A senha não é devolvida, logada nem gravada no `admin_log`. Conta de administrador não muda de plano por aqui.
+- [x] Tela `/admin` ("Administração", menu "Plataforma"): só aparece para administrador; criar conta (com gerador de senha e "copiar tudo"), lista de contas e troca de plano com confirmação.
+- [x] Testes: 32 no worker (acesso negado a usuário comum em todas as rotas, senha fora de resposta/log/console, plano Dono recusado, e-mail repetido, troca de plano, falha de log) e 22 checagens em Chromium com worker e Supabase simulados.
+- [ ] **Falta (dono):** aplicar a migration 0017, deploy do worker e conferir no ar com a conta real.
+- **Não feito, de propósito:** suspender e excluir contas (suspender só bloquearia o login e deixaria as automações da conta rodando; excluir apaga dados em cascata). Fazer pelo Supabase até a Fase 10. A cobrança e os limites de plano continuam na Fase 10: hoje nenhum plano limita nada no worker.
+
 ## Fase 10 — Venda: planos, limites e cobrança
 - Limites por plano aplicados no banco (trigger/função) e na interface (cadeados, "x / y").
 - Tela Planos (mensal/anual), teste de 7 dias, cobrança (Mercado Pago ou Stripe — decidir aqui), webhooks de pagamento, bloqueio ao vencer.

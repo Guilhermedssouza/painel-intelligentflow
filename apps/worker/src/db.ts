@@ -6,6 +6,7 @@
 // (ver src/telegram/webhook.ts e src/whatsapp/webhook.ts); e recuperarEnviandoPreso (src/dbFila.ts),
 // que roda no boot do worker, antes de haver conta, sobre os itens de TODAS as contas.
 // Grupos, fila e histórico: src/dbGrupos.ts e src/dbFila.ts (mesma regra).
+// Administração da plataforma: src/admin/db.ts enxerga TODAS as contas de propósito, mas só roda atrás de platform_admins (src/admin/rotas.ts).
 
 import { deBytea, paraBytea, type Cifrado } from './cripto';
 

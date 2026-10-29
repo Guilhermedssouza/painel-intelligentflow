@@ -3,6 +3,7 @@ import { AuthProvider } from '@/auth/AuthProvider';
 import { RequireAuth, SomenteDeslogado } from '@/auth/RequireAuth';
 import { AppLayout } from '@/layout/AppLayout';
 import { Ajuda, ArtigoAjuda } from '@/pages/Ajuda';
+import { Admin } from '@/pages/Admin';
 import { Automacoes } from '@/pages/Automacoes';
 import { Campanhas } from '@/pages/Campanhas';
 import { Canais } from '@/pages/Canais';
@@ -69,6 +70,7 @@ const router = createBrowserRouter([
           { path: '/configuracoes', element: <Configuracoes /> },
           { path: '/extensao', element: <Extensao /> },
           { path: '/planos', element: <Planos /> },
+          { path: '/admin', element: <Admin /> },
           { path: '*', element: <NaoEncontrada /> },
         ],
       },
