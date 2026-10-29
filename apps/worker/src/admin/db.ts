@@ -1,0 +1,91 @@
+// Banco da administração da plataforma. Cliente com service_role (ignora RLS).
+// EXCEÇÃO consciente à regra "toda função filtra por contaId" (ver ../db.ts): aqui o administrador enxerga TODAS as contas.
+// Por isso nada daqui é chamado fora de rotas.ts, que só roda depois de ehAdminDaPlataforma().
+
+import { PLANOS_ATRIBUIVEIS, type PlanoAtribuivel, planoSemVencimento } from '@intelligentflow/core';
+import { checar, type Db } from '../db';
+
+export async function ehAdminDaPlataforma(db: Db, userId: string): Promise<boolean> {
+  const r = await db.from('platform_admins').select('user_id').eq('user_id', userId).maybeSingle();
+  return checar(r) != null;
+}
+
+export interface ContaAdmin {
+  id: string;
+  name: string | null;
+  plan_id: string;
+  created_at: string | null;
+  trial_ends_at: string | null;
+}
+export interface MembroAdmin {
+  account_id: string;
+  user_id: string;
+  role: string;
+}
+export interface PlanoAdmin {
+  id: string;
+  name: string;
+}
+
+const LIMITE_CONTAS = 500;
+
+export async function contasDaPlataforma(db: Db): Promise<ContaAdmin[]> {
+  const r = await db.from('accounts').select('id,name,plan_id,created_at,trial_ends_at').order('created_at', { ascending: true }).limit(LIMITE_CONTAS);
+  return (checar(r) as ContaAdmin[]) ?? [];
+}
+
+export async function membrosDaPlataforma(db: Db): Promise<MembroAdmin[]> {
+  const r = await db.from('account_members').select('account_id,user_id,role').limit(LIMITE_CONTAS * 4);
+  return (checar(r) as MembroAdmin[]) ?? [];
+}
+
+export async function idsDeAdmins(db: Db): Promise<Set<string>> {
+  const r = await db.from('platform_admins').select('user_id');
+  return new Set(((checar(r) as { user_id: string }[]) ?? []).map((l) => l.user_id));
+}
+
+/** Planos que o administrador pode atribuir e que existem (e estão ativos) no banco, na ordem da lista do core. */
+export async function planosAtribuiveis(db: Db): Promise<PlanoAdmin[]> {
+  const r = await db.from('plans').select('id,name').in('id', [...PLANOS_ATRIBUIVEIS]).eq('active', true);
+  const linhas = (checar(r) as PlanoAdmin[]) ?? [];
+  return [...linhas].sort((a, b) => PLANOS_ATRIBUIVEIS.indexOf(a.id as PlanoAtribuivel) - PLANOS_ATRIBUIVEIS.indexOf(b.id as PlanoAtribuivel));
+}
+
+export async function contaPorId(db: Db, contaId: string): Promise<ContaAdmin | null> {
+  const r = await db.from('accounts').select('id,name,plan_id,created_at,trial_ends_at').eq('id', contaId).maybeSingle();
+  return (checar(r) as ContaAdmin | null) ?? null;
+}
+
+export async function membrosDaConta(db: Db, contaId: string): Promise<MembroAdmin[]> {
+  const r = await db.from('account_members').select('account_id,user_id,role').eq('account_id', contaId);
+  return (checar(r) as MembroAdmin[]) ?? [];
+}
+
+const SETE_DIAS_MS = 7 * 24 * 3_600_000;
+
+/** Troca o plano. Plano com cobrança/cortesia fica sem "fim de teste"; voltar para o teste dá 7 dias novos. */
+export async function trocarPlano(db: Db, contaId: string, plano: PlanoAtribuivel, agoraMs: number): Promise<void> {
+  const trialEndsAt = planoSemVencimento(plano) ? null : new Date(agoraMs + SETE_DIAS_MS).toISOString();
+  checar(await db.from('accounts').update({ plan_id: plano, trial_ends_at: trialEndsAt }).eq('id', contaId));
+}
+
+export interface EntradaLog {
+  ator: string;
+  acao: 'criar_conta' | 'trocar_plano';
+  contaId: string | null;
+  usuarioId: string | null;
+  detalhe: Record<string, unknown>;
+}
+
+/** Nunca coloque senha em `detalhe`. */
+export async function registrarLog(db: Db, e: EntradaLog): Promise<void> {
+  checar(
+    await db.from('admin_log').insert({
+      actor_user_id: e.ator,
+      action: e.acao,
+      target_account_id: e.contaId,
+      target_user_id: e.usuarioId,
+      detail: e.detalhe,
+    }),
+  );
+}

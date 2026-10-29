@@ -1,5 +1,6 @@
 import { serve } from '@hono/node-server';
 import { createClient } from '@supabase/supabase-js';
+import { criarAdminAuth } from './admin/auth';
 import { criarApp, criarServicoDoApp, type Deps } from './app';
 import type { PedidoRodada } from './automacoes/agendador';
 import { iniciarRelogioMemoria, iniciarRelogioPgBoss, type Relogio } from './automacoes/fila';
@@ -31,6 +32,7 @@ const depsApp: Deps = {
     if (error.status && error.status < 500) return null; // token inválido/expirado → 401
     throw new Error(`Supabase Auth indisponível: ${error.message}`); // rede/servidor → 500, não "sessão expirou"
   },
+  admin: criarAdminAuth(supabase),
   chamarTelegram: criarClienteTelegram(),
   imagem: { baixar: criarBaixarImagem(), upload: criarUploadFotoTelegram() },
   chave: config.chave,

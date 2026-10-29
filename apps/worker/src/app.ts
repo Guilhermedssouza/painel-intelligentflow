@@ -4,6 +4,8 @@ import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
 import { exigirConta, type ComConta, type ValidarToken } from './conta';
 import { log, redigirTexto } from './log';
+import type { AdminAuth } from './admin/auth';
+import { rotasAdmin } from './admin/rotas';
 import { rotasBusca } from './busca/rotas';
 import { EnvioPorConta, rotasFila } from './fila/rotas';
 import { rotasManual } from './manual/rotas';
@@ -42,6 +44,8 @@ export const ORIGENS_PADRAO = [
 export interface Deps {
   db: Db;
   validarToken: ValidarToken;
+  /** Supabase Auth (service_role) para a administração. Sem ele, as rotas /admin respondem 503. */
+  admin?: AdminAuth;
   chamarTelegram: ChamarTelegram;
   chave: Buffer;
   urlPublica: string;
@@ -211,6 +215,7 @@ export function criarApp(deps: Deps): Hono {
   painel.route('/', rotasLinks({ db: deps.db, agora, linksHost: deps.linksHost }));
   painel.route('/', rotasPaginasPonte({ db: deps.db, agora }));
   painel.route('/', rotasMonitoramento({ db: deps.db, agora }));
+  painel.route('/', rotasAdmin({ db: deps.db, admin: deps.admin, agora }));
   app.route('/', painel);
 
   app.notFound((c) => c.json({ ok: false, erro: 'rota não encontrada' }, 404));

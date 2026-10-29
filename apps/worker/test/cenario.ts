@@ -1,6 +1,7 @@
 // Duas contas (A e B) com bot conectado, instância de WhatsApp e destinos, prontas para os testes.
 
 import { randomBytes } from 'node:crypto';
+import type { AdminAuth } from '../src/admin/auth';
 import { criarApp, criarServicoDoApp, type Deps } from '../src/app';
 import { cifrar, paraBytea } from '../src/cripto';
 import { contextoToken } from '../src/telegram/rotas';
@@ -44,6 +45,8 @@ export function cenario(
     prazoLinkCurtoMs?: number;
     linksHost?: string;
     limiteCliquesPorMinuto?: number;
+    /** Supabase Auth falso da administração (ver admin.test.ts). */
+    admin?: AdminAuth;
   } = {},
 ) {
   const chave = randomBytes(32);
@@ -95,6 +98,7 @@ export function cenario(
   const depsApp: Deps = {
     db: banco,
     validarToken: async (jwt) => usuarios[jwt] ?? null,
+    admin: opcoes.admin,
     chamarTelegram: tg.chamar,
     chave,
     urlPublica: 'https://api.exemplo.invalid',
