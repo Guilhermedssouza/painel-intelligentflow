@@ -22,3 +22,4 @@ export * from './paginaPonte';
 export * from './suporte';
 export * from './ajudaMarkdown';
 export * from './admin';
+export * from './limitesPlano';
