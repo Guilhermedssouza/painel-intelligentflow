@@ -361,3 +361,42 @@ export function notaMixSemOferta(lojasTentadas: number): string {
   const tentou = lojasTentadas === 1 ? 'A loja do Mix não rendeu' : `Nenhuma das ${lojasTentadas} lojas do Mix rendeu`;
   return `${tentou} e a fila não tinha item pronto: nada saiu nesta rodada.`;
 }
+
+// ===== Tela Automações: "por que não saiu nada" =====
+
+export interface RodadaParaExplicar {
+  status: string;
+  fetched: number;
+  queued: number;
+  sent_tg: number;
+  sent_wa: number;
+  discards: readonly ContagemDescarte[];
+  notes: readonly string[];
+  reason?: string | null;
+}
+
+export interface ExplicacaoRodada {
+  /** true quando a rodada terminou normalmente e nenhum post saiu: a tela destaca o porquê. */
+  nadaSaiu: boolean;
+  titulo: string;
+  /** Números da rodada numa linha: o que veio, o que entrou na fila e o que saiu. */
+  resumo: string;
+  /** Descartes do maior para o menor, já em texto. */
+  descartes: string[];
+  /** Notas da rodada, todas (a tela não corta). */
+  notas: string[];
+}
+
+const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
+
+/** Monta o que a tela mostra sobre a última rodada, sempre com os números, e destaca o porquê quando nada saiu. */
+export function explicarRodada(r: RodadaParaExplicar): ExplicacaoRodada {
+  const enviados = r.sent_tg + r.sent_wa;
+  const terminouBem = r.status === 'concluida' || r.status === 'fim_da_janela';
+  const nadaSaiu = enviados === 0 && terminouBem;
+  const resumo = `Veio ${plural(r.fetched, 'produto', 'produtos')} · ${plural(r.queued, 'entrou', 'entraram')} na fila · ${plural(enviados, 'post saiu', 'posts saíram')}`;
+  const descartes = [...r.discards].filter((d) => d.total > 0).sort((a, b) => b.total - a.total).map((d) => `${d.rotulo}: ${d.total}`);
+  const notas = [...r.notes];
+  if (r.reason && !notas.includes(r.reason)) notas.unshift(r.reason);
+  return { nadaSaiu, titulo: nadaSaiu ? 'Nada saiu nesta rodada. Por quê:' : 'Detalhes da última rodada', resumo, descartes, notas };
+}
