@@ -545,3 +545,13 @@ Só se houver demanda. O concorrente mantém as duas "em manutenção".
 - **Validade de 24 h para todo ML na fila.** Antes só valia no momento da reserva, então o ML de catálogo pendente (que nunca sai sozinho) acumulava para sempre com preço velho. Agora, no início de cada rodada do grupo, ML pendente/aprovado com mais de 24 h vira `pulado` ("Expirado: o preço do Mercado Livre pode ter mudado. Colete de novo."), e conta nos descartes da rodada como "Mercado Livre: preço com mais de 24 h na fila". Função `expirarMlVelhos` (worker).
 - **Pelo menos 1 do ML por rodada quando a fila já tem ML elegível.** `priorizarUmMl` (core) sobe o ML mais antigo para logo depois dos itens com ordem manual. Não coleta nada a mais (a coleta do ML segue espaçada para proteger a conta), não libera catálogo pendente nem ML em grupo semi-automático.
 - Decisão registrada: aumentar a frequência da coleta do ML NÃO foi feito (risco para a conta de afiliado).
+
+## Revisão de 30/10/2026: segurança, coleta do ML e rateio
+
+Achados no banco de produção e corrigidos (cada um com teste que falha sem a correção):
+- **Segurança (migration 0018):** `marketplace_status` (view com o privilégio do dono) estava gravável por qualquer usuário logado (padrão do Supabase). Dava para mover a própria credencial para outra conta (desvio de comissão) e inserir status falso em outra conta. Volta a ser só leitura. Teste em `supabase/tests/02_testes_rls.sql`.
+- **Coleta do ML das 20h nunca rodava:** a coleta das 08h começa 08:00:35 e a rodada das 20h às 20:00:2x, segundos antes das 12 h. Folga de 15 min (`FOLGA_COLETA_ML_MS`); a frequência pretendida (12 h) não muda. O ML passa de 1 para 2 coletas por dia.
+- **Rateio do ML:** o ML coletado saía quase todo numa rodada só (10 no "teste ML" às 11h, nada depois). `cotaMlDaRodada` (core) divide o estoque elegível pelas rodadas até a próxima coleta; `limitarMl` aplica na reserva. ML com ordem manual sempre sai; grupo que nunca coletou não raciona. Continua valendo: ML só sai com menos de 24 h e catálogo não sai sozinho.
+- **/health mentia:** com a senha do banco errada o container ficou "healthy" com o agendador parado. Agora o /health devolve 503 com `agendador: falhou` (sem expor o motivo) e o worker tenta de novo a cada 5 min.
+
+Ficam por decisão do dono: o grupo "teste ML" manda para os mesmos destinos do grupo principal (seu ML ocupa o "não repetir no destino" do principal); a meta de ML na coleta do grupo com 3 lojas é ~3 itens (metade de catálogo); proteção contra senha vazada no Supabase Auth (liga no painel).
