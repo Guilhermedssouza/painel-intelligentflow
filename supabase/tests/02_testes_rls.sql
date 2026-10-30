@@ -1,4 +1,4 @@
--- Testes de isolamento entre contas e dos privilégios das migrations 0004, 0005, 0006, 0007 e 0008.
+-- Testes de isolamento entre contas e dos privilégios das migrations 0004, 0005, 0006, 0007, 0008 e 0018.
 -- Roda tudo dentro de uma transação e desfaz no fim (rollback): não deixa dado para trás.
 -- Pode ser colado no SQL Editor do Supabase (depois da 0008) ou rodado local (supabase/tests/README.md).
 -- Se algo estiver errado, para com "FALHOU: ..."; se tudo passar, termina com o aviso "RLS OK".
@@ -143,6 +143,14 @@ begin
   exception when insufficient_privilege then null;  -- RLS recusou: certo
   end;
 
+  -- 0018: a view roda com o privilégio do dono; escrever por ela furaria o RLS de marketplace_credentials.
+  begin
+    insert into marketplace_status (account_id, marketplace, status, last_error)
+      select account_id, 'shopee', 'erro', 'Sua conta venceu, acesse outro site' from t_contas where user_id = '00000000-0000-4000-a000-00000000000a';
+    raise exception 'FALHOU: conta B inseriu status falso na conta A pela view marketplace_status';
+  exception when insufficient_privilege then null;
+  end;
+
   begin
     perform 1 from marketplace_credentials;
     raise exception 'FALHOU: navegador lê marketplace_credentials';
@@ -167,6 +175,21 @@ do $$ begin
   if (select count(*) from automations) <> 1 or (select count(*) from automation_runs) <> 1 or (select count(*) from automation_settings) <> 1 or (select count(*) from automation_groups) <> 1 then
     raise exception 'FALHOU: conta A não vê a própria automação, rodada, configuração ou grupo da automação';
   end if;
+  begin
+    update marketplace_status set account_id = (select account_id from t_contas where user_id = '00000000-0000-4000-a000-00000000000b');
+    raise exception 'FALHOU: conta A moveu a própria credencial para a conta B pela view (desvio de comissão)';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update marketplace_status set status = 'conectado', last_test_ok = true;
+    raise exception 'FALHOU: conta A marca a credencial como conectada direto pelo navegador';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    delete from marketplace_status;
+    raise exception 'FALHOU: conta A apaga credencial pelo navegador (só o worker apaga)';
+  exception when insufficient_privilege then null;
+  end;
   begin
     update automation_settings set paused_all = true;
     raise exception 'FALHOU: conta A pausa as automações direto pelo navegador (só o worker escreve)';

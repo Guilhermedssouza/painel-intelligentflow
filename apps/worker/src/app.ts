@@ -83,6 +83,11 @@ export interface Deps {
   limiteCliquesPorMinuto?: number;
   /** Intervalo mínimo entre coletas do Mercado Livre por grupo (padrão 12 h). */
   intervaloColetaMlMs?: number;
+  /**
+   * Estado do agendador para o /health. 'falhou' devolve 503: sem isso o container ficava "healthy" com o agendador parado
+   * (visto em 30/10 com a senha do banco errada) e nenhuma rodada acontecia. Ausente = não informado (testes, só envio manual).
+   */
+  estadoAgendador?: () => 'iniciando' | 'rodando' | 'falhou';
 }
 
 /** Peças do envio compartilhadas pelo "Enviar agora" e pelas rodadas da automação. */
@@ -145,13 +150,20 @@ export function criarApp(deps: Deps): Hono {
 
   app.get('/health', (c) => {
     c.header('cache-control', 'no-store');
-    return c.json({
-      ok: true,
-      servico: 'intelligentflow-worker',
-      versao: deps.versao,
-      uptime_s: Math.round((Date.now() - iniciadoEm) / 1000),
-      agora: new Date().toISOString(),
-    });
+    // Público: diz só o estado do agendador, nunca o motivo (o motivo fica no log do worker).
+    const agendador = deps.estadoAgendador?.();
+    const ok = agendador !== 'falhou';
+    return c.json(
+      {
+        ok,
+        servico: 'intelligentflow-worker',
+        versao: deps.versao,
+        uptime_s: Math.round((Date.now() - iniciadoEm) / 1000),
+        agora: new Date().toISOString(),
+        ...(agendador ? { agendador } : {}),
+      },
+      ok ? 200 : 503,
+    );
   });
 
   // Webhooks: públicos (autenticação própria), sem CORS.

@@ -555,3 +555,13 @@ Só se houver demanda. O concorrente mantém as duas "em manutenção".
 - **Tela Automações.** `explicarRodada` (core) monta os números, os descartes por motivo e todas as notas; o cartão destaca "Nada saiu nesta rodada. Por quê:" quando a rodada terminou bem sem nenhum post.
 - **Limites (honesto):** o re-sorteio só ajuda quando o Mix tem mais de uma loja. No Mix do amigo (só Shopee) o ganho é a explicação na tela; mais oferta ali depende de afrouxar filtros ou ampliar fontes (decisão do dono). Rodada que não envia por teto (hora/dia) também tenta as outras lojas, o que pode enfileirar produtos extras sem enviar.
 - **Não corrige** o ML do amigo voltar com 0 em 29/10 (causa ainda desconhecida; precisa do log do worker).
+
+## Revisão de 30/10/2026: segurança, coleta do ML e rateio
+
+Achados no banco de produção e corrigidos (cada um com teste que falha sem a correção):
+- **Segurança (migration 0018):** `marketplace_status` (view com o privilégio do dono) estava gravável por qualquer usuário logado (padrão do Supabase). Dava para mover a própria credencial para outra conta (desvio de comissão) e inserir status falso em outra conta. Volta a ser só leitura. Teste em `supabase/tests/02_testes_rls.sql`.
+- **Coleta do ML das 20h nunca rodava:** a coleta das 08h começa 08:00:35 e a rodada das 20h às 20:00:2x, segundos antes das 12 h. Folga de 15 min (`FOLGA_COLETA_ML_MS`); a frequência pretendida (12 h) não muda. O ML passa de 1 para 2 coletas por dia.
+- **Rateio do ML:** o ML coletado saía quase todo numa rodada só (10 no "teste ML" às 11h, nada depois). `cotaMlDaRodada` (core) divide o estoque elegível pelas rodadas até a próxima coleta; `limitarMl` aplica na reserva. ML com ordem manual sempre sai; grupo que nunca coletou não raciona. Continua valendo: ML só sai com menos de 24 h e catálogo não sai sozinho.
+- **/health mentia:** com a senha do banco errada o container ficou "healthy" com o agendador parado. Agora o /health devolve 503 com `agendador: falhou` (sem expor o motivo) e o worker tenta de novo a cada 5 min.
+
+Ficam por decisão do dono: o grupo "teste ML" manda para os mesmos destinos do grupo principal (seu ML ocupa o "não repetir no destino" do principal); a meta de ML na coleta do grupo com 3 lojas é ~3 itens (metade de catálogo); proteção contra senha vazada no Supabase Auth (liga no painel).
