@@ -1,4 +1,4 @@
-import { validarTetos, type DadosConfigTetos, type LinhaGrupo } from '@intelligentflow/core';
+import { explicarRodada, validarTetos, type DadosConfigTetos, type LinhaGrupo } from '@intelligentflow/core';
 import { AlertTriangle, Loader2, Pause, Pencil, Play, Plus, Shuffle, Trash2, Workflow } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
@@ -113,6 +113,7 @@ function CartaoAutomacao({
   aoExcluir: () => void;
 }) {
   const r = a.ultima_rodada;
+  const explicacao = r ? explicarRodada(r) : null;
   const titulo = a.kind === 'mix' ? 'Mix de lojas' : (a.grupos[0]?.name ?? 'Grupo removido');
   return (
     <Card data-testid="cartao-automacao">
@@ -167,13 +168,21 @@ function CartaoAutomacao({
             '—'
           )}
         </p>
-        {r?.reason && <p className="text-xs">{r.reason}</p>}
-        {r && r.notes.length > 0 && (
-          <ul className="list-disc pl-5 text-xs">
-            {r.notes.slice(0, 4).map((n) => (
-              <li key={n}>{n}</li>
-            ))}
-          </ul>
+        {explicacao && (
+          <details open={explicacao.nadaSaiu} className={explicacao.nadaSaiu ? 'rounded-md bg-warning/10 px-3 py-2 text-xs text-warning' : 'text-xs'} data-testid="explicacao-rodada">
+            <summary className="cursor-pointer font-medium">{explicacao.titulo}</summary>
+            <div className="mt-1 space-y-1">
+              <p>{explicacao.resumo}</p>
+              {explicacao.descartes.length > 0 && <p>Descartados: {explicacao.descartes.join(' · ')}</p>}
+              {explicacao.notas.length > 0 && (
+                <ul className="list-disc pl-5">
+                  {explicacao.notas.map((n) => (
+                    <li key={n}>{n}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </details>
         )}
         {a.paused_reason && !a.dispatch_enabled && (
           <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive" role="alert">
