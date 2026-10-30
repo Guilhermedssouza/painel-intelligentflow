@@ -17,6 +17,11 @@ import {
   ROTULO_TETO,
   contarDescartes,
   deveriaPausar,
+  diferencaDescartes,
+  lojaRendeu,
+  notaLojaSemEnvio,
+  notaMixSemOferta,
+  ordemLojasMix,
   alvosMl,
   ehGrupoGeral,
   janelaAtual,
@@ -575,17 +580,47 @@ export async function executarRodada(
     if (auto.kind === 'mix') {
       const conectadas = (await marketplacesConectados(deps.db, contaId)).filter((m) => deps.adaptadores[m]);
       const opcoes = auto.mix_marketplaces.length ? auto.mix_marketplaces.filter((m) => conectadas.includes(m)) : conectadas;
-      const loja = sortearLojaMix(opcoes, auto.state?.ultima_loja_mix, deps.aleatorio);
-      if (!loja) nota(ctx, 'Mix: nenhuma loja conectada para sortear.');
+      // Só entram no sorteio as lojas que algum grupo ativo da automação aceita (senão a "vez" dela rodaria zero grupos em silêncio).
+      const lojasUteis = opcoes.filter((m) => grupos.some((g) => g.marketplaces.includes(m)));
+      const ordem = ordemLojasMix(lojasUteis, auto.state?.ultima_loja_mix, deps.aleatorio);
+      if (!ordem.length) nota(ctx, opcoes.length ? 'Mix: nenhum grupo ativo aceita as lojas do Mix.' : 'Mix: nenhuma loja conectada para sortear.');
       else {
-        const estado = { ...(auto.state ?? {}), ultima_loja_mix: loja };
+        const sorteada = ordem[0]!;
+        nota(ctx, `Mix: loja sorteada nesta rodada: ${marketplaceInfo(sorteada).nome}.`);
+        // Se a loja da vez não mandar nenhum post (sem oferta nova e sem nada pronto na fila), tenta as outras do Mix, uma vez cada.
+        // Cada tentativa já consulta a fila do grupo, então "sem oferta" nunca deixa de usar o que está pendente.
+        let rendeu: Marketplace | null = null;
+        let tentadas = 0;
+        for (const [i, loja] of ordem.entries()) {
+          if (await deveParar(ctx)) break;
+          const antes = { enviados: ctx.enviadosTg + ctx.enviadosWa, buscados: ctx.buscados, enfileirados: ctx.enfileirados, descartes: ctx.descartes.map((d) => ({ ...d })) };
+          for (const g of grupos.filter((x) => x.marketplaces.includes(loja))) {
+            if (await deveParar(ctx)) break;
+            await rodadaDoGrupo(ctx, g, [loja]);
+          }
+          tentadas++;
+          if (ctx.parada) break;
+          if (lojaRendeu(antes.enviados, ctx.enviadosTg + ctx.enviadosWa)) {
+            rendeu = loja;
+            break;
+          }
+          const proxima = ordem[i + 1];
+          nota(
+            ctx,
+            notaLojaSemEnvio({
+              loja: marketplaceInfo(loja).nome,
+              buscados: ctx.buscados - antes.buscados,
+              enfileirados: ctx.enfileirados - antes.enfileirados,
+              descartes: diferencaDescartes(antes.descartes, ctx.descartes),
+              proxima: proxima ? marketplaceInfo(proxima).nome : undefined,
+            }),
+          );
+          if (!proxima) nota(ctx, notaMixSemOferta(tentadas));
+        }
+        // A "vez" avança para a loja que de fato mandou posts (ou a sorteada, se nenhuma mandou), para o rodízio não repetir a mesma.
+        const estado = { ...(auto.state ?? {}), ultima_loja_mix: rendeu ?? sorteada };
         auto.state = estado;
         await salvarEstadoAutomacao(deps.db, contaId, auto.id, estado);
-        nota(ctx, `Mix: loja sorteada nesta rodada: ${marketplaceInfo(loja).nome}.`);
-        for (const g of grupos.filter((x) => x.marketplaces.includes(loja))) {
-          if (await deveParar(ctx)) break;
-          await rodadaDoGrupo(ctx, g, [loja]);
-        }
       }
     } else {
       for (const g of grupos) {
