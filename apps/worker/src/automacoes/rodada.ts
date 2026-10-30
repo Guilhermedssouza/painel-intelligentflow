@@ -99,6 +99,12 @@ export interface DepsRodada extends DepsEnvio {
 
 /** Coleta do ML no máximo a cada 12 h por grupo: cada busca a mais é risco para a conta do dono. */
 export const INTERVALO_COLETA_ML_PADRAO_MS = 12 * 3_600_000;
+/**
+ * Folga na conta do intervalo da coleta do ML. A rodada agendada começa alguns segundos depois do horário (08:00:35) e a
+ * seguinte pode começar alguns segundos antes de completar o intervalo (20:00:20): sem folga, a coleta das 20h era pulada
+ * e o ML só era coletado 1 vez por dia (achado em 30/10/2026). 15 min não muda a frequência pretendida.
+ */
+export const FOLGA_COLETA_ML_MS = 15 * 60_000;
 
 export type GatilhoRodada = 'agenda' | 'manual';
 
@@ -362,7 +368,7 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
   if (lojas.some((l) => l.marketplace === 'mercadolivre')) {
     const ultima = Date.parse(estado.coleta_ml?.[grupo.id] ?? '');
     const intervalo = deps.intervaloColetaMlMs ?? INTERVALO_COLETA_ML_PADRAO_MS;
-    if (Number.isFinite(ultima) && agora - ultima < intervalo) {
+    if (Number.isFinite(ultima) && agora - ultima < intervalo - FOLGA_COLETA_ML_MS) {
       lojasBusca = lojas.filter((l) => l.marketplace !== 'mercadolivre');
       nota(ctx, `Mercado Livre: não coletei nesta rodada (a coleta é espaçada); a próxima é a partir de ${formatarHoraBrasilia(ultima + intervalo)}.`);
     } else coletaMlAgora = true;

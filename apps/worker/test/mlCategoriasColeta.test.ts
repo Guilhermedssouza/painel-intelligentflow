@@ -150,6 +150,33 @@ describe('rodada: coleta espaçada do ML', () => {
     expect(t.buscas().length - aposPrimeira).toBeLessThanOrEqual(2);
   });
 
+  it('rodada das 20h coleta mesmo começando segundos antes de completar 12 h da coleta das 08h (bug de 30/10)', async () => {
+    // Em produção a coleta das 08h começava às 08:00:35 e a rodada das 20h às 20:00:2x: faltavam segundos para 12 h
+    // e o ML só era coletado 1 vez por dia.
+    const t = montar();
+    await t.salvar();
+    const id = await t.automacao(await t.grupo());
+    t.zerar();
+    await t.rodar(id);
+    const aposPrimeira = t.buscas().length;
+    expect(aposPrimeira).toBeGreaterThan(0);
+    t.passar(12 * H - 15_000); // 15 s antes de completar 12 h
+    await t.rodar(id);
+    expect(t.buscas().length).toBeGreaterThan(aposPrimeira);
+  });
+
+  it('a tolerância é pequena: 11 h depois continua sem coletar', async () => {
+    const t = montar();
+    await t.salvar();
+    const id = await t.automacao(await t.grupo());
+    t.zerar();
+    await t.rodar(id);
+    const aposPrimeira = t.buscas().length;
+    t.passar(11 * H + 30 * 60_000); // 11h30
+    await t.rodar(id);
+    expect(t.buscas().length).toBe(aposPrimeira);
+  });
+
   it('a coleta não envia nada: os itens entram pendentes e saem na rodada de envio seguinte', async () => {
     const t = montar();
     await t.salvar();
