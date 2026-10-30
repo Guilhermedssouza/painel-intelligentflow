@@ -19,9 +19,14 @@ export function Dialog({
   className?: string;
 }) {
   const painel = useRef<HTMLDivElement>(null);
+  // aoFechar costuma chegar como função nova a cada render (ex.: `() => setX(null)`). Se ela fosse dependência do efeito,
+  // cada letra digitada num campo do modal rodaria o efeito de novo e o foco voltaria para o painel (30/10/2026: o campo
+  // "Motivo" da suspensão perdia o foco a cada letra). O efeito roda só ao abrir; o Esc lê a função mais recente pelo ref.
+  const fechar = useRef(aoFechar);
+  fechar.current = aoFechar;
   useEffect(() => {
     if (!aberto) return;
-    const tecla = (e: KeyboardEvent) => e.key === 'Escape' && aoFechar();
+    const tecla = (e: KeyboardEvent) => e.key === 'Escape' && fechar.current();
     document.addEventListener('keydown', tecla);
     const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -30,7 +35,7 @@ export function Dialog({
       document.removeEventListener('keydown', tecla);
       document.body.style.overflow = overflow;
     };
-  }, [aberto, aoFechar]);
+  }, [aberto]);
 
   if (!aberto) return null;
   return (
