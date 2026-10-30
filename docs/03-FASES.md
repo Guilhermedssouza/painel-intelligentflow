@@ -565,3 +565,22 @@ Achados no banco de produção e corrigidos (cada um com teste que falha sem a c
 - **/health mentia:** com a senha do banco errada o container ficou "healthy" com o agendador parado. Agora o /health devolve 503 com `agendador: falhou` (sem expor o motivo) e o worker tenta de novo a cada 5 min.
 
 Ficam por decisão do dono: o grupo "teste ML" manda para os mesmos destinos do grupo principal (seu ML ocupa o "não repetir no destino" do principal); a meta de ML na coleta do grupo com 3 lojas é ~3 itens (metade de catálogo); proteção contra senha vazada no Supabase Auth (liga no painel).
+
+## Fase 10 (parte de código) e Administração: suspender/excluir (30/10/2026)
+
+**Limites do plano aplicados no servidor** (antes só a tela esmaecia; nada era limitado). Valores da tabela `plans` (não mudaram):
+
+| Plano | Grupos | Marketplaces | Disparos/dia | Intervalo mínimo | Recursos |
+|---|---|---|---|---|---|
+| Teste Gratuito | 1 | 1 | 50 | 1 h | — |
+| Básico | 3 | 3 | 50 | 1 h | — |
+| Profissional | 10 | 4 | ilimitado | 15 min | Transmissão, Monitoramento, IA |
+| Premium / Dono / Cortesia | ilimitado | ilimitado | ilimitado | 15 min | todos |
+
+- Regras puras em `packages/core/src/limitesPlano.ts` (com teste); plano lido em `apps/worker/src/plano.ts`. Conta sem plano válido cai no mais restrito.
+- **Recursos:** criar/editar/usar Transmissão, Monitoramento, Links e Páginas Ponte dá 403 sem o recurso; listar e excluir continuam (quem baixou de plano limpa o que tinha). Links e páginas já criados continuam funcionando para o público.
+- **Grupos/lojas/intervalo:** criar ou duplicar grupo, conectar loja NOVA e salvar automação abaixo do intervalo mínimo dão 403 com o motivo. Nada que já existe é apagado.
+- **Disparos/dia:** um disparo = um post num destino, somando automações e manual, no dia de Brasília. Na rodada não é falha (não pausa a automação; a nota explica); no envio manual o destino falha com o motivo.
+- **Não feito (depende do dono):** cobrança, vencimento do teste (`trial_ends_at` ainda não bloqueia nada), cadastro público.
+
+**Administração:** suspender/reativar (migration 0019, `accounts.suspended_at`): conta suspensa leva 403 em todas as rotas do worker e as automações dela não rodam; os dados ficam. Excluir: só com o e-mail da conta digitado; o banco apaga tudo em cascata e o worker apaga os logins que só pertencem a ela (admin_log guarda o registro). Conta de administrador não é suspensa nem excluída. Limitações: a conta suspensa ainda consegue ENTRAR no painel e ver os próprios dados (leitura direta do Supabase); a instância do WhatsApp dela na Evolution não é apagada ao excluir (apagar à mão na VPS).
