@@ -539,3 +539,9 @@ Pedido do dono (fora do roteiro numerado): criar a conta de outra pessoa (um ami
 
 ## Fase 11 — Experimentais: Temu e Shein
 Só se houver demanda. O concorrente mantém as duas "em manutenção".
+
+## Ajustes da fila do Mercado Livre (30/10/2026)
+
+- **Validade de 24 h para todo ML na fila.** Antes só valia no momento da reserva, então o ML de catálogo pendente (que nunca sai sozinho) acumulava para sempre com preço velho. Agora, no início de cada rodada do grupo, ML pendente/aprovado com mais de 24 h vira `pulado` ("Expirado: o preço do Mercado Livre pode ter mudado. Colete de novo."), e conta nos descartes da rodada como "Mercado Livre: preço com mais de 24 h na fila". Função `expirarMlVelhos` (worker).
+- **Pelo menos 1 do ML por rodada quando a fila já tem ML elegível.** `priorizarUmMl` (core) sobe o ML mais antigo para logo depois dos itens com ordem manual. Não coleta nada a mais (a coleta do ML segue espaçada para proteger a conta), não libera catálogo pendente nem ML em grupo semi-automático.
+- Decisão registrada: aumentar a frequência da coleta do ML NÃO foi feito (risco para a conta de afiliado).
