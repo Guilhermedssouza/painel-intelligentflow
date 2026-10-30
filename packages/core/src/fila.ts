@@ -3,6 +3,7 @@
 
 import { aplicarFiltros, type FiltrosGrupo, type MotivoDescarte, type OrigemDesconto } from './filtros';
 import type { LinhaGrupo } from './grupo';
+import { proximaRodada, type ConfigAgenda } from './agenda';
 import type { Marketplace, Offer } from './types';
 import { renderizar, type Canal, type SaidaTemplate } from './template/motor';
 
@@ -400,6 +401,40 @@ export function priorizarUmMl<T extends ItemOrdenavel & { marketplace: string }>
   while (destino < lista.length && lista[destino]!.position != null) destino++;
   lista.splice(destino, 0, ml!);
   return lista;
+}
+
+/**
+ * Quantos itens do Mercado Livre esta rodada pode usar, para o estoque de ML durar até a próxima coleta (pedido do dono em
+ * 30/10/2026: ML em toda rodada, não 10 de uma vez e nada depois). Divide o estoque elegível pelas rodadas que ainda vêm
+ * até `limiteMs` (a próxima coleta, ou a validade de 24 h do item mais velho, o que vier antes), contando esta.
+ * Sem limite conhecido (o grupo nunca coletou ML) não limita. Com estoque, nunca devolve 0.
+ */
+export function cotaMlDaRodada(p: { estoque: number; agoraMs: number; agenda: ConfigAgenda; limiteMs: number | null }): number {
+  if (p.estoque <= 0) return 0;
+  if (p.limiteMs === null || !Number.isFinite(p.limiteMs) || p.limiteMs <= p.agoraMs) return p.estoque;
+  let rodadas = 1;
+  let t = p.agoraMs;
+  // No máximo 200 passos (intervalo mínimo de 15 min cobre 50 h): proteção contra agenda estranha.
+  for (let i = 0; i < 200; i++) {
+    t = proximaRodada(p.agenda, t);
+    if (!Number.isFinite(t) || t > p.limiteMs) break;
+    rodadas++;
+  }
+  return Math.max(1, Math.ceil(p.estoque / rodadas));
+}
+
+/**
+ * Tira da lista os itens do ML além da `cota` (eles continuam na fila para as próximas rodadas). O ML com ordem manual
+ * (`position`) sempre fica: foi o dono quem pôs na frente. Os outros ML ficam na ordem em que estavam.
+ */
+export function limitarMl<T extends ItemOrdenavel & { marketplace: string }>(ordenados: readonly T[], cota: number): T[] {
+  let usados = 0;
+  return ordenados.filter((i) => {
+    if (i.marketplace !== 'mercadolivre' || i.position != null) return true;
+    if (usados >= cota) return false;
+    usados++;
+    return true;
+  });
 }
 
 /**
