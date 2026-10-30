@@ -44,3 +44,47 @@ describe('recursos de plano bloqueados na API', () => {
     expect((await t.pedir(A, 'POST', '/links', {})).status).toBe(403);
   });
 });
+
+import { adaptadorFalso, conectarLoja, corpoGrupo } from './ajudas';
+import { DESTINO_A } from './cenario';
+
+describe('limites de quantidade e de intervalo', () => {
+  const cena = (plano: 'trial' | 'basico' | 'owner') =>
+    cenario({}, { planoA: plano, adaptadores: { shopee: adaptadorFalso('shopee', []), aliexpress: adaptadorFalso('aliexpress', []) } });
+
+  it('Teste Gratuito: o 2º grupo é recusado (403 com o motivo), e duplicar também', async () => {
+    const t = cena('trial');
+    await conectarLoja(t.pedir, A, 'shopee');
+    const r1 = await t.pedir(A, 'POST', '/groups', corpoGrupo('A', { destination_ids: [DESTINO_A] }));
+    expect(r1.status).toBe(201);
+    const id = ((await r1.json()) as { grupo: { id: string } }).grupo.id;
+    const r2 = await t.pedir(A, 'POST', '/groups', corpoGrupo('A', { name: 'Outro', destination_ids: [DESTINO_A] }));
+    expect(r2.status).toBe(403);
+    expect(((await r2.json()) as { erro: string }).erro).toContain('permite 1 grupo de disparo');
+    expect((await t.pedir(A, 'POST', `/groups/${id}/duplicate`)).status).toBe(403);
+    expect(t.banco.linhas('dispatch_groups').filter((g) => g.account_id === A.conta)).toHaveLength(1);
+  });
+
+  it('plano Dono não tem limite de grupos', async () => {
+    const t = cena('owner');
+    await conectarLoja(t.pedir, A, 'shopee');
+    for (let i = 0; i < 4; i++) expect((await t.pedir(A, 'POST', '/groups', corpoGrupo('A', { name: `G${i}`, destination_ids: [DESTINO_A] }))).status).toBe(201);
+  });
+
+  it('Teste Gratuito: 2ª loja nova é recusada (reconectar a mesma é regra do core, testada lá)', async () => {
+    const t = cena('trial');
+    await conectarLoja(t.pedir, A, 'shopee');
+    await expect(conectarLoja(t.pedir, A, 'aliexpress')).rejects.toThrow(/permite 1 marketplace/);
+    expect(t.banco.linhas('marketplace_credentials').filter((l) => l.account_id === A.conta && l.marketplace === 'aliexpress')).toHaveLength(0);
+  });
+
+  it('Básico: rodada a cada 30 min é recusada; a cada 1 h passa', async () => {
+    const t = cena('basico');
+    await conectarLoja(t.pedir, A, 'shopee');
+    const g = ((await (await t.pedir(A, 'POST', '/groups', corpoGrupo('A', { destination_ids: [DESTINO_A] }))).json()) as { grupo: { id: string } }).grupo.id;
+    const r30 = await t.pedir(A, 'POST', '/automations', { kind: 'grupo', group_id: g, interval_min: 30 });
+    expect(r30.status).toBe(403);
+    expect(((await r30.json()) as { erro: string }).erro).toBe('Seu plano Básico permite rodadas a cada 1 h no mínimo.');
+    expect((await t.pedir(A, 'POST', '/automations', { kind: 'grupo', group_id: g, interval_min: 60 })).status).toBe(201);
+  });
+});
