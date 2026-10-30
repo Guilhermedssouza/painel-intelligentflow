@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { aprovacaoPendente, mensagemAprovacaoPendente } from './avisos';
-import { ehOrigemItem, moverNaFila, ordenarFilaDeEnvio } from './fila';
+import { ehOrigemItem, moverNaFila, ordenarFilaDeEnvio, priorizarUmMl } from './fila';
 
 const it_ = (id: string, status: string, h: number, position: number | null = null) => ({ id, status, position, created_at: new Date(Date.UTC(2026, 9, 1, h)).toISOString() });
 const ids = (l: { id: string }[]) => l.map((i) => i.id);
@@ -18,6 +18,31 @@ describe('ordenarFilaDeEnvio', () => {
     const l = [it_('a', 'aprovado', 1), it_('zero', 'pendente', 3, 0), it_('neg', 'pendente', 3, -2)];
     expect(ids(ordenarFilaDeEnvio(l))).toEqual(['neg', 'zero', 'a']);
     expect(ids(l)).toEqual(['a', 'zero', 'neg']);
+  });
+});
+
+const m = (id: string, marketplace: string, h: number, position: number | null = null) => ({ ...it_(id, 'pendente', h, position), marketplace });
+
+describe('priorizarUmMl', () => {
+  it('sobe o ML mais antigo quando nenhum cabe nas vagas', () => {
+    const l = [m('s1', 'shopee', 1), m('s2', 'shopee', 2), m('s3', 'aliexpress', 3), m('ml', 'mercadolivre', 4)];
+    expect(ids(priorizarUmMl(l, 3))).toEqual(['ml', 's1', 's2', 's3']);
+  });
+  it('não mexe se já há ML nas vagas, nem se não há ML na fila', () => {
+    const a = [m('s1', 'shopee', 1), m('ml', 'mercadolivre', 2), m('s2', 'shopee', 3)];
+    expect(ids(priorizarUmMl(a, 2))).toEqual(['s1', 'ml', 's2']);
+    const b = [m('s1', 'shopee', 1), m('s2', 'shopee', 2)];
+    expect(ids(priorizarUmMl(b, 2))).toEqual(['s1', 's2']);
+  });
+  it('respeita a ordem manual: o ML entra logo depois dos itens com posição', () => {
+    const l = [m('p1', 'shopee', 9, 1), m('p2', 'shopee', 8, 2), m('s1', 'shopee', 1), m('ml', 'mercadolivre', 4)];
+    expect(ids(priorizarUmMl(l, 2))).toEqual(['p1', 'p2', 'ml', 's1']);
+  });
+  it('vagas 0 não muda nada e a entrada não é alterada', () => {
+    const l = [m('s1', 'shopee', 1), m('ml', 'mercadolivre', 4)];
+    expect(ids(priorizarUmMl(l, 0))).toEqual(['s1', 'ml']);
+    priorizarUmMl(l, 1);
+    expect(ids(l)).toEqual(['s1', 'ml']);
   });
 });
 

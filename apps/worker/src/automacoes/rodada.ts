@@ -74,6 +74,7 @@ import {
   iniciarRodada,
   itensDaRodada,
   liberarItem,
+  expirarMlVelhos,
   reservarItens,
   marcarUltimoDisparo,
   pausarAutomacao,
@@ -441,11 +442,16 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
 
   await gravarProgresso(ctx);
 
+  // ML com mais de 24 h na fila não sai sozinho (o preço pode ter mudado): vira "pulado" antes de reservar, inclusive os de catálogo.
+  const expirados = await expirarMlVelhos(deps.db, contaId, grupo.id, agora);
+  if (expirados) somarDescartes(ctx, [{ chave: 'ml_expirado', rotulo: 'Mercado Livre: preço com mais de 24 h na fila', total: expirados }]);
+
   // 2) Reservar itens (frescos primeiro, depois os pendentes mais antigos).
   const reservados = await reservarItens(deps.db, contaId, grupo.id, ctx.runId, {
     primeiro: frescos,
     excluir: coletadosMl,
     limite: meta * 2 + 4,
+    vagasMl: meta,
     soAprovados: grupo.require_approval,
     mlSoAprovado: grupo.ml_require_approval !== false, // coluna ausente/vazia = exige aprovação (falha segura)
     agoraIso,

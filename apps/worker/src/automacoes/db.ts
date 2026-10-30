@@ -4,7 +4,7 @@
 // account_id dela, e tudo o que vem depois volta a usar as funções com conta.
 
 import type { DadosAutomacao, DadosConfigTetos, LinhaFila, Marketplace } from '@intelligentflow/core';
-import { CONFIG_TETOS_PADRAO, ordenarFilaDeEnvio, soSaiAprovado } from '@intelligentflow/core';
+import { CONFIG_TETOS_PADRAO, IDADE_MAX_ML_MS, MOTIVO_ML_EXPIRADO, ordenarFilaDeEnvio, priorizarUmMl, soSaiAprovado } from '@intelligentflow/core';
 import { checar, UNICO_VIOLADO, type Db } from '../db';
 
 export interface LinhaAutomacao {
@@ -225,7 +225,7 @@ export async function reservarItens(
   contaId: string,
   groupId: string,
   runId: string,
-  d: { primeiro: string[]; limite: number; soAprovados: boolean; mlSoAprovado: boolean; agoraIso: string; excluir?: string[] },
+  d: { primeiro: string[]; limite: number; soAprovados: boolean; mlSoAprovado: boolean; agoraIso: string; excluir?: string[]; vagasMl?: number },
 ): Promise<Reservado[]> {
   const base = () => db.from('queue_items').select('*').eq('account_id', contaId).eq('group_id', groupId).is('run_id', null);
   // Consultas separadas (e não filtro em memória) para que dezenas de ML 'pendente' esperando aprovação não ocupem as 200 vagas
@@ -255,7 +255,9 @@ export async function reservarItens(
   const elegiveis = candidatos.filter((c) => !d.excluir?.includes(c.id));
   // Ordem (core, `ordenarFilaDeEnvio`, a mesma da Produção): 1º a ordem manual, 2º o que o dono APROVOU na mão (sem isso os
   // frescos de outras lojas ocupam todas as vagas e o aprovado nunca sai), 3º os frescos desta rodada, 4º o resto pela idade.
-  const ordem = ordenarFilaDeEnvio(elegiveis, d.primeiro);
+  const ordenada = ordenarFilaDeEnvio(elegiveis, d.primeiro);
+  // Pelo menos 1 do ML por rodada quando a fila já tem ML elegível (sem coletar mais: a coleta do ML segue espaçada).
+  const ordem = d.vagasMl ? priorizarUmMl(ordenada, d.vagasMl) : ordenada;
   const reservados: Reservado[] = [];
   for (const c of ordem) {
     if (reservados.length >= d.limite) break;
@@ -276,6 +278,28 @@ export async function reservarItens(
     if (r.length) reservados.push({ ...r[0]!, statusAntes: c.status === 'aprovado' ? 'aprovado' : 'pendente' });
   }
   return reservados;
+}
+
+/**
+ * Descarta (status 'pulado') os itens do Mercado Livre do grupo com mais de 24 h na fila, pendentes ou aprovados e ainda fora de
+ * rodada. O preço do ML não é rebuscado, então item velho pode sair com desconto que já acabou. Sem isto os de catálogo (que
+ * nunca saem sozinhos, nem chegam à checagem da reserva) ficavam para sempre. Devolve quantos descartou. Só mexe no grupo/conta dados.
+ */
+export async function expirarMlVelhos(db: Db, contaId: string, groupId: string, agoraMs: number): Promise<number> {
+  const corte = new Date(agoraMs - IDADE_MAX_ML_MS).toISOString();
+  const r = checar(
+    await db
+      .from('queue_items')
+      .update({ status: 'pulado', error: MOTIVO_ML_EXPIRADO, sending_started_at: null })
+      .eq('account_id', contaId)
+      .eq('group_id', groupId)
+      .eq('marketplace', 'mercadolivre')
+      .in('status', ['pendente', 'aprovado'])
+      .is('run_id', null)
+      .lt('created_at', corte)
+      .select('id'),
+  ) as unknown[];
+  return r.length;
 }
 
 /** Devolve o item à fila (não foi enviado nesta rodada: teto, parada, fim da janela). */

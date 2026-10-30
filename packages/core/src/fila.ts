@@ -384,6 +384,25 @@ export function ordenarFilaDeEnvio<T extends ItemOrdenavel>(itens: readonly T[],
 }
 
 /**
+ * Garante 1 oferta do Mercado Livre entre as `vagas` primeiras da rodada, SEM coletar nada a mais (a coleta do ML é espaçada
+ * para proteger a conta): se a fila já tem ML elegível e nenhum cabe nas primeiras vagas, o mais antigo sobe para logo depois
+ * dos itens com ordem manual (a ordem do dono continua mandando). Não libera item nenhum: só muda a prioridade.
+ * `elegivel` diz quais itens do ML podem mesmo sair (a lista de entrada já vem filtrada pela reserva, mas a função é pura).
+ */
+export function priorizarUmMl<T extends ItemOrdenavel & { marketplace: string }>(ordenados: readonly T[], vagas: number): T[] {
+  const lista = [...ordenados];
+  if (vagas <= 0) return lista;
+  if (lista.slice(0, vagas).some((i) => i.marketplace === 'mercadolivre')) return lista;
+  const idx = lista.findIndex((i) => i.marketplace === 'mercadolivre');
+  if (idx < 0) return lista;
+  const [ml] = lista.splice(idx, 1);
+  let destino = 0;
+  while (destino < lista.length && lista[destino]!.position != null) destino++;
+  lista.splice(destino, 0, ml!);
+  return lista;
+}
+
+/**
  * Novas posições depois de mover `id` na lista JÁ ordenada (`ordenarFilaDeEnvio`). Renumera 1..k só do começo da lista
  * (até o item movido e todos os que já têm posição), então itens sem ordem manual lá no fundo continuam sem. Devolve só
  * o que mudou; [] = nada a fazer (já está no limite) e null = item não está na lista.

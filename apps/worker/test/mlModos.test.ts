@@ -256,3 +256,55 @@ describe('"Testar busca": desconto calculado (ML traz preço antigo, não traz %
     expect(ofertaParaPainel(oferta('x', { price: 5_000, originalPrice: undefined, discountPct: undefined })).descontoCalculadoPct).toBeNull();
   });
 });
+
+describe('ML velho e ML garantido na rodada (30/10/2026)', () => {
+  it('ML com mais de 24 h na fila (inclusive catálogo pendente) vira "pulado" no início da rodada; o de 23 h continua', async () => {
+    const t = await montar();
+    const g = await t.grupo({ ml_require_approval: false });
+    const velhoCatalogo = t.item(g, 'mercadolivre', 'pendente', 30, true);
+    const velhoAnuncio = t.item(g, 'mercadolivre', 'pendente', 25, false);
+    const velhoAprovado = t.item(g, 'mercadolivre', 'aprovado', 26, true);
+    const novoCatalogo = t.item(g, 'mercadolivre', 'pendente', 23, true);
+    const velhaShopee = t.item(g, 'shopee', 'pendente', 40);
+    await t.rodar(await t.automacao(g));
+    for (const id of [velhoCatalogo, velhoAnuncio, velhoAprovado]) {
+      expect(t.linha(id).status).toBe('pulado');
+      expect(t.linha(id).error).toContain('Expirado');
+    }
+    expect(t.linha(novoCatalogo).status).toBe('pendente'); // catálogo pendente nunca sai sozinho, mas ainda não venceu
+    expect(t.linha(velhaShopee).status).not.toBe('pulado'); // a regra é só do Mercado Livre
+  });
+
+  it('não mexe em ML velho de outra conta nem de outro grupo', async () => {
+    const t = await montar();
+    const g = await t.grupo({ ml_require_approval: false });
+    const outro = await t.grupo({ ml_require_approval: false });
+    const velhoOutroGrupo = t.item(outro, 'mercadolivre', 'pendente', 40, true);
+    await t.rodar(await t.automacao(g));
+    expect(t.linha(velhoOutroGrupo).status).toBe('pendente');
+  });
+
+  it('com a fila cheia de Shopee, 1 ML pendente (anúncio) entra na rodada mesmo sendo o mais novo', async () => {
+    const t = await montar();
+    const g = await t.grupo({ ml_require_approval: false });
+    for (let i = 0; i < 12; i++) t.item(g, 'shopee', 'pendente', 10 - i * 0.1);
+    const ml = t.item(g, 'mercadolivre', 'pendente', 0.5, false);
+    await t.rodar(await t.automacao(g, 3));
+    expect(t.linha(ml).status).toBe('enviado');
+  });
+
+  it('o ML garantido não fura a regra: catálogo pendente e ML sem aprovação (modo semi-automático) continuam sem sair', async () => {
+    const t = await montar();
+    const g = await t.grupo({ ml_require_approval: false });
+    for (let i = 0; i < 5; i++) t.item(g, 'shopee', 'pendente', 10 - i);
+    const cat = t.item(g, 'mercadolivre', 'pendente', 0.5, true);
+    await t.rodar(await t.automacao(g, 3));
+    expect(t.linha(cat).status).toBe('pendente');
+    const t2 = await montar();
+    const g2 = await t2.grupo(); // padrão: ML só aprovado
+    for (let i = 0; i < 5; i++) t2.item(g2, 'shopee', 'pendente', 10 - i);
+    const mlPend = t2.item(g2, 'mercadolivre', 'pendente', 0.5, false);
+    await t2.rodar(await t2.automacao(g2, 3));
+    expect(t2.linha(mlPend).status).toBe('pendente');
+  });
+});
