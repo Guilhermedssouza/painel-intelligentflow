@@ -88,3 +88,61 @@ describe('limites de quantidade e de intervalo', () => {
     expect((await t.pedir(A, 'POST', '/automations', { kind: 'grupo', group_id: g, interval_min: 60 })).status).toBe(201);
   });
 });
+
+describe('disparos por dia do plano (rodada e envio manual)', () => {
+  const T0 = Date.parse('2026-10-30T10:00:00-03:00');
+  const montar = async (jaEnviadosHoje: number) => {
+    const t = cenario(
+      { sendPhoto: () => ({ message_id: 11 }), sendMessage: () => ({ message_id: 12 }) } as never,
+      { planoA: 'basico', agora: () => T0, adaptadores: { shopee: adaptadorFalso('shopee', []) }, esperarRodada: async () => {} },
+    );
+    await conectarLoja(t.pedir, A, 'shopee');
+    const g = ((await (await t.pedir(A, 'POST', '/groups', corpoGrupo('A', { destination_ids: [DESTINO_A], max_offers_day: 100 }))).json()) as { grupo: { id: string } }).grupo.id;
+    for (let i = 0; i < jaEnviadosHoje; i++) {
+      t.banco.linhas('dispatches').push({ id: crypto.randomUUID(), account_id: A.conta, status: 'enviado', created_at: new Date(T0 - 60_000).toISOString() });
+    }
+    // de ontem: não conta
+    t.banco.linhas('dispatches').push({ id: crypto.randomUUID(), account_id: A.conta, status: 'enviado', created_at: new Date(T0 - 24 * 3600_000).toISOString() });
+    const item = () => {
+      const id = crypto.randomUUID();
+      t.banco.linhas('queue_items').push({
+        id, account_id: A.conta, group_id: g, marketplace: 'shopee', external_id: `sp-${id}`, title: `Fone ${id}`, url: 'https://exemplo.test/x',
+        affiliate_url: 'https://s.shopee.com.br/x', image_url: null, price_cents: 10_000, original_price_cents: 20_000, discount_pct: 50,
+        discount_source: 'calculado', ml_catalog: false, source: 'automacao', status: 'pendente', error: null, run_id: null, created_at: new Date(T0 - 3600_000).toISOString(),
+      });
+      return id;
+    };
+    const ra = await t.pedir(A, 'POST', '/automations', { kind: 'grupo', group_id: g, interval_min: 60, dispatch_enabled: true, send_whatsapp: false, items_per_round_tg: 5 });
+    const idAuto = ((await ra.json()) as { automacao: { id: string } }).automacao.id;
+    return { ...t, g, item, idAuto, enviadosHoje: () => t.banco.linhas('dispatches').filter((d) => d.status === 'enviado' && Date.parse(d.created_at as string) >= T0 - 10 * 3600_000).length };
+  };
+
+  it('Básico (50/dia) com 49 já enviados: a rodada manda só 1, explica na nota e não pausa a automação', async () => {
+    const t = await montar(49);
+    const ids = [t.item(), t.item(), t.item()];
+    await t.automacoes.rodar(A.conta, t.idAuto, 'agenda', T0);
+    expect(t.enviadosHoje()).toBe(50);
+    expect(ids.filter((id) => t.banco.linhas('queue_items').find((i) => i.id === id)!.status === 'pendente')).toHaveLength(2);
+    const run = t.banco.linhas('automation_runs').find((r) => r.automation_id === t.idAuto)!;
+    expect(run.notes as string[]).toContain('Limite de 50 disparos por dia do plano Básico atingido; o resto sai amanhã.');
+    const auto = t.banco.linhas('automations').find((a) => a.id === t.idAuto)!;
+    expect(auto.dispatch_enabled).toBe(true);
+    expect(auto.paused_reason ?? null).toBeNull();
+  });
+
+  it('com o limite já atingido, "Enviar agora" não posta e diz o motivo', async () => {
+    const t = await montar(50);
+    const id = t.item();
+    await t.pedir(A, 'POST', `/queue/${id}/send`);
+    await t.aguardarEnvios();
+    expect(t.enviadosHoje()).toBe(50);
+    expect(String(t.banco.linhas('queue_items').find((i) => i.id === id)!.error)).toContain('Limite de 50 disparos por dia');
+  });
+
+  it('o envio de ontem não conta para hoje', async () => {
+    const t = await montar(0);
+    t.item();
+    await t.automacoes.rodar(A.conta, t.idAuto, 'agenda', T0);
+    expect(t.enviadosHoje()).toBe(1);
+  });
+});
