@@ -5,6 +5,7 @@
 // - validação da automação e das configurações (o painel e o servidor usam a mesma).
 
 import { INTERVALOS_RODADA_MIN, minutosDe } from './agenda';
+import type { ContagemDescarte } from './fila';
 import { MARKETPLACE_IDS, type Marketplace } from './types';
 
 // ===== Variedade =====
@@ -298,3 +299,104 @@ export const tetosDeConfig = (c: DadosConfigTetos): ConfigTetos => ({
   porDia: { telegram: c.cap_day_tg, whatsapp: c.cap_day_wa },
   instanciaWaHora: c.cap_hour_wa_instance,
 });
+
+// ===== Mix: re-sorteio quando a loja da vez não rende =====
+
+/**
+ * Ordem em que o Mix tenta as lojas numa rodada. A primeira é a sorteada (nunca a da rodada anterior, havendo outra);
+ * se ela não render, as demais vêm sorteadas e a da rodada anterior fica por último. Sem repetir loja.
+ */
+export function ordemLojasMix<T extends string>(opcoes: readonly T[], anterior: T | undefined, aleatorio: () => number): T[] {
+  const lojas = [...new Set(opcoes)];
+  if (lojas.length <= 1) return lojas;
+  const pool = anterior && lojas.includes(anterior) ? lojas.filter((m) => m !== anterior) : lojas;
+  const primeira = pool[Math.min(pool.length - 1, Math.floor(aleatorio() * pool.length))]!;
+  const resto = lojas.filter((m) => m !== primeira && m !== anterior);
+  for (let i = resto.length - 1; i > 0; i--) {
+    const j = Math.min(i, Math.floor(aleatorio() * (i + 1)));
+    [resto[i], resto[j]] = [resto[j]!, resto[i]!];
+  }
+  const ultima = anterior && anterior !== primeira && lojas.includes(anterior) ? [anterior] : [];
+  return [primeira, ...resto, ...ultima];
+}
+
+/** A loja "rendeu" quando a rodada mandou ao menos um post a mais depois dela. Fila cheia sem envio não conta: o que importa é sair. */
+export function lojaRendeu(enviadosAntes: number, enviadosDepois: number): boolean {
+  return enviadosDepois > enviadosAntes;
+}
+
+/** O que descartou entre dois retratos da rodada (para explicar só a loja que acabou de rodar). */
+export function diferencaDescartes(antes: readonly ContagemDescarte[], depois: readonly ContagemDescarte[]): ContagemDescarte[] {
+  const base = new Map(antes.map((c) => [c.chave, c.total] as const));
+  return depois
+    .map((c) => ({ ...c, total: c.total - (base.get(c.chave) ?? 0) }))
+    .filter((c) => c.total > 0)
+    .sort((a, b) => b.total - a.total);
+}
+
+export interface RetratoLojaMix {
+  loja: string;
+  buscados: number;
+  enfileirados: number;
+  descartes: readonly ContagemDescarte[];
+  /** Próxima loja a tentar; ausente quando era a última. */
+  proxima?: string;
+}
+
+/** Nota da rodada quando a loja do Mix não mandou nada: diz o que aconteceu e o que foi feito em seguida. */
+export function notaLojaSemEnvio(r: RetratoLojaMix): string {
+  const principais = r.descartes.slice(0, 3).map((c) => `${c.rotulo} ${c.total}`);
+  let oQue: string;
+  if (r.buscados === 0) oQue = 'não trouxe nenhum produto';
+  else {
+    const entrou = r.enfileirados === 1 ? '1 entrou na fila' : `${r.enfileirados} entraram na fila`;
+    oQue = `trouxe ${r.buscados} produto${r.buscados === 1 ? '' : 's'}, ${entrou}${principais.length ? `; o resto caiu em: ${principais.join(', ')}` : ''}`;
+  }
+  const depois = r.proxima ? ` Tentei ${r.proxima} em seguida.` : '';
+  return `Mix: ${r.loja} ${oQue}, e nenhum post saiu por ela.${depois}`;
+}
+
+/** Fecho do Mix quando nenhuma loja mandou nada: a fila (que cada tentativa já consulta) também não tinha item pronto. */
+export function notaMixSemOferta(lojasTentadas: number): string {
+  const tentou = lojasTentadas === 1 ? 'A loja do Mix não rendeu' : `Nenhuma das ${lojasTentadas} lojas do Mix rendeu`;
+  return `${tentou} e a fila não tinha item pronto: nada saiu nesta rodada.`;
+}
+
+// ===== Tela Automações: "por que não saiu nada" =====
+
+export interface RodadaParaExplicar {
+  status: string;
+  fetched: number;
+  queued: number;
+  sent_tg: number;
+  sent_wa: number;
+  discards: readonly ContagemDescarte[];
+  notes: readonly string[];
+  reason?: string | null;
+}
+
+export interface ExplicacaoRodada {
+  /** true quando a rodada terminou normalmente e nenhum post saiu: a tela destaca o porquê. */
+  nadaSaiu: boolean;
+  titulo: string;
+  /** Números da rodada numa linha: o que veio, o que entrou na fila e o que saiu. */
+  resumo: string;
+  /** Descartes do maior para o menor, já em texto. */
+  descartes: string[];
+  /** Notas da rodada, todas (a tela não corta). */
+  notas: string[];
+}
+
+const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
+
+/** Monta o que a tela mostra sobre a última rodada, sempre com os números, e destaca o porquê quando nada saiu. */
+export function explicarRodada(r: RodadaParaExplicar): ExplicacaoRodada {
+  const enviados = r.sent_tg + r.sent_wa;
+  const terminouBem = r.status === 'concluida' || r.status === 'fim_da_janela';
+  const nadaSaiu = enviados === 0 && terminouBem;
+  const resumo = `Veio ${plural(r.fetched, 'produto', 'produtos')} · ${plural(r.queued, 'entrou', 'entraram')} na fila · ${plural(enviados, 'post saiu', 'posts saíram')}`;
+  const descartes = [...r.discards].filter((d) => d.total > 0).sort((a, b) => b.total - a.total).map((d) => `${d.rotulo}: ${d.total}`);
+  const notas = [...r.notes];
+  if (r.reason && !notas.includes(r.reason)) notas.unshift(r.reason);
+  return { nadaSaiu, titulo: nadaSaiu ? 'Nada saiu nesta rodada. Por quê:' : 'Detalhes da última rodada', resumo, descartes, notas };
+}

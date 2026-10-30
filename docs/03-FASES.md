@@ -546,6 +546,16 @@ Só se houver demanda. O concorrente mantém as duas "em manutenção".
 - **Pelo menos 1 do ML por rodada quando a fila já tem ML elegível.** `priorizarUmMl` (core) sobe o ML mais antigo para logo depois dos itens com ordem manual. Não coleta nada a mais (a coleta do ML segue espaçada para proteger a conta), não libera catálogo pendente nem ML em grupo semi-automático.
 - Decisão registrada: aumentar a frequência da coleta do ML NÃO foi feito (risco para a conta de afiliado).
 
+## Mix: re-sorteio e "por que não saiu nada" (30/10/2026)
+
+**Problema (conta do amigo, 29/10):** o Mix sorteava UMA loja por rodada; se ela voltasse sem nada (sem oferta nova e sem item pronto na fila), a rodada acabava ali, sem nota. Foram ~3 de 8 rodadas perdidas.
+
+- **Re-sorteio.** `ordemLojasMix` (core) dá a ordem de tentativa: a sorteada primeiro (nunca a da rodada anterior, havendo outra), as demais sorteadas depois, a anterior por último. A rodada para na primeira loja que **mandar ao menos um post** (`lojaRendeu`). Cada tentativa já consulta a fila do grupo, então "sem oferta nova" usa o que está pendente. Só entram no sorteio lojas aceitas por algum grupo ativo da automação. A "vez" (`ultima_loja_mix`) avança para a loja que de fato mandou posts.
+- **Nota obrigatória.** Toda loja do Mix que não mandou nada deixa nota: quantos produtos vieram, quantos entraram na fila e os 3 principais descartes **só daquela loja** (`diferencaDescartes`); se nenhuma render, nota de fecho (`notaMixSemOferta`).
+- **Tela Automações.** `explicarRodada` (core) monta os números, os descartes por motivo e todas as notas; o cartão destaca "Nada saiu nesta rodada. Por quê:" quando a rodada terminou bem sem nenhum post.
+- **Limites (honesto):** o re-sorteio só ajuda quando o Mix tem mais de uma loja. No Mix do amigo (só Shopee) o ganho é a explicação na tela; mais oferta ali depende de afrouxar filtros ou ampliar fontes (decisão do dono). Rodada que não envia por teto (hora/dia) também tenta as outras lojas, o que pode enfileirar produtos extras sem enviar.
+- **Não corrige** o ML do amigo voltar com 0 em 29/10 (causa ainda desconhecida; precisa do log do worker).
+
 ## Revisão de 30/10/2026: segurança, coleta do ML e rateio
 
 Achados no banco de produção e corrigidos (cada um com teste que falha sem a correção):
