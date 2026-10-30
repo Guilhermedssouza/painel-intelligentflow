@@ -308,3 +308,46 @@ describe('ML velho e ML garantido na rodada (30/10/2026)', () => {
     expect(t2.linha(mlPend).status).toBe('pendente');
   });
 });
+
+describe('rateio do ML entre as rodadas (30/10/2026)', () => {
+  const comColeta = (t: Awaited<ReturnType<typeof montar>>, idAuto: string, g: string, haH: number) => {
+    const a = t.banco.linhas('automations').find((x) => x.id === idAuto)!;
+    a.state = { ...(a.state ?? {}), coleta_ml: { [g]: new Date(T0 - haH * H).toISOString() } };
+  };
+
+  it('10 ML na fila às 10h, coleta às 08h (próxima às 20h): sai uma parte agora, o resto fica pendente para as próximas rodadas', async () => {
+    const t = await montar();
+    const g = await t.grupo({ ml_require_approval: false });
+    const ids = Array.from({ length: 10 }, () => t.item(g, 'mercadolivre', 'pendente', 1));
+    const idAuto = await t.automacao(g);
+    comColeta(t, idAuto, g, 2);
+    await t.rodar(idAuto);
+    const enviados = ids.filter((id) => t.linha(id).status === 'enviado').length;
+    // rodadas até a próxima coleta (20h): 10h (esta), 11h, 14h, 17h, 20h → ceil(10/5) = 2
+    expect(enviados).toBe(2);
+    expect(ids.filter((id) => t.linha(id).status === 'pendente')).toHaveLength(8);
+  });
+
+  it('grupo que nunca coletou ML (ex.: ML só pela extensão): não raciona', async () => {
+    const t = await montar();
+    const g = await t.grupo({ ml_require_approval: false });
+    const ids = Array.from({ length: 4 }, () => t.item(g, 'mercadolivre', 'pendente', 1));
+    await t.rodar(await t.automacao(g));
+    expect(ids.filter((id) => t.linha(id).status === 'enviado')).toHaveLength(4);
+  });
+
+  it('o rateio não segura as outras lojas e o ML com ordem manual do dono sempre sai', async () => {
+    const t = await montar();
+    const g = await t.grupo({ ml_require_approval: false });
+    const ml = Array.from({ length: 10 }, () => t.item(g, 'mercadolivre', 'pendente', 1));
+    const manual = t.item(g, 'mercadolivre', 'pendente', 1);
+    t.linha(manual).position = 1;
+    const sp = Array.from({ length: 3 }, () => t.item(g, 'shopee', 'pendente', 1));
+    const idAuto = await t.automacao(g);
+    comColeta(t, idAuto, g, 2);
+    await t.rodar(idAuto);
+    expect(t.linha(manual).status).toBe('enviado');
+    expect(ml.filter((id) => t.linha(id).status === 'enviado')).toHaveLength(2);
+    expect(sp.every((id) => t.linha(id).status === 'enviado')).toBe(true);
+  });
+});

@@ -16,6 +16,7 @@ import {
   FALHAS_SEGUIDAS_PAUSA,
   ROTULO_TETO,
   contarDescartes,
+  cotaMlDaRodada,
   deveriaPausar,
   alvosMl,
   ehGrupoGeral,
@@ -458,6 +459,15 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
     excluir: coletadosMl,
     limite: meta * 2 + 4,
     vagasMl: meta,
+    cotaMl: (estoque) => {
+      // Até a rodada da próxima coleta do ML (inclusive: ela ainda manda o estoque antigo). Com coleta a cada 12 h ela vem
+      // antes da validade de 24 h. Grupo que nunca coletou ML: não raciona.
+      const ultimaColeta = Date.parse(estado.coleta_ml?.[grupo.id] ?? '');
+      if (!Number.isFinite(ultimaColeta)) return estoque;
+      const proximaColeta = ultimaColeta + (deps.intervaloColetaMlMs ?? INTERVALO_COLETA_ML_PADRAO_MS) + FOLGA_COLETA_ML_MS;
+      const agenda = { intervaloMin: auto.interval_min, janelaInicio: auto.window_start, janelaFim: auto.window_end, horasGrupo: auto.kind === 'grupo' ? grupo.peak_hours : [] };
+      return cotaMlDaRodada({ estoque, agoraMs: agora, agenda, limiteMs: proximaColeta });
+    },
     soAprovados: grupo.require_approval,
     mlSoAprovado: grupo.ml_require_approval !== false, // coluna ausente/vazia = exige aprovação (falha segura)
     agoraIso,

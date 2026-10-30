@@ -4,7 +4,7 @@
 // account_id dela, e tudo o que vem depois volta a usar as funções com conta.
 
 import type { DadosAutomacao, DadosConfigTetos, LinhaFila, Marketplace } from '@intelligentflow/core';
-import { CONFIG_TETOS_PADRAO, IDADE_MAX_ML_MS, MOTIVO_ML_EXPIRADO, ordenarFilaDeEnvio, priorizarUmMl, soSaiAprovado } from '@intelligentflow/core';
+import { CONFIG_TETOS_PADRAO, IDADE_MAX_ML_MS, MOTIVO_ML_EXPIRADO, limitarMl, ordenarFilaDeEnvio, priorizarUmMl, soSaiAprovado } from '@intelligentflow/core';
 import { checar, UNICO_VIOLADO, type Db } from '../db';
 
 export interface LinhaAutomacao {
@@ -225,7 +225,17 @@ export async function reservarItens(
   contaId: string,
   groupId: string,
   runId: string,
-  d: { primeiro: string[]; limite: number; soAprovados: boolean; mlSoAprovado: boolean; agoraIso: string; excluir?: string[]; vagasMl?: number },
+  d: {
+    primeiro: string[];
+    limite: number;
+    soAprovados: boolean;
+    mlSoAprovado: boolean;
+    agoraIso: string;
+    excluir?: string[];
+    vagasMl?: number;
+    /** Rateio do ML: recebe o estoque de ML elegível (sem ordem manual) e devolve quantos esta rodada usa. */
+    cotaMl?: (estoque: number) => number;
+  },
 ): Promise<Reservado[]> {
   const base = () => db.from('queue_items').select('*').eq('account_id', contaId).eq('group_id', groupId).is('run_id', null);
   // Consultas separadas (e não filtro em memória) para que dezenas de ML 'pendente' esperando aprovação não ocupem as 200 vagas
@@ -257,7 +267,13 @@ export async function reservarItens(
   // frescos de outras lojas ocupam todas as vagas e o aprovado nunca sai), 3º os frescos desta rodada, 4º o resto pela idade.
   const ordenada = ordenarFilaDeEnvio(elegiveis, d.primeiro);
   // Pelo menos 1 do ML por rodada quando a fila já tem ML elegível (sem coletar mais: a coleta do ML segue espaçada).
-  const ordem = d.vagasMl ? priorizarUmMl(ordenada, d.vagasMl) : ordenada;
+  // Rateio do ML (30/10): o estoque é dividido entre as rodadas até a próxima coleta, em vez de sair quase todo numa só.
+  let racionada = ordenada;
+  if (d.cotaMl) {
+    const mlLivres = ordenada.filter((i) => i.marketplace === 'mercadolivre' && i.position == null);
+    if (mlLivres.length) racionada = limitarMl(ordenada, d.cotaMl(mlLivres.length));
+  }
+  const ordem = d.vagasMl ? priorizarUmMl(racionada, d.vagasMl) : racionada;
   const reservados: Reservado[] = [];
   for (const c of ordem) {
     if (reservados.length >= d.limite) break;
