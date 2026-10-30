@@ -10,6 +10,7 @@ export function Confirmar({
   texto,
   rotuloConfirmar = 'Excluir',
   ocupado,
+  podeConfirmar = true,
   aoConfirmar,
   aoCancelar,
 }: {
@@ -18,17 +19,19 @@ export function Confirmar({
   texto: ReactNode;
   rotuloConfirmar?: string;
   ocupado?: boolean;
+  /** false = botão de confirmar desligado (ex.: falta digitar a confirmação). */
+  podeConfirmar?: boolean;
   aoConfirmar: () => void;
   aoCancelar: () => void;
 }) {
   return (
     <Dialog aberto={aberto} aoFechar={aoCancelar} titulo={titulo}>
-      <p className="text-sm text-muted-foreground">{texto}</p>
+      <div className="text-sm text-muted-foreground">{texto}</div>
       <div className="mt-4 flex justify-end gap-2">
         <Button variant="outline" onClick={aoCancelar} disabled={ocupado}>
           Cancelar
         </Button>
-        <Button variant="destructive" onClick={aoConfirmar} disabled={ocupado}>
+        <Button variant="destructive" onClick={aoConfirmar} disabled={ocupado || !podeConfirmar}>
           {ocupado && <Loader2 className="animate-spin" />} {rotuloConfirmar}
         </Button>
       </div>

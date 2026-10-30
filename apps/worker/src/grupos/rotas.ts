@@ -8,11 +8,12 @@
 // POST   /groups/:id/active       { active } pausar / ativar
 // DELETE /groups/:id              excluir (leva a fila do grupo junto; o histórico fica)
 
-import { validarGrupo, type DadosGrupo, type Marketplace } from '@intelligentflow/core';
+import { podeCriarGrupo, validarGrupo, type DadosGrupo, type Marketplace } from '@intelligentflow/core';
 import { Hono } from 'hono';
 import { contaDaRequisicao, type ComConta } from '../conta';
 import { ehUuid } from '../uuid';
-import type { Db } from '../db';
+import { checar, type Db } from '../db';
+import { planoDaConta } from '../plano';
 import {
   atualizarGrupo,
   criarGrupo,
@@ -52,11 +53,20 @@ export function rotasGrupos(deps: DepsGrupos): Hono<ComConta> {
 
   app.post('/groups', async (c) => {
     const contaId = contaDaRequisicao(c);
+    const limite = await limiteDeGrupos(contaId);
+    if (!limite.ok) return c.json({ ok: false, erro: limite.erro }, 403);
     const r = await validar(contaId, await lerCorpo(c.req.raw));
     if (!r.ok) return c.json({ ok: false, erro: r.erros[0], erros: r.erros }, 400);
     const grupo = await criarGrupo(deps.db, contaId, r.dados, r.destinos, iso());
     return c.json({ ok: true, grupo }, 201);
   });
+
+  /** Limite de grupos do plano (aplicado no servidor desde 30/10/2026). Conta todos os grupos, ativos ou pausados. */
+  async function limiteDeGrupos(contaId: string) {
+    const r = await deps.db.from('dispatch_groups').select('id', { count: 'exact', head: true }).eq('account_id', contaId);
+    checar(r);
+    return podeCriarGrupo(await planoDaConta(deps.db, contaId), (r as { count?: number | null }).count ?? 0);
+  }
 
   const naoAchou = (c: { json: (o: unknown, s: 404) => Response }) => c.json({ ok: false, erro: 'Grupo não encontrado.' }, 404);
 
@@ -65,6 +75,8 @@ export function rotasGrupos(deps: DepsGrupos): Hono<ComConta> {
     if (!ehUuid(c.req.param('id'))) return naoAchou(c);
     const original = await grupoDaConta(deps.db, contaId, c.req.param('id'));
     if (!original) return c.json({ ok: false, erro: 'Grupo não encontrado.' }, 404);
+    const limite = await limiteDeGrupos(contaId);
+    if (!limite.ok) return c.json({ ok: false, erro: limite.erro }, 403);
     const destinos = await idsDestinosDoGrupo(deps.db, contaId, original.id);
     // Cópia pausada e sem passar pela validação de "loja conectada": é uma cópia fiel do que já existe.
     // Fica pausada para não disparar nada antes de o usuário revisar.

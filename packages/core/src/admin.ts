@@ -64,3 +64,27 @@ export function gerarSenha(bytes: ArrayLike<number>): string {
   for (let i = 0; i < bytes.length; i++) s += ALFABETO[(bytes[i] ?? 0) & 63];
   return s;
 }
+
+// ===== Suspender e excluir conta (30/10/2026) =====
+
+export const MOTIVO_SUSPENSAO_MAX = 200;
+
+/** Corpo de "suspender/reativar": { suspender: boolean, motivo?: string }. */
+export function validarSuspensao(corpo: unknown): { ok: true; suspender: boolean; motivo: string | null } | { ok: false; erro: string } {
+  const b = (corpo && typeof corpo === 'object' ? corpo : {}) as Record<string, unknown>;
+  if (typeof b.suspender !== 'boolean') return { ok: false, erro: 'Diga se é para suspender ou reativar.' };
+  const motivo = typeof b.motivo === 'string' ? b.motivo.trim() : '';
+  if (motivo.length > MOTIVO_SUSPENSAO_MAX) return { ok: false, erro: `O motivo pode ter no máximo ${MOTIVO_SUSPENSAO_MAX} caracteres.` };
+  return { ok: true, suspender: b.suspender, motivo: b.suspender ? motivo || null : null };
+}
+
+/**
+ * Excluir conta é irreversível: só passa se o administrador digitou o e-mail da conta (sem diferença de maiúsculas e
+ * espaços nas pontas). Conta sem e-mail conhecido não é excluída por aqui.
+ */
+export function confirmaExclusao(digitado: unknown, emailDaConta: string | null): boolean {
+  if (!emailDaConta || typeof digitado !== 'string') return false;
+  return digitado.trim().toLowerCase() === emailDaConta.trim().toLowerCase();
+}
+
+export const MENSAGEM_CONTA_SUSPENSA = 'Esta conta está suspensa. Fale com o suporte para reativar.';

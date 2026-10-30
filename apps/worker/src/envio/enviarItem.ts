@@ -10,6 +10,8 @@
 
 import {
   avaliarRebusca,
+  disparosRestantesHoje,
+  mensagemLimiteDiario,
   filtrosDoGrupo,
   marketplacesComCategoria,
   precisaRebuscar,
@@ -27,6 +29,8 @@ import { ErroMarketplace } from '../marketplaces/tipos';
 import { destinosDoGrupo } from '../dbGrupos';
 import { canalTelegram, whatsappPorConta, type Db, type Destino } from '../db';
 import { log } from '../log';
+import { disparosDaContaHoje, planoDaConta } from '../plano';
+import { inicioDoDiaBrasilia } from '../tempo';
 import { ErroTelegram, type ChamarTelegram } from '../telegram/api';
 import { enviarParaDestino, traduzirErro, type FerramentasImagem } from '../telegram/envio';
 import { contextoToken } from '../telegram/rotas';
@@ -283,7 +287,16 @@ export async function processarEnvio(deps: DepsEnvio, contaId: string, itemOrigi
   const telegram = alvo.filter((d) => d.channel === 'telegram');
   const whatsapp = alvo.filter((d) => d.channel === 'whatsapp');
   let primeiroWa = true;
+  // Limite de disparos por dia do plano (servidor, 30/10/2026): conferido antes de cada post (um por destino).
+  const plano = await planoDaConta(deps.db, contaId);
   for (const d of [...telegram, ...whatsapp]) {
+    if (plano.max_dispatches_day !== null) {
+      const feitos = await disparosDaContaHoje(deps.db, contaId, inicioDoDiaBrasilia(deps.agora()));
+      if (disparosRestantesHoje(plano, feitos) <= 0) {
+        falhas.push({ canal: d.channel, destino: nomeDe(d), motivo: mensagemLimiteDiario(plano) });
+        continue;
+      }
+    }
     const tentaWa = d.channel === 'whatsapp' && d.active && whatsappConectado(ctx) && !!deps.evolution;
     if (tentaWa) {
       if (!primeiroWa) await deps.esperar(Math.round(INTERVALO_WA_MIN_MS + deps.aleatorio() * (INTERVALO_WA_MAX_MS - INTERVALO_WA_MIN_MS)));

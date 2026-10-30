@@ -10,12 +10,13 @@ const SENHA = 'senha-secreta-do-amigo-123';
 const NOVO = { email: 'amigo@gmail.com', senha: SENHA, nome: 'Amigo', plano: 'cortesia' };
 
 /** Supabase Auth em memória. Imita o gatilho handle_new_user: criar usuário cria a conta no plano de teste. */
-function authFalso(banco: BancoFalso, opcoes: { falha?: ResultadoCriarUsuario; semConta?: boolean } = {}) {
+function authFalso(banco: BancoFalso, opcoes: { falha?: ResultadoCriarUsuario; semConta?: boolean; falhaExcluir?: boolean } = {}) {
   const usuarios = [
     { id: A.user, email: 'dono@exemplo.com', ultimoLogin: '2026-10-28T10:00:00Z' },
     { id: B.user, email: 'b@exemplo.com', ultimoLogin: null },
   ];
   const chamadas: { email: string; senha: string; nome: string }[] = [];
+  const excluidos: string[] = [];
   const admin: AdminAuth = {
     async criarUsuario(p) {
       chamadas.push(p);
@@ -33,16 +34,23 @@ function authFalso(banco: BancoFalso, opcoes: { falha?: ResultadoCriarUsuario; s
     async usuarios() {
       return usuarios;
     },
+    async excluirUsuario(id) {
+      excluidos.push(id);
+      const i = usuarios.findIndex((u) => u.id === id);
+      if (i >= 0) usuarios.splice(i, 1);
+      return !opcoes.falhaExcluir;
+    },
   };
-  return { admin, chamadas, usuarios };
+  return { admin, chamadas, usuarios, excluidos };
 }
 
-function montar(opcoes: { falha?: ResultadoCriarUsuario; semConta?: boolean; semAdmin?: boolean } = {}) {
+function montar(opcoes: { falha?: ResultadoCriarUsuario; semConta?: boolean; semAdmin?: boolean; falhaExcluir?: boolean } = {}) {
   const banco0 = { ref: null as unknown as BancoFalso };
   // O auth falso precisa do banco do cenário; criamos o cenário com um proxy e ligamos depois.
   const proxy: AdminAuth = {
     criarUsuario: (p) => auth.admin.criarUsuario(p),
     usuarios: () => auth.admin.usuarios(),
+    excluirUsuario: (id) => auth.admin.excluirUsuario(id),
   };
   const c = cenario({}, { admin: opcoes.semAdmin ? undefined : proxy });
   banco0.ref = c.banco;
@@ -275,7 +283,7 @@ describe('POST /admin/contas/:id/plano (trocar plano)', () => {
     const c = montar();
     c.banco.linhas('accounts').find((l) => l.id === B.conta)!.plan_id = 'cortesia';
     // relógio fixo: reconstruímos o cenário com `agora`
-    const d = cenario({}, { agora: () => agora, admin: { criarUsuario: async () => ({ ok: false, codigo: 'indisponivel' }), usuarios: async () => [] } });
+    const d = cenario({}, { agora: () => agora, admin: { criarUsuario: async () => ({ ok: false, codigo: 'indisponivel' }), usuarios: async () => [], excluirUsuario: async () => true } });
     d.banco.linhas('platform_admins').push({ user_id: A.user });
     d.banco.linhas('plans').push({ id: 'trial', name: 'Teste', active: true });
     d.banco.linhas('accounts').find((l) => l.id === B.conta)!.plan_id = 'cortesia';
@@ -318,5 +326,85 @@ describe('POST /admin/contas/:id/plano (trocar plano)', () => {
     expect(espiao).toHaveBeenCalled();
     espiao.mockRestore();
     expect(contaDe(c, B.conta).plan_id).toBe('premium');
+  });
+});
+
+describe('suspender e reativar conta', () => {
+  it('administrador suspende a conta B: B leva 403 "suspensa" em qualquer rota; reativar devolve o acesso; fica no admin_log', async () => {
+    const c = montar();
+    expect((await c.pedir(B, 'GET', '/links')).status).toBe(200);
+    const r = await c.pedir(A, 'POST', `/admin/contas/${B.conta}/suspensao`, { suspender: true, motivo: 'falta de pagamento' });
+    expect(r.status).toBe(200);
+    expect(contaDe(c, B.conta).suspended_at).toBeTruthy();
+    expect(contaDe(c, B.conta).suspended_reason).toBe('falta de pagamento');
+    const bloqueado = await c.pedir(B, 'GET', '/links');
+    expect(bloqueado.status).toBe(403);
+    expect(((await bloqueado.json()) as { erro: string }).erro).toBe('Esta conta está suspensa. Fale com o suporte para reativar.');
+    const lista = (await (await c.pedir(A, 'GET', '/admin/contas')).json()) as { contas: { id: string; suspensa: boolean }[] };
+    expect(lista.contas.find((x) => x.id === B.conta)!.suspensa).toBe(true);
+    expect((await c.pedir(A, 'POST', `/admin/contas/${B.conta}/suspensao`, { suspender: false })).status).toBe(200);
+    expect((await c.pedir(B, 'GET', '/links')).status).toBe(200);
+    expect(c.banco.linhas('admin_log').map((l) => l.action)).toEqual(['suspender_conta', 'reativar_conta']);
+  });
+
+  it('automação de conta suspensa não roda', async () => {
+    const c = montar();
+    contaDe(c, B.conta).suspended_at = '2026-10-30T12:00:00Z';
+    const id = crypto.randomUUID();
+    c.banco.linhas('automations').push({ id, account_id: B.conta, kind: 'grupo', dispatch_enabled: true, interval_min: 180, window_start: '08:00', window_end: '22:00' });
+    const r = await c.automacoes.rodar(B.conta, id, 'agenda', Date.now());
+    expect(r).toEqual({ iniciada: false, motivo: 'A conta está suspensa.' });
+    expect(c.banco.linhas('automation_runs')).toHaveLength(0);
+  });
+
+  it('conta de administrador não é suspensa nem excluída; usuário comum não suspende ninguém', async () => {
+    const c = montar();
+    expect((await c.pedir(A, 'POST', `/admin/contas/${A.conta}/suspensao`, { suspender: true })).status).toBe(409);
+    expect((await c.pedir(A, 'POST', `/admin/contas/${A.conta}/excluir`, { confirmacao: 'dono@exemplo.com' })).status).toBe(409);
+    expect((await c.pedir(B, 'POST', `/admin/contas/${A.conta}/suspensao`, { suspender: true })).status).toBe(403);
+    expect(contaDe(c, A.conta).suspended_at ?? null).toBeNull();
+  });
+
+  it('corpo inválido e conta inexistente', async () => {
+    const c = montar();
+    expect((await c.pedir(A, 'POST', `/admin/contas/${B.conta}/suspensao`, { suspender: 'sim' })).status).toBe(400);
+    expect((await c.pedir(A, 'POST', '/admin/contas/nao-e-uuid/suspensao', { suspender: true })).status).toBe(400);
+    expect((await c.pedir(A, 'POST', '/admin/contas/00000000-0000-4000-a000-0000000000ff/suspensao', { suspender: true })).status).toBe(404);
+  });
+});
+
+describe('excluir conta', () => {
+  it('sem digitar o e-mail certo não exclui nada', async () => {
+    const c = montar();
+    for (const confirmacao of [undefined, '', 'b@exemplo.co', 'Usuário B']) {
+      expect((await c.pedir(A, 'POST', `/admin/contas/${B.conta}/excluir`, { confirmacao })).status).toBe(400);
+    }
+    expect(contaDe(c, B.conta)).toBeTruthy();
+    expect(c.auth.excluidos).toHaveLength(0);
+  });
+
+  it('com o e-mail da conta: apaga a conta e o login, registra no admin_log', async () => {
+    const c = montar();
+    const r = await c.pedir(A, 'POST', `/admin/contas/${B.conta}/excluir`, { confirmacao: ' B@Exemplo.com ' });
+    expect(r.status).toBe(200);
+    expect(c.banco.linhas('accounts').some((l) => l.id === B.conta)).toBe(false);
+    expect(c.auth.excluidos).toEqual([B.user]);
+    const log = c.banco.linhas('admin_log').find((l) => l.action === 'excluir_conta')!;
+    expect(log.detail).toMatchObject({ conta: B.conta, email: 'b@exemplo.com', logins_apagados: 1 });
+  });
+
+  it('login que também é membro de outra conta não é apagado', async () => {
+    const c = montar();
+    c.banco.linhas('account_members').push({ account_id: A.conta, user_id: B.user, role: 'member' });
+    // B agora é membro da conta do administrador: a conta B passa a ser protegida
+    expect((await c.pedir(A, 'POST', `/admin/contas/${B.conta}/excluir`, { confirmacao: 'b@exemplo.com' })).status).toBe(200);
+    expect(c.auth.excluidos).toEqual([]);
+  });
+
+  it('se o Supabase não apagar o login, a conta some e a tela avisa o que fazer', async () => {
+    const c = montar({ falhaExcluir: true });
+    const r = await c.pedir(A, 'POST', `/admin/contas/${B.conta}/excluir`, { confirmacao: 'b@exemplo.com' });
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as { aviso?: string }).aviso).toContain('Authentication → Users');
   });
 });

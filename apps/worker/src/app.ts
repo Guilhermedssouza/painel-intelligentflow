@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
-import { exigirConta, type ComConta, type ValidarToken } from './conta';
+import { exigirConta, exigirRecursoDoPlano, type ComConta, type ValidarToken } from './conta';
 import { log, redigirTexto } from './log';
 import type { AdminAuth } from './admin/auth';
 import { rotasAdmin } from './admin/rotas';
@@ -182,6 +182,8 @@ export function criarApp(deps: Deps): Hono {
     }),
   );
   painel.use('*', exigirConta({ db: deps.db, validarToken: deps.validarToken }));
+  // Recursos de plano (Transmissão, Monitoramento, Links, Páginas Ponte) bloqueados na API, não só esmaecidos na tela.
+  painel.use('*', exigirRecursoDoPlano(deps.db));
   painel.route(
     '/',
     rotasTelegram({

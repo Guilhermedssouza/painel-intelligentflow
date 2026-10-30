@@ -16,6 +16,8 @@ export interface ContaAdmin {
   plan_id: string;
   created_at: string | null;
   trial_ends_at: string | null;
+  suspended_at?: string | null;
+  suspended_reason?: string | null;
 }
 export interface MembroAdmin {
   account_id: string;
@@ -30,7 +32,7 @@ export interface PlanoAdmin {
 const LIMITE_CONTAS = 500;
 
 export async function contasDaPlataforma(db: Db): Promise<ContaAdmin[]> {
-  const r = await db.from('accounts').select('id,name,plan_id,created_at,trial_ends_at').order('created_at', { ascending: true }).limit(LIMITE_CONTAS);
+  const r = await db.from('accounts').select('id,name,plan_id,created_at,trial_ends_at,suspended_at,suspended_reason').order('created_at', { ascending: true }).limit(LIMITE_CONTAS);
   return (checar(r) as ContaAdmin[]) ?? [];
 }
 
@@ -52,7 +54,7 @@ export async function planosAtribuiveis(db: Db): Promise<PlanoAdmin[]> {
 }
 
 export async function contaPorId(db: Db, contaId: string): Promise<ContaAdmin | null> {
-  const r = await db.from('accounts').select('id,name,plan_id,created_at,trial_ends_at').eq('id', contaId).maybeSingle();
+  const r = await db.from('accounts').select('id,name,plan_id,created_at,trial_ends_at,suspended_at,suspended_reason').eq('id', contaId).maybeSingle();
   return (checar(r) as ContaAdmin | null) ?? null;
 }
 
@@ -71,7 +73,7 @@ export async function trocarPlano(db: Db, contaId: string, plano: PlanoAtribuive
 
 export interface EntradaLog {
   ator: string;
-  acao: 'criar_conta' | 'trocar_plano';
+  acao: 'criar_conta' | 'trocar_plano' | 'suspender_conta' | 'reativar_conta' | 'excluir_conta';
   contaId: string | null;
   usuarioId: string | null;
   detalhe: Record<string, unknown>;
@@ -88,4 +90,14 @@ export async function registrarLog(db: Db, e: EntradaLog): Promise<void> {
       detail: e.detalhe,
     }),
   );
+}
+
+/** Suspende (com o motivo) ou reativa a conta. */
+export async function suspenderConta(db: Db, contaId: string, suspender: boolean, motivo: string | null, agoraIso: string): Promise<void> {
+  checar(await db.from('accounts').update(suspender ? { suspended_at: agoraIso, suspended_reason: motivo } : { suspended_at: null, suspended_reason: null }).eq('id', contaId));
+}
+
+/** Apaga a conta: o banco apaga em cascata grupos, fila, histórico, credenciais, canais etc. (admin_log fica, sem o vínculo). */
+export async function excluirConta(db: Db, contaId: string): Promise<void> {
+  checar(await db.from('accounts').delete().eq('id', contaId));
 }

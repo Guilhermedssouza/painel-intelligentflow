@@ -49,6 +49,8 @@ export function cenario(
     admin?: AdminAuth;
     /** Estado do agendador para o /health (ver conta.test.ts). */
     estadoAgendador?: () => 'iniciando' | 'rodando' | 'falhou';
+    /** Plano da conta A (padrão 'owner', ilimitado, como a conta do dono). A B é sempre 'owner'. */
+    planoA?: 'owner' | 'trial' | 'basico' | 'profissional';
   } = {},
 ) {
   const chave = randomBytes(32);
@@ -82,7 +84,15 @@ export function cenario(
 
   // WhatsApp: nome da instância só em accounts (como o gatilho de cadastro faz); a linha de
   // channel_whatsapp da A já existe (migration 0005), a da B o worker cria sob demanda.
-  banco.linhas('accounts').push({ id: A.conta, whatsapp_instance: INSTANCIA_A }, { id: B.conta, whatsapp_instance: INSTANCIA_B });
+  banco.linhas('accounts').push({ id: A.conta, whatsapp_instance: INSTANCIA_A, plan_id: opcoes.planoA ?? 'owner' }, { id: B.conta, whatsapp_instance: INSTANCIA_B, plan_id: 'owner' });
+  // Planos como no banco real (0001/0017): limites aplicados no servidor desde 30/10/2026.
+  const tudo = ['transmissao', 'monitoramento', 'ia', 'links', 'paginas_ponte', 'meta_ads', 'campanhas', 'business'];
+  banco.linhas('plans').push(
+    { id: 'owner', name: 'Dono', max_groups: null, max_marketplaces: null, max_dispatches_day: null, min_interval_min: 15, features: tudo },
+    { id: 'trial', name: 'Teste Gratuito', max_groups: 1, max_marketplaces: 1, max_dispatches_day: 50, min_interval_min: 60, features: [] },
+    { id: 'basico', name: 'Básico', max_groups: 3, max_marketplaces: 3, max_dispatches_day: 50, min_interval_min: 60, features: [] },
+    { id: 'profissional', name: 'Profissional', max_groups: 10, max_marketplaces: 4, max_dispatches_day: null, min_interval_min: 15, features: ['transmissao', 'monitoramento', 'ia'] },
+  );
   banco.linhas('channel_whatsapp').push({ account_id: A.conta, instance_name: INSTANCIA_A, status: 'desconectado' });
   // Grupos WA (um por conta) só quando o teste pede: os testes do Telegram contam os destinos.
   if (opcoes.gruposWa) {

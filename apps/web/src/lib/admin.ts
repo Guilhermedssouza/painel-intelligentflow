@@ -33,6 +33,9 @@ export interface ContaAdmin {
   criada_em: string | null;
   ultimo_login: string | null;
   administrador: boolean;
+  suspensa?: boolean;
+  suspensa_em?: string | null;
+  motivo_suspensao?: string | null;
 }
 export interface PlanoAdmin {
   id: string;

@@ -18,6 +18,9 @@ import {
   contarDescartes,
   cotaMlDaRodada,
   deveriaPausar,
+  disparosRestantesHoje,
+  mensagemLimiteDiario,
+  type LimitesPlano,
   diferencaDescartes,
   lojaRendeu,
   notaLojaSemEnvio,
@@ -41,6 +44,8 @@ import {
   type Marketplace,
 } from '@intelligentflow/core';
 import { abrirAlerta } from '../alertas';
+import { contaSuspensa } from '../conta';
+import { disparosDaContaHoje, planoDaConta } from '../plano';
 import { itemDaBusca } from '../busca/rotas';
 import { executarBusca } from '../busca/pipeline';
 import type { Destino } from '../db';
@@ -130,6 +135,8 @@ interface Contexto {
   fimJanelaMs: number | null;
   parada: { status: LinhaRodada['status']; motivo: string } | null;
   notas: string[];
+  /** Limites do plano da conta, lidos no início da rodada. */
+  plano: LimitesPlano | null;
   descartes: ContagemDescarte[];
   origens: Set<string>;
   lojas: Set<Marketplace>;
@@ -273,6 +280,12 @@ async function loopDoCanal(
       if (!pode.ok) {
         cheios.add(d.id);
         nota(ctx, `${d.name ?? d.external_id}: ${ROTULO_TETO[pode.motivo]} atingido; o resto fica para a próxima rodada.`);
+        continue;
+      }
+      // Limite de disparos por dia do plano (somando automações e manual). Não é falha: não conta para a pausa automática.
+      if (ctx.plano && ctx.plano.max_dispatches_day !== null && disparosRestantesHoje(ctx.plano, await disparosDaContaHoje(deps.db, contaId, inicioDoDiaBrasilia(agora))) <= 0) {
+        cheios.add(d.id);
+        nota(ctx, mensagemLimiteDiario(ctx.plano));
         continue;
       }
       if (canal === 'whatsapp') {
@@ -545,6 +558,7 @@ export async function executarRodada(
   if (!auto) return { iniciada: false, motivo: 'Automação não encontrada.' };
   const cfg = await configuracoes(deps.db, contaId);
   if (cfg.paused_all) return { iniciada: false, motivo: 'Todas as automações estão pausadas. Retome no topo da tela Automações.' };
+  if (await contaSuspensa(deps.db, contaId)) return { iniciada: false, motivo: 'A conta está suspensa.' };
   if (gatilho === 'agenda' && !auto.dispatch_enabled) return { iniciada: false, motivo: 'A automação está desligada.' };
 
   const agora = deps.agora();
@@ -568,6 +582,7 @@ export async function executarRodada(
     fimJanelaMs: null,
     parada: null,
     notas: [],
+    plano: null,
     descartes: [],
     origens: new Set(),
     lojas: new Set(),
@@ -584,6 +599,7 @@ export async function executarRodada(
   try {
     sinal = deps.paradas.registrar(contaId, auto.id);
     ctx.sinal = sinal;
+    ctx.plano = await planoDaConta(deps.db, contaId);
     const config = { intervaloMin: auto.interval_min, janelaInicio: auto.window_start, janelaFim: auto.window_end };
     ctx.fimJanelaMs = gatilho === 'agenda' ? (janelaAtual(config, agora)?.fimMs ?? agora) : null;
     const grupos: LinhaGrupo[] = [];

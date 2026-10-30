@@ -13,6 +13,7 @@ import {
   ehGrupoGeral,
   marketplaceInfo,
   modoAgenda,
+  podeUsarIntervalo,
   previaRodadas,
   proximaRodada,
   validarAutomacao,
@@ -24,6 +25,7 @@ import {
 import { Hono } from 'hono';
 import { contaDaRequisicao, type ComConta } from '../conta';
 import { checar, type Db } from '../db';
+import { planoDaConta } from '../plano';
 import { enviadosNoDestino } from '../dbFila';
 import { grupoDaConta, marketplacesConectados } from '../dbGrupos';
 import { inicioDoDiaBrasilia } from '../tempo';
@@ -80,6 +82,9 @@ export function rotasAutomacoes(deps: DepsRotasAutomacoes): Hono<ComConta> {
     const v = validarAutomacao(corpo);
     if (!v.ok) return { erro: v.erros.join(' '), status: 400 as const };
     const d = v.dados;
+    // Intervalo mínimo do plano (servidor, 30/10/2026).
+    const intervalo = podeUsarIntervalo(await planoDaConta(deps.db, contaId), d.interval_min);
+    if (!intervalo.ok) return { erro: intervalo.erro, status: 403 as const };
     const ids = d.kind === 'grupo' ? [d.group_id!] : d.group_ids;
     const grupos = await gruposDaConta(contaId, ids);
     if (!grupos) return { erro: 'Grupo de disparo não encontrado.', status: 404 as const };

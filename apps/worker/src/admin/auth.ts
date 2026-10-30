@@ -18,6 +18,8 @@ export interface UsuarioAuth {
 export interface AdminAuth {
   criarUsuario(p: { email: string; senha: string; nome: string }): Promise<ResultadoCriarUsuario>;
   usuarios(): Promise<UsuarioAuth[]>;
+  /** Apaga o usuário (login) no Supabase Auth. false = não apagou (o motivo vai para o log, sem dados pessoais). */
+  excluirUsuario(id: string): Promise<boolean>;
 }
 
 const POR_PAGINA = 1000;
@@ -55,6 +57,12 @@ export function criarAdminAuth(supabase: SupabaseClient): AdminAuth {
         if (data.users.length < POR_PAGINA) break;
       }
       return lista;
+    },
+
+    async excluirUsuario(id) {
+      const { error } = await supabase.auth.admin.deleteUser(id);
+      if (error) console.error(`[admin] Supabase Auth recusou apagar usuário (status ${error.status ?? '?'})`);
+      return !error;
     },
   };
 }

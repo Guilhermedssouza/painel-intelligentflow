@@ -141,6 +141,10 @@ describe('conta A não lê nem altera nada da conta B', () => {
         q.tabela !== 'account_members' &&
         !(q.op === 'upsert' || q.op === 'insert') && // insert/upsert levam account_id na própria linha
         !q.filtros.some((f) => f.col === 'account_id' && f.op === 'eq' && f.valor === A.conta) &&
+        // accounts: a linha da PRÓPRIA conta (suspensão e plano, 30/10/2026); a chave dela é o id
+        !(q.tabela === 'accounts' && q.op === 'select' && q.filtros.some((f) => f.col === 'id' && f.op === 'eq' && f.valor === A.conta)) &&
+        // plans: catálogo público de planos, sem dado de conta
+        !(q.tabela === 'plans' && q.op === 'select') &&
         // única consulta entre contas permitida: "esse bot já está em outra conta?"
         !(q.tabela === 'channel_telegram' && q.filtros.some((f) => f.col === 'account_id' && f.op === 'neq')),
     );

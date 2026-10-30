@@ -7,12 +7,13 @@
 //
 // O segredo nunca volta na resposta nem vai para o log. O painel lê só a view marketplace_status.
 
-import { descontoDaOferta, linkCurtoOk, marketplaceInfo, MAX_CHARS_LINK, type Marketplace, type Offer } from '@intelligentflow/core';
+import { descontoDaOferta, podeConectarLoja, linkCurtoOk, marketplaceInfo, MAX_CHARS_LINK, type Marketplace, type Offer } from '@intelligentflow/core';
 import { Hono, type Context } from 'hono';
 import { contaDaRequisicao, type ComConta } from '../conta';
 import { cifrar, decifrar } from '../cripto';
 import {
   apagarCredencialMarketplace,
+  checar,
   credencialMarketplace,
   registrarTesteMarketplace,
   salvarCredencialMarketplace,
@@ -20,6 +21,7 @@ import {
   type Db,
 } from '../db';
 import { log } from '../log';
+import { planoDaConta } from '../plano';
 import { LimiteTeste } from '../telegram/teste';
 import { camposDaLoja, ehMarketplace, type Adaptadores } from './registro';
 import { ehMensagemSessaoExpirada, limparAvisosMl, marcarFalhaMl } from './sessaoMl';
@@ -123,6 +125,12 @@ export function rotasMarketplaces(deps: DepsMarketplaces): Hono<ComConta> {
 
     // Campo deixado em branco = mantém o valor salvo (o painel nunca pré-preenche segredo).
     const salva = await credencialMarketplace(deps.db, contaId, m);
+    // Limite de marketplaces do plano (servidor, 30/10/2026): vale para loja NOVA; reconectar a que já existe sempre pode.
+    if (!salva) {
+      const lojas = checar(await deps.db.from('marketplace_credentials').select('marketplace').eq('account_id', contaId)) as { marketplace: string }[];
+      const limite = podeConectarLoja(await planoDaConta(deps.db, contaId), lojas.map((l) => l.marketplace), m);
+      if (!limite.ok) return c.json({ ok: false, erro: limite.erro }, 403);
+    }
     const segredoAntigo = abrirSegredo(contaId, m, salva) ?? {};
     const campos: Campos = {};
     for (const k of [...secretos, ...publicos]) {

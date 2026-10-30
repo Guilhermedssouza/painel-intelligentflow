@@ -1,5 +1,5 @@
-import { gerarSenha } from '@intelligentflow/core';
-import { Check, Copy, Dices, Loader2, ShieldCheck, UserPlus } from 'lucide-react';
+import { confirmaExclusao, gerarSenha, MOTIVO_SUSPENSAO_MAX } from '@intelligentflow/core';
+import { Ban, Check, Copy, Dices, Loader2, RotateCcw, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/auth/AuthProvider';
 import { Carregando } from '@/components/Carregando';
@@ -203,7 +203,38 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
   const [pendente, setPendente] = useState<{ conta: ContaAdmin; plano: string } | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [falha, setFalha] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [suspender, setSuspender] = useState<ContaAdmin | null>(null);
+  const [motivo, setMotivo] = useState('');
+  const [excluir, setExcluir] = useState<ContaAdmin | null>(null);
+  const [digitado, setDigitado] = useState('');
   const nomePlano = (id: string) => planos.find((p) => p.id === id)?.name ?? id;
+
+  async function alternarSuspensao(conta: ContaAdmin, suspenderAgora: boolean) {
+    setOcupado(true);
+    setFalha(null);
+    setAviso(null);
+    const r = await chamarWorker(`/admin/contas/${conta.id}/suspensao`, { suspender: suspenderAgora, motivo: suspenderAgora ? motivo : undefined });
+    setOcupado(false);
+    setSuspender(null);
+    setMotivo('');
+    if (!r.ok) return setFalha(r.erro);
+    await aoMudar();
+  }
+
+  async function confirmarExclusao() {
+    if (!excluir) return;
+    setOcupado(true);
+    setFalha(null);
+    setAviso(null);
+    const r = await chamarWorker<{ aviso?: string }>(`/admin/contas/${excluir.id}/excluir`, { confirmacao: digitado });
+    setOcupado(false);
+    setExcluir(null);
+    setDigitado('');
+    if (!r.ok) return setFalha(r.erro);
+    if (r.aviso) setAviso(r.aviso);
+    await aoMudar();
+  }
 
   async function trocar() {
     if (!pendente) return;
@@ -224,18 +255,23 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
     <Card>
       <CardHeader>
         <CardTitle>Contas ({contas.length})</CardTitle>
-        <CardDescription>Trocar o plano vale na hora. A conta do administrador não muda por aqui.</CardDescription>
+        <CardDescription>
+          Trocar o plano e suspender valem na hora. Conta suspensa não usa o painel e as automações dela param; reativar devolve tudo. A conta do
+          administrador não muda por aqui.
+        </CardDescription>
       </CardHeader>
       <CardContent>
         {falha && <p className="mb-3 text-sm text-destructive">{falha}</p>}
+        {aviso && <p className="mb-3 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning">{aviso}</p>}
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-left text-sm">
+          <table className="w-full min-w-[820px] text-left text-sm">
             <thead className="text-xs text-muted-foreground uppercase">
               <tr>
                 <th className="py-2 pr-3 font-medium">Conta</th>
                 <th className="py-2 pr-3 font-medium">Criada em</th>
                 <th className="py-2 pr-3 font-medium">Último acesso</th>
-                <th className="py-2 font-medium">Plano</th>
+                <th className="py-2 pr-3 font-medium">Plano</th>
+                <th className="py-2 font-medium">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -243,13 +279,15 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
                 <tr key={c.id}>
                   <td className="py-2.5 pr-3">
                     <p className="font-medium">
-                      {c.nome ?? '—'} {c.administrador && <Badge variant="brand">Administrador</Badge>}
+                      {c.nome ?? '—'} {c.administrador && <Badge variant="brand">Administrador</Badge>}{' '}
+                      {c.suspensa && <Badge variant="destructive">Suspensa</Badge>}
                     </p>
+                    {c.suspensa && c.motivo_suspensao && <p className="text-xs text-destructive">Motivo: {c.motivo_suspensao}</p>}
                     <p className="text-xs text-muted-foreground">{c.email ?? 'e-mail não encontrado'}</p>
                   </td>
                   <td className="py-2.5 pr-3 text-muted-foreground">{formatarDataHora(c.criada_em)}</td>
                   <td className="py-2.5 pr-3 text-muted-foreground">{c.ultimo_login ? formatarDataHora(c.ultimo_login) : 'nunca entrou'}</td>
-                  <td className="py-2.5">
+                  <td className="py-2.5 pr-3">
                     {c.administrador ? (
                       <Badge variant="secondary">{c.plano_nome}</Badge>
                     ) : (
@@ -266,6 +304,24 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
                           </option>
                         ))}
                       </Select>
+                    )}
+                  </td>
+                  <td className="py-2.5">
+                    {!c.administrador && (
+                      <div className="flex gap-1.5">
+                        {c.suspensa ? (
+                          <Button variant="outline" size="sm" disabled={ocupado} onClick={() => void alternarSuspensao(c, false)}>
+                            <RotateCcw /> Reativar
+                          </Button>
+                        ) : (
+                          <Button variant="outline" size="sm" disabled={ocupado} onClick={() => setSuspender(c)}>
+                            <Ban /> Suspender
+                          </Button>
+                        )}
+                        <Button variant="ghost" size="sm" className="text-destructive" disabled={ocupado} onClick={() => setExcluir(c)}>
+                          <Trash2 /> Excluir
+                        </Button>
+                      </div>
                     )}
                   </td>
                 </tr>
@@ -289,6 +345,63 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
         ocupado={ocupado}
         aoConfirmar={() => void trocar()}
         aoCancelar={() => setPendente(null)}
+      />
+      <Confirmar
+        aberto={suspender !== null}
+        titulo="Suspender a conta?"
+        texto={
+          suspender && (
+            <div className="space-y-3">
+              <p>
+                <strong>{suspender.email ?? suspender.nome}</strong> deixa de usar o painel e as automações dela param. Os dados ficam; dá para reativar
+                depois.
+              </p>
+              <div className="space-y-1">
+                <Label htmlFor="adm-motivo">Motivo (opcional, só você vê)</Label>
+                <Input id="adm-motivo" value={motivo} maxLength={MOTIVO_SUSPENSAO_MAX} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: falta de pagamento" />
+              </div>
+            </div>
+          )
+        }
+        rotuloConfirmar="Suspender"
+        ocupado={ocupado}
+        aoConfirmar={() => suspender && void alternarSuspensao(suspender, true)}
+        aoCancelar={() => {
+          setSuspender(null);
+          setMotivo('');
+        }}
+      />
+      <Confirmar
+        aberto={excluir !== null}
+        titulo="Excluir a conta para sempre?"
+        texto={
+          excluir && (
+            <div className="space-y-3">
+              <p>
+                Apaga a conta de <strong>{excluir.email ?? excluir.nome}</strong> e tudo dela: grupos, fila, histórico, lojas, canais, links e o login.{' '}
+                <strong className="text-destructive">Não dá para desfazer.</strong> Se a ideia é só parar, use Suspender.
+              </p>
+              {excluir.email ? (
+                <div className="space-y-1">
+                  <Label htmlFor="adm-confirma">
+                    Para confirmar, digite <span className="font-mono">{excluir.email}</span>
+                  </Label>
+                  <Input id="adm-confirma" value={digitado} autoComplete="off" onChange={(e) => setDigitado(e.target.value)} />
+                </div>
+              ) : (
+                <p className="text-destructive">O e-mail desta conta não foi encontrado: exclua pelo Supabase.</p>
+              )}
+            </div>
+          )
+        }
+        rotuloConfirmar="Excluir para sempre"
+        ocupado={ocupado}
+        podeConfirmar={!!excluir && confirmaExclusao(digitado, excluir.email)}
+        aoConfirmar={() => void confirmarExclusao()}
+        aoCancelar={() => {
+          setExcluir(null);
+          setDigitado('');
+        }}
       />
     </Card>
   );
