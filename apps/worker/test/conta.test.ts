@@ -39,6 +39,25 @@ describe('middleware exigirConta', () => {
   });
 });
 
+describe('/health e o agendador', () => {
+  const health = async (estado: 'iniciando' | 'rodando' | 'falhou') => {
+    const r = await cenario({}, { estadoAgendador: () => estado }).app.request('/health');
+    return { status: r.status, corpo: (await r.json()) as { ok: boolean; agendador?: string } };
+  };
+
+  it('agendador rodando ou iniciando: 200', async () => {
+    expect(await health('rodando')).toMatchObject({ status: 200, corpo: { ok: true, agendador: 'rodando' } });
+    expect(await health('iniciando')).toMatchObject({ status: 200, corpo: { ok: true, agendador: 'iniciando' } });
+  });
+
+  it('agendador que não iniciou: 503 (o container deixa de aparecer healthy), sem expor o motivo', async () => {
+    const { status, corpo } = await health('falhou');
+    expect(status).toBe(503);
+    expect(corpo).toMatchObject({ ok: false, agendador: 'falhou' });
+    expect(JSON.stringify(corpo)).not.toMatch(/password|senha|authentication|postgres/i);
+  });
+});
+
 describe('conta A não lê nem altera nada da conta B', () => {
   it('teste no destino da B → 404 e nada é enviado', async () => {
     const { pedir, tg } = cenario();

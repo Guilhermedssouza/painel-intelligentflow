@@ -47,6 +47,8 @@ export function cenario(
     limiteCliquesPorMinuto?: number;
     /** Supabase Auth falso da administração (ver admin.test.ts). */
     admin?: AdminAuth;
+    /** Estado do agendador para o /health (ver conta.test.ts). */
+    estadoAgendador?: () => 'iniciando' | 'rodando' | 'falhou';
   } = {},
 ) {
   const chave = randomBytes(32);
@@ -117,6 +119,7 @@ export function cenario(
     prazoLinkCurtoMs: opcoes.prazoLinkCurtoMs,
     linksHost: opcoes.linksHost,
     limiteCliquesPorMinuto: opcoes.limiteCliquesPorMinuto,
+    estadoAgendador: opcoes.estadoAgendador,
   };
   const automacoes = criarServicoDoApp(depsApp);
   const app = criarApp({ ...depsApp, automacoes });
