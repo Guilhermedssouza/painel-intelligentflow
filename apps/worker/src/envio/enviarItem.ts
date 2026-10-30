@@ -27,7 +27,7 @@ import { anterioresDosDestinos, atualizarItemRebuscado, finalizarItem, registrar
 import type { Rebuscar } from '../marketplaces/lojaPronta';
 import { ErroMarketplace } from '../marketplaces/tipos';
 import { destinosDoGrupo } from '../dbGrupos';
-import { canalTelegram, whatsappPorConta, type Db, type Destino } from '../db';
+import { atualizarStatusWa, canalTelegram, whatsappPorConta, type Db, type Destino } from '../db';
 import { log } from '../log';
 import { disparosDaContaHoje, planoDaConta } from '../plano';
 import { inicioDoDiaBrasilia } from '../tempo';
@@ -90,7 +90,7 @@ export interface ContextoCanais {
   whatsapp: { status: string; instancia: string } | null;
 }
 
-export async function lerContextoCanais(deps: Pick<DepsEnvio, 'db' | 'chave'>, contaId: string): Promise<ContextoCanais> {
+export async function lerContextoCanais(deps: Pick<DepsEnvio, 'db' | 'chave'> & { evolution?: ApiEvolution }, contaId: string): Promise<ContextoCanais> {
   let tokenTelegram: string | null = null;
   try {
     const canal = await canalTelegram(deps.db, contaId);
@@ -99,7 +99,21 @@ export async function lerContextoCanais(deps: Pick<DepsEnvio, 'db' | 'chave'>, c
     tokenTelegram = null;
   }
   const wa = await whatsappPorConta(deps.db, contaId);
-  return { tokenTelegram, whatsapp: wa ? { status: wa.status, instancia: wa.instancia } : null };
+  let statusWa = wa?.status ?? null;
+  // Status preso (30/10/2026): se o worker estava fora do ar quando a Evolution avisou "conectado", o banco fica em
+  // "conectando"/"desconectado" e tudo sai só no Telegram por horas. Antes de desistir do WhatsApp, confere o estado real
+  // UMA vez e corrige o banco. Só promove para "conectado"; nunca rebaixa por aqui (isso é do webhook e da tela Canais).
+  if (wa && statusWa !== 'conectado' && deps.evolution) {
+    const real = await deps.evolution.estado(wa.instancia).catch(() => null);
+    if (real === 'open') {
+      statusWa = 'conectado';
+      await atualizarStatusWa(deps.db, contaId, { status: 'conectado' }).catch((e) =>
+        log.erro(`[envio] não corrigi o status do WhatsApp: conta=${contaId}: ${(e as Error).message}`),
+      );
+      log.info(`[envio] WhatsApp da conta ${contaId} estava "${wa.status}" no banco e "open" na Evolution: corrigido para conectado.`);
+    }
+  }
+  return { tokenTelegram, whatsapp: wa ? { status: statusWa!, instancia: wa.instancia } : null };
 }
 
 export const whatsappConectado = (ctx: ContextoCanais) => ctx.whatsapp?.status === 'conectado';
