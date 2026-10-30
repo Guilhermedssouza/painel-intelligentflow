@@ -4,8 +4,8 @@
 // As rotas leem a conta SÓ daqui (contaDaRequisicao). account_id no corpo ou na query é ignorado.
 
 import type { Context, MiddlewareHandler } from 'hono';
-import { podeUsarRecurso, recursoDaRota } from '@intelligentflow/core';
-import { contaDoUsuario, type Db } from './db';
+import { MENSAGEM_CONTA_SUSPENSA, podeUsarRecurso, recursoDaRota } from '@intelligentflow/core';
+import { checar, contaDoUsuario, type Db } from './db';
 import { planoDaConta } from './plano';
 
 /** Devolve o id do usuário se o token for uma sessão válida, ou null. */
@@ -25,6 +25,8 @@ export function exigirConta(deps: { db: Db; validarToken: ValidarToken }): Middl
 
     const contaId = await contaDoUsuario(deps.db, userId);
     if (!contaId) return c.json({ ok: false, erro: 'Nenhuma conta vinculada a este usuário.' }, 403);
+    // Conta suspensa pela Administração: nenhuma rota do painel funciona (30/10/2026).
+    if (await contaSuspensa(deps.db, contaId)) return c.json({ ok: false, erro: MENSAGEM_CONTA_SUSPENSA, suspensa: true }, 403);
 
     c.set('userId', userId);
     c.set('contaId', contaId);
@@ -48,4 +50,9 @@ export function exigirRecursoDoPlano(db: Db): MiddlewareHandler<ComConta> {
     }
     await next();
   };
+}
+
+export async function contaSuspensa(db: Db, contaId: string): Promise<boolean> {
+  const r = checar(await db.from('accounts').select('suspended_at').eq('id', contaId).limit(1).maybeSingle()) as { suspended_at?: string | null } | null;
+  return !!r?.suspended_at;
 }

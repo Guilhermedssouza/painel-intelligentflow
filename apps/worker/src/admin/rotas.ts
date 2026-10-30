@@ -2,10 +2,13 @@
 //   GET  /admin/contas             → contas, planos atribuíveis e quem é administrador
 //   POST /admin/contas             → cria a conta de outra pessoa: { email, senha, nome?, plano }
 //   POST /admin/contas/:id/plano   → troca o plano de uma conta: { plano }
+//   POST /admin/contas/:id/suspensao → suspende ou reativa: { suspender, motivo? }
+//   POST /admin/contas/:id/excluir → apaga a conta e o login (irreversível): { confirmacao: <e-mail da conta> }
 // Defesas: (1) o middleware confere platform_admins ANTES de qualquer rota; (2) a senha nunca é devolvida, logada nem gravada
-// no admin_log; (3) o plano Dono não pode ser atribuído; (4) conta de administrador não muda de plano por aqui.
+// no admin_log; (3) o plano Dono não pode ser atribuído; (4) conta de administrador não muda de plano, não é suspensa
+// nem excluída por aqui.
 
-import { ehPlanoAtribuivel, validarNovoUsuario } from '@intelligentflow/core';
+import { confirmaExclusao, ehPlanoAtribuivel, validarNovoUsuario, validarSuspensao } from '@intelligentflow/core';
 import { Hono } from 'hono';
 import type { ComConta } from '../conta';
 import { contaDoUsuario, type Db } from '../db';
@@ -13,12 +16,14 @@ import type { AdminAuth } from './auth';
 import {
   contaPorId,
   contasDaPlataforma,
+  excluirConta,
   ehAdminDaPlataforma,
   idsDeAdmins,
   membrosDaConta,
   membrosDaPlataforma,
   planosAtribuiveis,
   registrarLog,
+  suspenderConta,
   trocarPlano,
 } from './db';
 
@@ -60,8 +65,11 @@ export function rotasAdmin(deps: { db: Db; admin?: AdminAuth; agora?: () => numb
         plano_nome: nomePlano.get(conta.plan_id) ?? (conta.plan_id === 'owner' ? 'Dono' : conta.plan_id),
         criada_em: conta.created_at,
         ultimo_login: u?.ultimoLogin ?? null,
-        // Conta de administrador: o painel não oferece troca de plano nela.
+        // Conta de administrador: o painel não oferece troca de plano, suspensão nem exclusão nela.
         administrador: doGrupo.some((m) => admins.has(m.user_id)),
+        suspensa: !!conta.suspended_at,
+        suspensa_em: conta.suspended_at ?? null,
+        motivo_suspensao: conta.suspended_reason ?? null,
       };
     });
     return c.json({ ok: true, contas: linhas, planos });
@@ -119,6 +127,59 @@ export function rotasAdmin(deps: { db: Db; admin?: AdminAuth; agora?: () => numb
       console.error(`[admin] não gravei o log de trocar_plano: ${e.message}`),
     );
     return c.json({ ok: true, conta: { id: contaId, plano } });
+  });
+
+  /** Conta-alvo de suspender/excluir: existe e não é de administrador. */
+  async function alvoProtegido(contaId: string) {
+    if (!UUID.test(contaId)) return { erro: 'Conta inválida.', status: 400 as const };
+    const conta = await contaPorId(deps.db, contaId);
+    if (!conta) return { erro: 'Conta não encontrada.', status: 404 as const };
+    const admins = await idsDeAdmins(deps.db);
+    const membros = await membrosDaConta(deps.db, contaId);
+    if (membros.some((m) => admins.has(m.user_id))) return { erro: 'Esta conta é de um administrador. Ela não é suspensa nem excluída por aqui.', status: 409 as const };
+    return { conta, membros };
+  }
+
+  app.post('/admin/contas/:id/suspensao', async (c) => {
+    const alvo = await alvoProtegido(c.req.param('id'));
+    if ('erro' in alvo) return c.json({ ok: false, erro: alvo.erro }, alvo.status);
+    const v = validarSuspensao(await c.req.json().catch(() => null));
+    if (!v.ok) return c.json({ ok: false, erro: v.erro }, 400);
+    await suspenderConta(deps.db, alvo.conta.id, v.suspender, v.motivo, new Date(agora()).toISOString());
+    await registrarLog(deps.db, { ator: c.get('userId'), acao: v.suspender ? 'suspender_conta' : 'reativar_conta', contaId: alvo.conta.id, usuarioId: null, detalhe: { motivo: v.motivo } }).catch((e: Error) =>
+      console.error(`[admin] não gravei o log de suspensão: ${e.message}`),
+    );
+    return c.json({ ok: true, conta: { id: alvo.conta.id, suspensa: v.suspender } });
+  });
+
+  app.post('/admin/contas/:id/excluir', async (c) => {
+    const admin = deps.admin!;
+    const alvo = await alvoProtegido(c.req.param('id'));
+    if ('erro' in alvo) return c.json({ ok: false, erro: alvo.erro }, alvo.status);
+    const corpo = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+    const usuarios = await admin.usuarios();
+    const dono = alvo.membros.find((m) => m.role === 'owner') ?? alvo.membros[0];
+    const email = dono ? (usuarios.find((u) => u.id === dono.user_id)?.email ?? null) : null;
+    if (!confirmaExclusao(corpo.confirmacao, email)) return c.json({ ok: false, erro: 'Para excluir, digite exatamente o e-mail da conta.' }, 400);
+
+    // Logins que só pertencem a esta conta são apagados junto (quem também é membro de outra conta fica).
+    const todos = await membrosDaPlataforma(deps.db);
+    const soDestaConta = alvo.membros.filter((m) => !todos.some((o) => o.user_id === m.user_id && o.account_id !== alvo.conta.id)).map((m) => m.user_id);
+
+    await excluirConta(deps.db, alvo.conta.id);
+    const naoApagados: string[] = [];
+    for (const u of soDestaConta) if (!(await admin.excluirUsuario(u))) naoApagados.push(u);
+    await registrarLog(deps.db, {
+      ator: c.get('userId'),
+      acao: 'excluir_conta',
+      contaId: null,
+      usuarioId: null,
+      detalhe: { conta: alvo.conta.id, email, plano: alvo.conta.plan_id, logins_apagados: soDestaConta.length - naoApagados.length, logins_nao_apagados: naoApagados },
+    }).catch((e: Error) => console.error(`[admin] não gravei o log de exclusão: ${e.message}`));
+    if (naoApagados.length) {
+      return c.json({ ok: true, aviso: 'A conta foi excluída, mas o login não foi apagado no Supabase. Apague o usuário em Authentication → Users.' });
+    }
+    return c.json({ ok: true });
   });
 
   return app;
