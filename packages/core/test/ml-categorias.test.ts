@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alvosMl, palavrasGerais, proximaCategoria } from '../src';
+import { alvosMl, alvosMlDaColeta, CATEGORIAS_ML_AUTOMATICAS, palavrasGerais, proximaCategoria } from '../src';
 
 describe('rodízio de categorias do Mercado Livre (modo geral)', () => {
   it('alvosMl: subs de cada categoria (ou a própria categoria sem subs), na ordem, sem repetidos', () => {
@@ -23,5 +23,14 @@ describe('rodízio de categorias do Mercado Livre (modo geral)', () => {
     for (let i = 0; i < 4; i++) vistos.push((atual = proximaCategoria(atual, alvos)));
     expect(vistos).toEqual(['B1', 'B2', 'C1', 'B1']);
     expect(proximaCategoria('saiu do grupo', alvos)).toBe('B1');
+  });
+
+  it('02/11: alvosMlDaColeta usa as categorias do grupo; sem elas, o rodízio automático (só códigos MLB, sem repetidos)', () => {
+    expect(alvosMlDaColeta([{ id: 'MLB1000', subs: [] }])).toEqual(['MLB1000']);
+    expect(alvosMlDaColeta([])).toEqual([...CATEGORIAS_ML_AUTOMATICAS]);
+    expect(alvosMlDaColeta(undefined)).toEqual([...CATEGORIAS_ML_AUTOMATICAS]);
+    expect(CATEGORIAS_ML_AUTOMATICAS.length).toBeGreaterThanOrEqual(5);
+    expect(CATEGORIAS_ML_AUTOMATICAS.every((c) => /^MLB\d{1,12}$/.test(c))).toBe(true);
+    expect(new Set(CATEGORIAS_ML_AUTOMATICAS).size).toBe(CATEGORIAS_ML_AUTOMATICAS.length);
   });
 });

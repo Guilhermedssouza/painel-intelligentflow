@@ -3,6 +3,7 @@
 // quem passou no filtro, e rodada que descarta só o Mercado Livre quando a sessão cai.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CATEGORIAS_ML_AUTOMATICAS } from '@intelligentflow/core';
 import { criarAdaptadorMercadoLivre } from '../src/marketplaces/mercadolivre';
 import { CODIGO_ALERTA_ML_SESSAO, REPETIR_APOS_FALHA_TEMPORARIA_MS, UM_DIA_MS, VARREDURA_MS, criarTesteDiarioMl } from '../src/marketplaces/sessaoMl';
 import { abrirCredencial } from '../src/marketplaces/rotas';
@@ -225,7 +226,7 @@ describe('busca manual: link só para quem passou no filtro', () => {
     expect(t.f.linksPedidos()).toBe(0);
   });
 
-  it('grupo SEM palavra-chave (modo geral) busca os mais vendidos no ML; no máximo 3 páginas por busca', async () => {
+  it('grupo SEM palavra-chave (modo geral) busca os mais vendidos da categoria do rodízio automático no ML; no máximo 2 páginas', async () => {
     const t = preparar();
     await t.salvar();
     t.passar(11_000);
@@ -239,7 +240,8 @@ describe('busca manual: link só para quem passou no filtro', () => {
     const corpos = t.f.chamadas.filter((x) => x.url.includes('/hub/search')).map((x) => JSON.parse(x.corpo!));
     expect(corpos.length).toBeLessThanOrEqual(2);
     expect(corpos.length).toBeGreaterThan(1);
-    expect(corpos.every((b) => b.search === '' && JSON.stringify(b.filters) === '[{"id":"best_seller","value":true}]')).toBe(true);
+    // 02/11: sem categoria no grupo, a categoria da hora vem de CATEGORIAS_ML_AUTOMATICAS (antes: só best_seller geral).
+    expect(corpos.every((b) => b.search === '' && b.filters.length === 2 && CATEGORIAS_ML_AUTOMATICAS.includes(b.filters[0].value) && JSON.stringify(b.filters[1]) === '{"id":"best_seller","value":true}')).toBe(true);
     expect(corpos.map((b) => b.offset)).toEqual([0, 18].slice(0, corpos.length));
   });
 

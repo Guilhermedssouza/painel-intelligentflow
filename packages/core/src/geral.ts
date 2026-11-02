@@ -53,6 +53,34 @@ export function alvosMl(categorias: readonly CategoriaMl[] | null | undefined): 
 }
 
 /**
+ * Rodízio automático do Mercado Livre (02/11): grupo sem categorias alterna por esta lista, uma por coleta, para não
+ * depender de o dono escolher e lembrar. Sem ele, o hub devolvia sempre os mesmos 36 mais vendidos gerais e, com 7 dias
+ * sem repetir, 27 de 36 caíam como repetidos (31/10–01/11: 0 entraram).
+ * Cada código foi conferido ao vivo em 02/11/2026 pelo "Testar busca" (código errado NÃO dá erro: o hub devolve os mais
+ * vendidos gerais, que naquele dia eram creatina + filamento 3D; cada código abaixo trouxe produtos do próprio tema).
+ * Fora de propósito: MLB1144 (Games) é válido, mas veio quase só cartão-presente digital, sem preço antigo (cairia todo
+ * em "sem desconto"). Ordem: temas alternados. Categorias postas no grupo substituem esta lista.
+ */
+export const CATEGORIAS_ML_AUTOMATICAS: readonly string[] = [
+  'MLB1051', // Celulares e Telefones (fones, celulares)
+  'MLB1574', // Casa, Móveis e Decoração (lavanderia, capa de colchão, tapete)
+  'MLB1000', // Eletrônicos, Áudio e Vídeo (fones, caixa de som)
+  'MLB1246', // Beleza e Cuidado Pessoal (dermocosmético, shampoo, body splash)
+  'MLB263532', // Ferramentas (serra copo, lavadora de alta pressão)
+  'MLB5726', // Eletrodomésticos (aspirador, cafeteira, pipoqueira)
+  'MLB1276', // Esportes e Fitness (creatina, whey, tênis)
+  'MLB1648', // Informática (veio muito filamento de impressora 3D)
+  'MLB1132', // Brinquedos e Hobbies (cozinha infantil, LEGO)
+  'MLB1071', // Animais (tapete higiênico, cama de gato, antipulgas)
+];
+
+/** Alvos da coleta do ML: os do grupo (`alvosMl`) ou, sem nenhum, o rodízio automático. */
+export function alvosMlDaColeta(categorias: readonly CategoriaMl[] | null | undefined): string[] {
+  const doGrupo = alvosMl(categorias);
+  return doGrupo.length ? doGrupo : [...CATEGORIAS_ML_AUTOMATICAS];
+}
+
+/**
  * Palavras de busca de uma loja num grupo GERAL. Shopee: '' (sem palavra, mais vendidos). Mercado Livre: '' com a categoria da vez
  * (`categoriaMl`, do rodízio de `alvosMl`) ou, sem categoria, só mais vendidos. AliExpress: a categoria da vez.
  * Outras lojas ainda não têm modo geral (Fases 6 e 7): lista vazia.

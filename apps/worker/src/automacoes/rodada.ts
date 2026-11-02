@@ -28,7 +28,7 @@ import {
   contarFilaMl,
   notaMixSemOferta,
   ordemLojasMix,
-  alvosMl,
+  alvosMlDaColeta,
   ehGrupoGeral,
   janelaAtual,
   marketplaceInfo,
@@ -405,7 +405,8 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
     }
     // Modo geral do ML: a cada coleta, a próxima categoria/subcategoria do grupo (mesmo mecanismo do rodízio da AliExpress).
     let categoriaMl: string | undefined;
-    const alvos = alvosMl(grupo.ml_categories);
+    // Sem categorias no grupo, o rodízio automático (CATEGORIAS_ML_AUTOMATICAS) no lugar dos mesmos mais vendidos gerais.
+    const alvos = alvosMlDaColeta(grupo.ml_categories);
     if (coletaMlAgora && ehGrupoGeral(grupo) && alvos.length) {
       categoriaMl = proximaCategoria(estado.categoria_ml ?? null, alvos);
       estado.categoria_ml = categoriaMl;
@@ -562,7 +563,7 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
       try {
         const itens = await filaMlDoGrupo(deps.db, contaId, grupo.id, deps.agora());
         const fila = contarFilaMl(itens.filter((i) => !coletadosMl.includes(i.id)), grupo);
-        for (const n of notasMl({ enviados: 0, coleta: coletaMl, fila, semCategoria: alvosMl(grupo.ml_categories).length === 0 })) nota(ctx, n);
+        for (const n of notasMl({ enviados: 0, coleta: coletaMl, fila, semCategoria: alvosMlDaColeta(grupo.ml_categories).length === 0 })) nota(ctx, n);
       } catch (e) {
         log.erro(`[automacao] não consegui montar a nota do Mercado Livre: conta=${contaId} grupo=${grupo.id}: ${(e as Error).message}`);
       }

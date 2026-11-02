@@ -6,7 +6,7 @@
 // grava em queue_items (source 'busca_manual', status 'pendente').
 // A resposta diz quantos vieram da loja, quantos entraram e quantos foram descartados POR MOTIVO.
 
-import { alvosMl, CATEGORIAS_GERAIS_ALIEXPRESS, ehFiltroRapido, marketplaceInfo, totalDescartados, type IdFiltroRapido, type Marketplace } from '@intelligentflow/core';
+import { alvosMlDaColeta, CATEGORIAS_GERAIS_ALIEXPRESS, ehFiltroRapido, marketplaceInfo, totalDescartados, type IdFiltroRapido, type Marketplace } from '@intelligentflow/core';
 import { Hono } from 'hono';
 import { contaDaRequisicao, type ComConta } from '../conta';
 import type { Db } from '../db';
@@ -107,8 +107,8 @@ export function rotasBusca(deps: DepsBusca): Hono<ComConta> {
       const anterioresDestinos = [...porDestino.values()].flat();
       // Modo geral na busca manual: a palavra ampla da AliExpress muda a cada hora (a automação faz o rodízio por rodada).
       const categoriaAliExpress = CATEGORIAS_GERAIS_ALIEXPRESS[Math.floor(agora.getTime() / 3_600_000) % CATEGORIAS_GERAIS_ALIEXPRESS.length];
-      // Idem para o Mercado Livre: com categorias no grupo, o alvo (sub ou categoria) muda a cada hora.
-      const alvos = alvosMl(grupo.ml_categories);
+      // Idem para o Mercado Livre: o alvo (do grupo ou do rodízio automático) muda a cada hora.
+      const alvos = alvosMlDaColeta(grupo.ml_categories);
       const categoriaMl = alvos.length ? alvos[Math.floor(agora.getTime() / 3_600_000) % alvos.length] : undefined;
       const r = await executarBusca({ grupo, lojas, quantidade, filtroRapido, anteriores, anterioresDestinos, categoriaAliExpress, categoriaMl, agora });
 

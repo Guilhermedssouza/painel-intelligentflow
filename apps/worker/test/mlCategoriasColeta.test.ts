@@ -1,7 +1,7 @@
 // Fase 7A.4 (PR B): categorias do ML na busca (filtro `category` do hub + rodízio no modo geral) e coleta espaçada do ML
 // (no máximo a cada 12 h por grupo, sem enviar nada na própria coleta, máx. 2 páginas do hub).
 
-import { alvosMl, palavrasGerais, proximaCategoria } from '@intelligentflow/core';
+import { alvosMl, CATEGORIAS_ML_AUTOMATICAS, palavrasGerais, proximaCategoria } from '@intelligentflow/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { criarAdaptadorMercadoLivre } from '../src/marketplaces/mercadolivre';
 import { A, DESTINO_A, cenario } from './cenario';
@@ -115,14 +115,20 @@ describe('rodada: categorias do ML no modo geral (rodízio)', () => {
     expect(new Set(t.fila().map((i) => i.origin))).toContain('MLB1055');
   });
 
-  it('sem categorias no grupo continua mais vendidos geral (só best_seller)', async () => {
+  it('02/11: sem categorias no grupo usa o rodízio automático (CATEGORIAS_ML_AUTOMATICAS), não os mesmos mais vendidos gerais', async () => {
     const t = montar();
     await t.salvar();
     const id = await t.automacao(await t.grupo());
     t.zerar();
-    t.passar(13 * H);
-    await t.rodar(id);
-    expect(t.buscas()[0]!.filters).toEqual([{ id: 'best_seller', value: true }]);
+    const usadas: unknown[] = [];
+    for (let i = 0; i < 2; i++) {
+      t.passar(13 * H);
+      const antes = t.buscas().length;
+      await t.rodar(id);
+      usadas.push(t.buscas()[antes]!.filters);
+    }
+    const cat = (v: string) => [{ id: 'category', value: v }, { id: 'best_seller', value: true }];
+    expect(usadas).toEqual([cat(CATEGORIAS_ML_AUTOMATICAS[0]!), cat(CATEGORIAS_ML_AUTOMATICAS[1]!)]);
   });
 });
 
