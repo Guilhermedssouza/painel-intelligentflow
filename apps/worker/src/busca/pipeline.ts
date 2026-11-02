@@ -54,6 +54,8 @@ export interface EntradaBusca {
   categoriaAliExpress?: string;
   /** Modo geral: categoria (ou subcategoria) do Mercado Livre desta busca (rodízio de `alvosMl`). Ausente = mais vendidos geral. */
   categoriaMl?: string;
+  /** Rodada automática de grupo com o ML no automático: catálogo não entra na fila (descarte `ml_catalogo`). */
+  descartarCatalogoMl?: boolean;
   agora: Date;
 }
 
@@ -122,6 +124,7 @@ async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Pro
       dedupeDias: grupo.dedupe_days,
       marketplacesComCategoria: marketplacesComCategoria(grupo),
       agora: e.agora,
+      descartarCatalogoMl: e.descartarCatalogoMl,
     });
   const resultado: ResultadoLoja = { marketplace: loja.marketplace, vieram: 0, aceitas: [], descartes: [], avisos: [] };
 

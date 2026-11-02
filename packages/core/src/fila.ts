@@ -165,7 +165,7 @@ export function aplicarFiltroRapido(filtros: FiltrosGrupo, id: IdFiltroRapido): 
 
 // ===== Motivos de descarte da busca =====
 
-export type MotivoBusca = MotivoDescarte | 'sem_imagem' | 'link_longo' | 'sem_link' | 'fallback_ordenacao' | 'repetido_destino' | 'variedade' | 'loja_sem_resposta' | 'sessao_expirada' | 'preco_condicionado';
+export type MotivoBusca = MotivoDescarte | 'sem_imagem' | 'link_longo' | 'sem_link' | 'fallback_ordenacao' | 'repetido_destino' | 'variedade' | 'loja_sem_resposta' | 'sessao_expirada' | 'preco_condicionado' | 'ml_catalogo';
 
 /** Motivos do resumo que NÃO são descarte de oferta (só aviso): não entram no total de descartados. */
 export const MOTIVOS_SO_AVISO = ['fallback_ordenacao', 'loja_sem_resposta', 'sessao_expirada'] as const;
@@ -191,6 +191,7 @@ const GRUPOS_MOTIVO: Record<MotivoBusca, { chave: string; rotulo: string }> = {
   loja_sem_resposta: { chave: 'loja_sem_resposta', rotulo: 'A loja não respondeu a tempo (a rodada seguiu com as outras)' },
   sessao_expirada: { chave: 'sessao_expirada', rotulo: 'Sessão do Mercado Livre expirada (a rodada seguiu sem ele; renove o cookie em Marketplaces)' },
   preco_condicionado: { chave: 'preco_condicionado', rotulo: 'Preço só no Pix/cupom, sem preço cheio' },
+  ml_catalogo: { chave: 'ml_catalogo', rotulo: 'Mercado Livre: catálogo (preço não garantido no link; grupo no automático)' },
   fallback_ordenacao: { chave: 'fallback_ordenacao', rotulo: 'Fallback de ordenação (Shopee voltou vazia em "mais vendidos"; usada a ordem por comissão)' },
 };
 
@@ -237,6 +238,13 @@ export function triarCandidatas(
     dedupeDias: number;
     marketplacesComCategoria?: readonly Marketplace[];
     agora?: Date;
+    /**
+     * Grupo com o ML no automático: catálogo (`mlCatalog`) aprovado nos filtros vira descarte `ml_catalogo` em vez de entrar
+     * na fila. O link de catálogo abre o vencedor da compra (outro preço possível) e catálogo pendente nunca sai sozinho (7A.6):
+     * na fila ele só ocupava espaço e o dedupe até expirar. Conta depois do dedupe e dos filtros, para o número dizer quantos
+     * teriam entrado.
+     */
+    descartarCatalogoMl?: boolean;
   },
 ): ResultadoTriagem {
   const descartadas: ResultadoTriagem['descartadas'] = [];
@@ -251,7 +259,13 @@ export function triarCandidatas(
     marketplacesComCategoria: opcoes.marketplacesComCategoria,
     agora: opcoes.agora,
   });
-  return { aprovadas: r.aprovadas, descartadas: [...descartadas, ...r.descartadas] };
+  if (!opcoes.descartarCatalogoMl) return { aprovadas: r.aprovadas, descartadas: [...descartadas, ...r.descartadas] };
+  const aprovadas: ResultadoTriagem['aprovadas'] = [];
+  for (const a of r.aprovadas) {
+    if (a.oferta.marketplace === 'mercadolivre' && a.oferta.mlCatalog === true) descartadas.push({ oferta: a.oferta, motivo: 'ml_catalogo' });
+    else aprovadas.push(a);
+  }
+  return { aprovadas, descartadas: [...descartadas, ...r.descartadas] };
 }
 
 // ===== Contagem de itens enviados (Dashboard) =====

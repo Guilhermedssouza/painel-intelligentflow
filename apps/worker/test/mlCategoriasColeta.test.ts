@@ -237,3 +237,28 @@ describe('rodada: coleta espaçada do ML', () => {
     expect(t.buscas().length).toBeGreaterThan(0);
   });
 });
+
+describe('rodada: catálogo do ML (02/11)', () => {
+  const descartes = (t: ReturnType<typeof montar>, runId: string) =>
+    (t.banco.linhas('automation_runs').find((x) => x.id === runId)!.discards as { chave: string; total: number }[]) ?? [];
+
+  it('ML no automático: catálogo não entra na fila e aparece nos descartes como ml_catalogo; anúncio comum entra', async () => {
+    const t = montar();
+    await t.salvar();
+    const id = await t.automacao(await t.grupo({ ml_require_approval: false, min_discount: 0 }));
+    const r = (await t.rodar(id)) as { runId: string };
+    const coletados = t.fila().filter((i) => i.source === 'automacao');
+    expect(coletados.length).toBeGreaterThan(0);
+    expect(coletados.some((i) => i.ml_catalog === true)).toBe(false);
+    expect(descartes(t, r.runId).find((d) => d.chave === 'ml_catalogo')?.total).toBeGreaterThan(0);
+  });
+
+  it('ML no semi-automático: catálogo continua entrando (vai para aprovação)', async () => {
+    const t = montar();
+    await t.salvar();
+    const id = await t.automacao(await t.grupo({ ml_require_approval: true, min_discount: 0 }));
+    const r = (await t.rodar(id)) as { runId: string };
+    expect(t.fila().some((i) => i.ml_catalog === true)).toBe(true);
+    expect(descartes(t, r.runId).find((d) => d.chave === 'ml_catalogo')).toBeUndefined();
+  });
+});

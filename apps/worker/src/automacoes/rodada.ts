@@ -423,6 +423,8 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
         anterioresDestinos: [...porDestino.values()].flat(),
         categoriaAliExpress,
         categoriaMl,
+        // ML no automático: catálogo não entra (só sairia aprovado). No semi-automático tudo do ML já passa pela aprovação.
+        descartarCatalogoMl: grupo.ml_require_approval === false,
         agora: new Date(agora),
       });
       const aceitas = r.lojas.flatMap((l) => l.aceitas);
