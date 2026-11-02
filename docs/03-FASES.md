@@ -596,3 +596,9 @@ Decisão do dono (02/11): "tudo automático, mesclando produtos", sem ter que es
 - **Limites (honesto):** 10 categorias × 2 coletas/dia = cada uma volta a cada 5 dias, menos que os 7 dias sem repetir: ainda haverá repetidos, bem menos que 27/36. Cada categoria-mãe traz os mais vendidos dela (informática veio quase só filamento 3D). Se a semana mostrar estoque baixo, o próximo passo é subcategorias ou 3 páginas por coleta (mais chamadas: risco para a conta).
 - **Conferir após o deploy:** coleta das 20h e rodada das 08h seguinte (o que entrou, `ml_catalogo` nos descartes, notas preenchidas, categoria usada em `automations.state.categoria_ml`).
 
+## Rodadas vazias na conta do amigo (02/11/2026; código e testes)
+**Achado no banco:** Mix só Shopee, só destino WhatsApp (4 por rodada). A página da busca encolhia com a meta (4 → 18 por página), então a rodada via só os **54 primeiros** mais vendidos; com 7 dias sem repetir, 31/10 14h, 01/11 14h e 20h e 02/11 08h vieram com 28–31 repetidos e 0 novos. A busca manual (quantidade 50, 150 produtos) achava novidade e o amigo salvava com "Rodar agora".
+- [x] Shopee e AliExpress pedem **50 por página** em qualquer busca (mesmas chamadas; `TAMANHO_PAGINA_API`). ML não muda.
+- [x] Busca de **uma palavra só** sem nenhuma aprovada até a 3ª página segue até a **6ª** (`MAX_PAGINAS_SEM_APROVADA`, dentro do teto de 6 chamadas por loja). Com várias palavras, 3 por palavra, como antes.
+- **Não garante** post em toda rodada: se 300 produtos forem repetidos ou fora do filtro, sai vazia (com a nota do Mix). Garantia real = mais de uma loja no Mix (decisão do amigo/dono).
+
