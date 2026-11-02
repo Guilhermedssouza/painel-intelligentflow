@@ -32,6 +32,14 @@ export const MAX_PAGINAS = 3;
 /** Mercado Livre: no máximo 2 páginas do hub por coleta (18 por página), no total, não por palavra. */
 export const MAX_PAGINAS_ML = 2;
 export const MAX_CHAMADAS_POR_LOJA = 6;
+/**
+ * Busca de uma palavra só (o modo geral) que chegou à 3ª página sem NENHUMA aprovada: continua até aqui (dentro do teto de
+ * chamadas). Caso real (conta do amigo, 31/10–02/11): Mix só Shopee, os mesmos mais vendidos do topo já enviados nos últimos
+ * 7 dias, 0 novos e rodada vazia. Não vale para o Mercado Livre (2 páginas, por causa da conta).
+ */
+export const MAX_PAGINAS_SEM_APROVADA = 6;
+/** Itens por página nas lojas de API oficial (Shopee, AliExpress), como a busca manual de 50: mesmas chamadas, mais fundo na lista. */
+export const TAMANHO_PAGINA_API = 50;
 export const MAX_PALAVRAS = 5;
 export const MAX_RODADAS_LINK = 3;
 
@@ -54,6 +62,8 @@ export interface EntradaBusca {
   categoriaAliExpress?: string;
   /** Modo geral: categoria (ou subcategoria) do Mercado Livre desta busca (rodízio de `alvosMl`). Ausente = mais vendidos geral. */
   categoriaMl?: string;
+  /** Rodada automática de grupo com o ML no automático: catálogo não entra na fila (descarte `ml_catalogo`). */
+  descartarCatalogoMl?: boolean;
   agora: Date;
 }
 
@@ -110,7 +120,10 @@ export function buscasDaLoja(
   return palavrasDeBusca(grupo).map((p) => ({ palavra: p, origem: normalizarTexto(p) }));
 }
 
-const tamanhoPagina = (quantidade: number) => Math.min(50, quantidade * 2 + 10);
+// Antes a página encolhia com a meta da rodada (meta 4 → 18 por página → só os 54 primeiros mais vendidos; a busca manual de
+// 50 olhava 150 e achava novidade). Agora a meta só decide quando parar, não o quanto se olha por chamada.
+// Mercado Livre: o hub devolve 18 por página de qualquer jeito; mantém a conta antiga para não mudar o pedido.
+const tamanhoPagina = (m: Marketplace, quantidade: number) => (m === 'mercadolivre' ? Math.min(50, quantidade * 2 + 10) : TAMANHO_PAGINA_API);
 
 async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Promise<ResultadoLoja> {
   const { grupo } = e;
@@ -122,6 +135,7 @@ async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Pro
       dedupeDias: grupo.dedupe_days,
       marketplacesComCategoria: marketplacesComCategoria(grupo),
       agora: e.agora,
+      descartarCatalogoMl: e.descartarCatalogoMl,
     });
   const resultado: ResultadoLoja = { marketplace: loja.marketplace, vieram: 0, aceitas: [], descartes: [], avisos: [] };
 
@@ -137,15 +151,17 @@ async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Pro
   const motivos: MotivoBusca[] = [];
   const candidatas = new Map<string, Offer>();
   const origens = new Map<string, string>();
-  const limite = tamanhoPagina(e.quantidade);
+  const limite = tamanhoPagina(loja.marketplace, e.quantidade);
   let chamadas = 0;
   let aprovadas = 0;
   let reservas = 0;
   let semRespostaNaBusca = false;
   // Mercado Livre: hub de afiliados, no máximo 2 chamadas (páginas) por coleta no total, não por palavra.
   const maxChamadas = loja.marketplace === 'mercadolivre' ? MAX_PAGINAS_ML : MAX_CHAMADAS_POR_LOJA;
+  // Uma palavra só (modo geral ou grupo de nicho de 1 palavra) e nenhuma aprovada até a 3ª página: vai mais fundo.
+  const podeAprofundar = loja.marketplace !== 'mercadolivre' && buscas.length === 1;
   busca: for (const { palavra, origem, categoria } of buscas) {
-    for (let pagina = 1; pagina <= MAX_PAGINAS; pagina++) {
+    for (let pagina = 1; pagina <= MAX_PAGINAS || (podeAprofundar && aprovadas === 0 && pagina <= MAX_PAGINAS_SEM_APROVADA); pagina++) {
       if (chamadas >= maxChamadas) break busca;
       chamadas++;
       let pagina_: Offer[];

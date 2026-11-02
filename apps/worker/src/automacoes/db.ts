@@ -318,6 +318,22 @@ export async function expirarMlVelhos(db: Db, contaId: string, groupId: string, 
   return r.length;
 }
 
+/** ML pendente/aprovado do grupo, livre e dentro da validade de 24 h (para a nota da rodada: `contarFilaMl`). */
+export async function filaMlDoGrupo(db: Db, contaId: string, groupId: string, agoraMs: number): Promise<{ id: string; status: string; ml_catalog: boolean | null }[]> {
+  const corte = new Date(agoraMs - IDADE_MAX_ML_MS).toISOString();
+  return checar(
+    await db
+      .from('queue_items')
+      .select('id, status, ml_catalog')
+      .eq('account_id', contaId)
+      .eq('group_id', groupId)
+      .eq('marketplace', 'mercadolivre')
+      .in('status', ['pendente', 'aprovado'])
+      .is('run_id', null)
+      .gte('created_at', corte),
+  ) as { id: string; status: string; ml_catalog: boolean | null }[];
+}
+
 /** Devolve o item à fila (não foi enviado nesta rodada: teto, parada, fim da janela). */
 export async function liberarItem(db: Db, contaId: string, id: string, erro: string | null = null, voltarPara: 'pendente' | 'aprovado' = 'pendente'): Promise<void> {
   checar(

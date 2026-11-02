@@ -207,6 +207,19 @@ describe('triagem das candidatas e contagem de descartes por motivo', () => {
     expect(totalDescartados(c)).toBe(2);
   });
 
+  it('02/11: ML no automático descarta catálogo aprovado nos filtros (ml_catalogo); anúncio comum, semi-automático e outras lojas não mudam', () => {
+    const ml = (id: string, extra: Partial<Offer> = {}) => o(id, { marketplace: 'mercadolivre', ...extra });
+    const candidatas = [ml('cat', { mlCatalog: true }), ml('anuncio'), ml('cat-sem-desconto', { mlCatalog: true, originalPrice: undefined }), o('shopee', { mlCatalog: true })];
+    const base = { exigirImagem: true, dedupeDias: 7, anteriores: [], agora };
+    const auto = triarCandidatas(candidatas, FILTROS_PADRAO, { ...base, descartarCatalogoMl: true });
+    expect(auto.aprovadas.map((a) => a.oferta.externalId).sort()).toEqual(['anuncio', 'shopee']);
+    // O catálogo que já cairia por outro motivo conta por esse motivo (o número de "catálogo" = quantos teriam entrado).
+    expect(Object.fromEntries(contarDescartes(auto.descartadas.map((d) => d.motivo)).map((c) => [c.chave, c.total]))).toEqual({ ml_catalogo: 1, sem_desconto: 1 });
+    expect(contarDescartes(['ml_catalogo'])[0]!.rotulo).toMatch(/^Mercado Livre: catálogo/);
+    const semi = triarCandidatas(candidatas, FILTROS_PADRAO, base);
+    expect(semi.aprovadas.map((a) => a.oferta.externalId).sort()).toEqual(['anuncio', 'cat', 'shopee']);
+  });
+
   it('Shopee: o desconto informado e a origem seguem para a fila', () => {
     const r = triarCandidatas([o('s', { originalPrice: undefined, discountPct: 48 })], FILTROS_PADRAO, { exigirImagem: true, dedupeDias: 7, anteriores: [], agora });
     expect(r.aprovadas[0]).toMatchObject({ desconto: 48, origemDesconto: 'informado_loja' });

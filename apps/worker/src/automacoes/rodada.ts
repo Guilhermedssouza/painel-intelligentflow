@@ -24,9 +24,11 @@ import {
   diferencaDescartes,
   lojaRendeu,
   notaLojaSemEnvio,
+  notasMl,
+  contarFilaMl,
   notaMixSemOferta,
   ordemLojasMix,
-  alvosMl,
+  alvosMlDaColeta,
   ehGrupoGeral,
   janelaAtual,
   marketplaceInfo,
@@ -86,6 +88,7 @@ import {
   itensDaRodada,
   liberarItem,
   expirarMlVelhos,
+  filaMlDoGrupo,
   reservarItens,
   marcarUltimoDisparo,
   pausarAutomacao,
@@ -376,6 +379,8 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
     somarDescartes(ctx, contarDescartes(['sessao_expirada']));
     nota(ctx, 'Mercado Livre: sessão expirada. A rodada seguiu sem ele; renove o cookie em Marketplaces.');
   }
+  let coletaMl: { vieram: number; entraram: number; descartes: ContagemDescarte[] } | undefined;
+  let mlCaiu = mlVencido;
   const frescos: string[] = [];
   /** Itens do Mercado Livre que esta rodada coletou: a coleta não envia nada, eles esperam a próxima rodada (ou a aprovação). */
   const coletadosMl: string[] = [];
@@ -400,7 +405,8 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
     }
     // Modo geral do ML: a cada coleta, a próxima categoria/subcategoria do grupo (mesmo mecanismo do rodízio da AliExpress).
     let categoriaMl: string | undefined;
-    const alvos = alvosMl(grupo.ml_categories);
+    // Sem categorias no grupo, o rodízio automático (CATEGORIAS_ML_AUTOMATICAS) no lugar dos mesmos mais vendidos gerais.
+    const alvos = alvosMlDaColeta(grupo.ml_categories);
     if (coletaMlAgora && ehGrupoGeral(grupo) && alvos.length) {
       categoriaMl = proximaCategoria(estado.categoria_ml ?? null, alvos);
       estado.categoria_ml = categoriaMl;
@@ -423,11 +429,18 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
         anterioresDestinos: [...porDestino.values()].flat(),
         categoriaAliExpress,
         categoriaMl,
+        // ML no automático: catálogo não entra (só sairia aprovado). No semi-automático tudo do ML já passa pela aprovação.
+        descartarCatalogoMl: grupo.ml_require_approval === false,
         agora: new Date(agora),
       });
       const aceitas = r.lojas.flatMap((l) => l.aceitas);
       const novos = await inserirItens(deps.db, contaId, grupo.id, aceitas.map(itemDaBusca), agoraIso, 'automacao');
       for (const n of novos) (n.marketplace === 'mercadolivre' ? coletadosMl : frescos).push(n.id);
+      const lojaMl = r.lojas.find((l) => l.marketplace === 'mercadolivre');
+      if (lojaMl) {
+        if (lojaMl.sessaoExpirada || lojaMl.bloqueio403 || lojaMl.erro) mlCaiu = true;
+        else coletaMl = { vieram: lojaMl.vieram, entraram: novos.filter((n) => n.marketplace === 'mercadolivre').length, descartes: lojaMl.descartes };
+      }
       ctx.buscados += r.vieram;
       ctx.enfileirados += novos.length;
       somarDescartes(ctx, r.descartes);
@@ -540,6 +553,21 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
     if (p.enviados > 0) await finalizarItem(deps.db, contaId, p.item.id, { status: 'enviado', erro: p.falhas.join(' | ').slice(0, 500) || null, agoraIso: fimIso });
     else if (p.tentou) await finalizarItem(deps.db, contaId, p.item.id, { status: 'falhou', erro: p.falhas.join(' | ').slice(0, 500) || 'Falhou', agoraIso: fimIso });
     else await liberarItem(deps.db, contaId, p.item.id, null, statusAntes.get(p.item.id));
+  }
+
+  // 7) Grupo com ML pronto e nenhum ML enviado: a nota diz por quê (02/11: a rodada terminava com notes = []).
+  // Sessão vencida, 403 ou erro da loja já têm nota própria.
+  if (!mlCaiu && lojas.some((l) => l.marketplace === 'mercadolivre')) {
+    const enviadosMl = ordenados.filter((p) => p.enviados > 0 && p.item.marketplace === 'mercadolivre').length;
+    if (enviadosMl === 0) {
+      try {
+        const itens = await filaMlDoGrupo(deps.db, contaId, grupo.id, deps.agora());
+        const fila = contarFilaMl(itens.filter((i) => !coletadosMl.includes(i.id)), grupo);
+        for (const n of notasMl({ enviados: 0, coleta: coletaMl, fila, semCategoria: alvosMlDaColeta(grupo.ml_categories).length === 0 })) nota(ctx, n);
+      } catch (e) {
+        log.erro(`[automacao] não consegui montar a nota do Mercado Livre: conta=${contaId} grupo=${grupo.id}: ${(e as Error).message}`);
+      }
+    }
   }
 }
 

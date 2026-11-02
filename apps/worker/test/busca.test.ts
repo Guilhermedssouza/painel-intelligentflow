@@ -316,12 +316,29 @@ describe('páginas e quantidade', () => {
     expect(shopee.buscas).toHaveLength(1);
   });
 
-  it('nunca passa de 3 páginas por palavra, mesmo faltando candidatos', async () => {
-    const shopee = adaptadorFalso('shopee', (b) => Array.from({ length: 50 }, (_, i) => oferta(`${b.pagina}-${i}`, { rating: 1 })));
+  it('com alguma aprovada, para na 3ª página mesmo faltando candidatos', async () => {
+    const shopee = adaptadorFalso('shopee', (b) => Array.from({ length: 50 }, (_, i) => oferta(`${b.pagina}-${i}`, { rating: i === 0 ? 4.8 : 1 })));
     const t = await preparar({ shopee });
     const g = await t.criarGrupo({ keywords_required: ['fone'] });
     await t.buscar(g, { quantidade: 50 });
     expect(shopee.buscas.map((b) => b.pagina)).toEqual([1, 2, 3]);
+  });
+
+  it('02/11: uma palavra só e NENHUMA aprovada até a 3ª página → vai até a 6ª (teto de chamadas); com várias palavras não', async () => {
+    const shopee = adaptadorFalso('shopee', (b) => Array.from({ length: 50 }, (_, i) => oferta(`${b.keyword}-${b.pagina}-${i}`, { rating: 1 })));
+    const t = await preparar({ shopee });
+    await t.buscar(await t.criarGrupo({ keywords_required: ['fone'] }), { quantidade: 10 });
+    expect(shopee.buscas.map((b) => b.pagina)).toEqual([1, 2, 3, 4, 5, 6]);
+    shopee.buscas.length = 0;
+    await t.buscar(await t.criarGrupo({ keywords_required: ['fone', 'cabo'] }), { quantidade: 10 });
+    expect(shopee.buscas.map((b) => [b.keyword, b.pagina])).toEqual([['fone', 1], ['fone', 2], ['fone', 3], ['cabo', 1], ['cabo', 2], ['cabo', 3]]);
+  });
+
+  it('02/11: Shopee e AliExpress pedem 50 por página mesmo com meta pequena (antes: 4 → 18, só os 54 primeiros)', async () => {
+    const shopee = adaptadorFalso('shopee', (b) => Array.from({ length: 2 }, (_, i) => oferta(`${b.pagina}-${i}`)));
+    const t = await preparar({ shopee });
+    await t.buscar(await t.criarGrupo(), { quantidade: 10 });
+    expect(shopee.buscas.every((b) => b.limite === 50)).toBe(true);
   });
 
   it('para quando a loja acaba (página vazia ou sem nada novo)', async () => {
