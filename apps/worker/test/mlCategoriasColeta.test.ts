@@ -262,3 +262,39 @@ describe('rodada: catálogo do ML (02/11)', () => {
     expect(descartes(t, r.runId).find((d) => d.chave === 'ml_catalogo')).toBeUndefined();
   });
 });
+
+describe('rodada: nota do Mercado Livre quando nenhum ML sai (02/11)', () => {
+  it('semi-automático: a coleta diz quantos entraram; a rodada seguinte diz quantos aguardam aprovação', async () => {
+    const t = montar();
+    await t.salvar();
+    const id = await t.automacao(await t.grupo({ ml_require_approval: true, min_discount: 0 }));
+    const r1 = (await t.rodar(id)) as { runId: string };
+    expect(t.notas(r1.runId)).toMatch(/Mercado Livre: \d+ entraram na fila nesta coleta/);
+    t.passar(3 * H);
+    const r2 = (await t.rodar(id)) as { runId: string };
+    expect(t.notas(r2.runId)).toMatch(/não coletei nesta rodada/);
+    expect(t.notas(r2.runId)).toMatch(/aguardando aprovação na Fila/);
+    expect(t.notas(r2.runId)).toMatch(/são de catálogo|é de catálogo/);
+  });
+
+  it('coleta vazia e fila vazia: diz as duas coisas (antes a rodada ficava com notes = [])', async () => {
+    const t = montar();
+    await t.salvar();
+    t.f.estado.hubVazio = true;
+    const id = await t.automacao(await t.grupo({ ml_require_approval: false }));
+    const r = (await t.rodar(id)) as { runId: string };
+    expect(t.notas(r.runId)).toMatch(/a coleta não trouxe nenhum produto/);
+    expect(t.notas(r.runId)).toMatch(/nenhum item na fila para enviar/);
+  });
+
+  it('quando sai ML não há nota de ML', async () => {
+    const t = montar();
+    await t.salvar();
+    const id = await t.automacao(await t.grupo({ ml_require_approval: false, min_discount: 0 }));
+    await t.rodar(id);
+    t.passar(3 * H);
+    const r = (await t.rodar(id)) as { runId: string };
+    expect(t.banco.linhas('dispatches').length).toBeGreaterThan(0);
+    expect(t.notas(r.runId)).not.toMatch(/Mercado Livre: (\d+ prontos|nenhum item|.*catálogo)/);
+  });
+});

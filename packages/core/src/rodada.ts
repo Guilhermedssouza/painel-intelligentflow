@@ -5,7 +5,7 @@
 // - validação da automação e das configurações (o painel e o servidor usam a mesma).
 
 import { INTERVALOS_RODADA_MIN, minutosDe } from './agenda';
-import type { ContagemDescarte } from './fila';
+import { soSaiAprovado, type ContagemDescarte } from './fila';
 import { MARKETPLACE_IDS, type Marketplace } from './types';
 
 // ===== Variedade =====
@@ -360,6 +360,76 @@ export function notaLojaSemEnvio(r: RetratoLojaMix): string {
 export function notaMixSemOferta(lojasTentadas: number): string {
   const tentou = lojasTentadas === 1 ? 'A loja do Mix não rendeu' : `Nenhuma das ${lojasTentadas} lojas do Mix rendeu`;
   return `${tentou} e a fila não tinha item pronto: nada saiu nesta rodada.`;
+}
+
+// ===== Mercado Livre: por que nenhum ML saiu na rodada (02/11) =====
+
+export interface FilaMl {
+  /** Prontos para sair (não precisam de aprovação, ou já aprovados) que ficaram para depois (rateio, tetos). */
+  prontos: number;
+  /** Catálogo pendente: só sai aprovado na Fila, em qualquer modo (7A.6). */
+  catalogoPendente: number;
+  /** Anúncio comum pendente num grupo que exige aprovação (semi-automático do ML ou "exigir aprovação"). */
+  aguardandoAprovacao: number;
+}
+
+/** Classifica o ML pendente/aprovado da fila do grupo (mesma regra da reserva: `soSaiAprovado`). */
+export function contarFilaMl(
+  itens: readonly { status: string; ml_catalog?: boolean | null }[],
+  grupo: { require_approval?: boolean | null; ml_require_approval?: boolean | null },
+): FilaMl {
+  const f: FilaMl = { prontos: 0, catalogoPendente: 0, aguardandoAprovacao: 0 };
+  for (const i of itens) {
+    if (i.status === 'aprovado' || !soSaiAprovado(grupo, { marketplace: 'mercadolivre', ml_catalog: i.ml_catalog })) f.prontos++;
+    else if (i.status !== 'pendente') continue;
+    else if (i.ml_catalog === true) f.catalogoPendente++;
+    else f.aguardandoAprovacao++;
+  }
+  return f;
+}
+
+export interface SituacaoMlRodada {
+  /** Posts do ML que saíram nesta rodada (itens). Com ao menos 1, não há nota. */
+  enviados: number;
+  /** Só quando esta rodada coletou o ML. */
+  coleta?: { vieram: number; entraram: number; descartes: readonly ContagemDescarte[] };
+  /** Fila do grupo SEM os itens coletados agora (a coleta não envia na mesma rodada). */
+  fila: FilaMl;
+  semCategoria: boolean;
+}
+
+/**
+ * Notas da rodada quando o grupo tem ML e nenhum ML saiu. Antes a rodada que coletava terminava com `notes = []` e a tela
+ * não dizia que a fila só tinha catálogo (02/11 08h: 13 na fila, todos catálogo, 0 enviados, nenhuma nota).
+ */
+export function notasMl(s: SituacaoMlRodada): string[] {
+  if (s.enviados > 0) return [];
+  const notas: string[] = [];
+  const c = s.coleta;
+  if (c) {
+    if (c.entraram > 0) {
+      notas.push(`Mercado Livre: ${c.entraram === 1 ? '1 entrou' : `${c.entraram} entraram`} na fila nesta coleta. A coleta não envia: ${c.entraram === 1 ? 'ele sai' : 'eles saem'} a partir da próxima rodada.`);
+    } else if (c.vieram > 0) {
+      const principais = [...c.descartes].filter((d) => d.total > 0).sort((a, b) => b.total - a.total).slice(0, 3);
+      const lista = principais.map((d) => `${d.rotulo}: ${d.total}`).join('; ');
+      let n = `Mercado Livre: a coleta trouxe ${c.vieram} e nenhum entrou${lista ? ` (${lista})` : ''}.`;
+      if (s.semCategoria && principais[0]?.chave === 'repetido') {
+        n += ' Sem categoria no grupo, o Mercado Livre devolve sempre os mesmos mais vendidos: escolha categorias em Grupos → Editar.';
+      }
+      notas.push(n);
+    } else notas.push('Mercado Livre: a coleta não trouxe nenhum produto.');
+  }
+  const f = s.fila;
+  if (f.prontos > 0) notas.push(`Mercado Livre: ${f.prontos === 1 ? '1 pronto ficou' : `${f.prontos} prontos ficaram`} na fila para as próximas rodadas (rateio até a próxima coleta ou tetos).`);
+  if (f.catalogoPendente > 0) {
+    const todos = f.prontos === 0 && f.aguardandoAprovacao === 0;
+    notas.push(
+      `Mercado Livre: ${f.catalogoPendente} na fila ${todos ? (f.catalogoPendente === 1 ? 'e é de catálogo' : 'e todos são de catálogo') : (f.catalogoPendente === 1 ? 'é de catálogo' : 'são de catálogo')}: catálogo só sai aprovado na Fila (confira o preço em "Abrir anúncio").`,
+    );
+  }
+  if (f.aguardandoAprovacao > 0) notas.push(`Mercado Livre: ${f.aguardandoAprovacao} aguardando aprovação na Fila (grupo no semi-automático).`);
+  if (f.prontos + f.catalogoPendente + f.aguardandoAprovacao === 0 && !(c && c.entraram > 0)) notas.push('Mercado Livre: nenhum item na fila para enviar.');
+  return notas;
 }
 
 // ===== Tela Automações: "por que não saiu nada" =====
