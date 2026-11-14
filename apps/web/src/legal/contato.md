@@ -6,7 +6,7 @@ Como falar com o IntelligentFlow, como cancelar e como funciona a devolução de
 
 O único canal de atendimento é o WhatsApp **(24) 99951-2371**. Por ele você tira dúvidas, pede suporte, cancela, pede reembolso e exerce os direitos sobre os seus dados. Não há atendimento por email.
 
-Responsável pelo serviço: **[PREENCHER: nome completo]**, pessoa física, **[PREENCHER: cidade/UF]**, Brasil.
+Responsável pelo serviço: **Guilherme de Souza Oliveira Soares**, pessoa física, **Engenheiro Paulo de Frontin/RJ**, Brasil.
 
 ## Cancelamento
 

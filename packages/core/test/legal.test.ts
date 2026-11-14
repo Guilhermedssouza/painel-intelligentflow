@@ -117,8 +117,14 @@ describe('textos legais do painel', () => {
         for (const t of telefones) expect(t).toBe(formatarNumeroSuporte(SUPORTE_WHATSAPP_PADRAO));
       });
 
-      it('só ficam por preencher o nome completo e a cidade/UF do responsável', () => {
-        expect(pendenciasDoTexto(texto).sort()).toEqual(['cidade/UF', 'nome completo']);
+      it('não sobra nenhum [PREENCHER]: texto publicado não pode ter campo em branco', () => {
+        expect(pendenciasDoTexto(texto)).toEqual([]);
+        expect(texto).not.toMatch(/PREENCHER/i);
+      });
+
+      it('identifica o responsável pelo nome completo e pela cidade/UF', () => {
+        expect(texto).toContain('Guilherme de Souza Oliveira Soares');
+        expect(texto).toContain('Engenheiro Paulo de Frontin/RJ');
       });
 
       it('não promete o que foi tirado do produto (IA) nem cita cobrança que não existe', () => {

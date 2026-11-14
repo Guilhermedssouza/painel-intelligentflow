@@ -4,7 +4,7 @@ Estes termos são o contrato entre você e o IntelligentFlow. Ao criar uma conta
 
 ## 1. Quem oferece o serviço
 
-O IntelligentFlow é oferecido por **[PREENCHER: nome completo]**, pessoa física, residente em **[PREENCHER: cidade/UF]**, Brasil. O único canal de atendimento é o WhatsApp **(24) 99951-2371** (veja [Contato e reembolso](/contato)).
+O IntelligentFlow é oferecido por **Guilherme de Souza Oliveira Soares**, pessoa física, residente em **Engenheiro Paulo de Frontin/RJ**, Brasil. O único canal de atendimento é o WhatsApp **(24) 99951-2371** (veja [Contato e reembolso](/contato)).
 
 ## 2. O que o serviço faz
 

@@ -4,7 +4,7 @@ Esta página diz quais dados o IntelligentFlow guarda, para que servem, com quem
 
 ## 1. Quem responde pelos dados
 
-O responsável pelo IntelligentFlow é **[PREENCHER: nome completo]**, pessoa física, residente em **[PREENCHER: cidade/UF]**, Brasil. O canal para qualquer assunto de privacidade é o WhatsApp **(24) 99951-2371** (veja [Contato e reembolso](/contato)).
+O responsável pelo IntelligentFlow é **Guilherme de Souza Oliveira Soares**, pessoa física, residente em **Engenheiro Paulo de Frontin/RJ**, Brasil. O canal para qualquer assunto de privacidade é o WhatsApp **(24) 99951-2371** (veja [Contato e reembolso](/contato)).
 
 Há dois papéis diferentes:
 
