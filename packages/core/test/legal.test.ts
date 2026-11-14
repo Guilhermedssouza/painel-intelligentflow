@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import migrationAceite from '../../../supabase/migrations/0020_aceite_termos.sql?raw';
 import contato from '../../../apps/web/src/legal/contato.md?raw';
 import privacidade from '../../../apps/web/src/legal/privacidade.md?raw';
 import termos from '../../../apps/web/src/legal/termos.md?raw';
@@ -59,6 +60,16 @@ describe('versão dos documentos', () => {
   it('é uma data real no formato que o banco aceita (check da migration 0020)', () => {
     expect(VERSAO_TERMOS).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(dataPorExtenso(VERSAO_TERMOS)).not.toBeNull();
+  });
+
+  // O banco só grava o aceite de versão que está na lista do gatilho. Se a data mudar aqui sem migration nova,
+  // os cadastros ficam sem aceite, em silêncio. Migration nova com a lista? Aponte o import deste arquivo para ela.
+  it('está na lista de versões que o gatilho do banco conhece', () => {
+    const lista = /versoes_conhecidas constant text\[\] := array\[([^\]]*)\]/.exec(migrationAceite)?.[1] ?? '';
+    const versoes = [...lista.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+    expect(versoes.length).toBeGreaterThan(0);
+    expect(versoes).toContain(VERSAO_TERMOS);
+    for (const v of versoes) expect(dataPorExtenso(v ?? ''), v).not.toBeNull();
   });
 
   it('escreve a data por extenso e recusa data que não existe', () => {

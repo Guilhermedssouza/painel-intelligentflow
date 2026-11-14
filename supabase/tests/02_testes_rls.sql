@@ -6,11 +6,14 @@ begin;
 
 -- Duas contas de teste (o gatilho handle_new_user cria conta, membro e perfil).
 -- 0020: A se cadastra pelo painel (manda a versão dos termos e tenta forjar a data); B é conta criada pela
--- Administração (sem versão); C manda uma versão que não é data.
+-- Administração (sem versão); C manda uma versão que não é data; D e E mandam datas válidas que não são versões
+-- publicadas (futura e antiga).
 insert into auth.users (id, email, raw_user_meta_data) values
   ('00000000-0000-4000-a000-00000000000a', 'teste-a@exemplo.invalid', '{"terms_version":"2026-11-14","accepted_at":"2001-01-01T00:00:00Z"}'),
   ('00000000-0000-4000-a000-00000000000b', 'teste-b@exemplo.invalid', '{}'),
-  ('00000000-0000-4000-a000-00000000000c', 'teste-c@exemplo.invalid', '{"terms_version":"aceito qualquer coisa"}');
+  ('00000000-0000-4000-a000-00000000000c', 'teste-c@exemplo.invalid', '{"terms_version":"aceito qualquer coisa"}'),
+  ('00000000-0000-4000-a000-00000000000d', 'teste-d@exemplo.invalid', '{"terms_version":"2099-01-01"}'),
+  ('00000000-0000-4000-a000-00000000000e', 'teste-e@exemplo.invalid', '{"terms_version":"1999-01-01"}');
 
 create temp table t_contas on commit drop as
   select user_id, account_id from account_members
@@ -34,6 +37,9 @@ begin
   if exists (select 1 from terms_acceptances where user_id = '00000000-0000-4000-a000-00000000000b') then raise exception 'FALHOU: aceite gravado para cadastro sem versão dos termos'; end if;
   if exists (select 1 from terms_acceptances where user_id = '00000000-0000-4000-a000-00000000000c') then raise exception 'FALHOU: aceite gravado com versão que não é data'; end if;
   if not exists (select 1 from account_members where user_id = '00000000-0000-4000-a000-00000000000c') then raise exception 'FALHOU: versão inválida dos termos impediu o cadastro'; end if;
+  if exists (select 1 from terms_acceptances where user_id = '00000000-0000-4000-a000-00000000000d') then raise exception 'FALHOU: aceite gravado para versão futura que não foi publicada (2099-01-01)'; end if;
+  if exists (select 1 from terms_acceptances where user_id = '00000000-0000-4000-a000-00000000000e') then raise exception 'FALHOU: aceite gravado para versão antiga que nunca existiu (1999-01-01)'; end if;
+  if (select count(*) from account_members where user_id in ('00000000-0000-4000-a000-00000000000d', '00000000-0000-4000-a000-00000000000e')) <> 2 then raise exception 'FALHOU: versão desconhecida dos termos impediu o cadastro'; end if;
   if not (select relrowsecurity from pg_class where oid = 'public.terms_acceptances'::regclass) then raise exception 'FALHOU: terms_acceptances sem RLS'; end if;
   begin
     insert into terms_acceptances (account_id, user_id, terms_version) select account_id, user_id, 'ontem' from t_contas limit 1;
