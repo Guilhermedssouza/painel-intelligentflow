@@ -1,6 +1,6 @@
-import { situacaoDaConta } from '@intelligentflow/core';
+import { situacaoDaConta, type SituacaoBonus } from '@intelligentflow/core';
 import type { Session } from '@supabase/supabase-js';
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { supabase } from '@/lib/supabase';
 import { chamarWorker } from '@/lib/worker';
 
@@ -13,6 +13,8 @@ export interface Assinatura {
   dias_restantes: number | null;
   plano_id: string | null;
   plano: string | null;
+  /** Bônus promocional ativo hoje (faixa, aviso nos últimos 7 dias e o que se perde), ou null. Vem pronto do worker. */
+  bonus: SituacaoBonus | null;
 }
 
 export interface Conta {
@@ -58,6 +60,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [recuperandoSenha, setRecuperandoSenha] = useState(false);
   const [assinatura, setAssinatura] = useState<Assinatura | null>(null);
   const [mensagemRenovacao, definirMensagemRenovacao] = useState<string | null>(null);
+  const planoGravado = useRef<string | null>(null);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -117,9 +120,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // A situação da assinatura vem do worker (uma regra só, no servidor). Sem resposta em 6 s o painel segue: quem recusa é o worker.
   const contaId = conta?.id ?? null;
+  planoGravado.current = conta?.plan_id ?? null;
   const carregarAssinatura = useCallback(async () => {
     const r = await Promise.race([chamarWorker<{ assinatura: Assinatura }>('/assinatura', undefined, 'GET'), new Promise<null>((ok) => setTimeout(() => ok(null), 6000))]);
-    if (r && r.ok) setAssinatura(r.assinatura);
+    if (r && r.ok) {
+      setAssinatura(r.assinatura);
+      // O menu e a tela Planos leem o plano por `accounts.plan_id`. Se o plano que vale agora é outro (o bônus acabou e o job
+      // ainda não gravou), troca os recursos pelos do plano efetivo: o painel nunca mostra Premium depois do fim do bônus.
+      const efetivo = r.assinatura.plano_id;
+      if (efetivo && planoGravado.current && efetivo !== planoGravado.current) {
+        const { data } = await supabase.from('plans').select('name, features, max_groups, max_marketplaces').eq('id', efetivo).maybeSingle();
+        if (data) setConta((c) => (c && c.plan_id !== efetivo ? { ...c, plano: data as Conta['plano'] } : c));
+      }
+    }
   }, []);
   useEffect(() => {
     setAssinatura(null);

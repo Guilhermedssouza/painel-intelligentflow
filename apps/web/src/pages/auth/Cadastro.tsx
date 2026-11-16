@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useAuth } from '@/auth/AuthProvider';
 import { supabase } from '@/lib/supabase';
 import { chamarWorkerPublico } from '@/lib/worker';
 import { AuthShell, Aviso } from './AuthShell';
@@ -16,6 +17,7 @@ import { AuthShell, Aviso } from './AuthShell';
  */
 export function Cadastro() {
   const navegar = useNavigate();
+  const { definirMensagemRenovacao } = useAuth();
   const [licenca, setLicenca] = useState('');
   const [nome, setNome] = useState('');
   const [email, setEmail] = useState('');
@@ -33,14 +35,17 @@ export function Cadastro() {
     const v = validarCadastroComLicenca({ licenca, nome, email, senha, aceitouTermos });
     if (!v.ok) return setErro(v.erro);
     setEnviando(true);
-    const r = await chamarWorkerPublico('/licencas/cadastro', { licenca, nome, email, senha, aceitouTermos });
+    const r = await chamarWorkerPublico<{ aviso_bonus?: string }>('/licencas/cadastro', { licenca, nome, email, senha, aceitouTermos });
     if (!r.ok) {
       setEnviando(false);
       return setErro(r.erro);
     }
+    // Chave com bônus: o cliente lê, com a data, que o plano maior é temporário (a mesma frase vai para a barra do painel).
+    const avisoBonus = r.aviso_bonus ?? null;
     const { error } = await supabase.auth.signInWithPassword({ email: v.valor.email, password: senha });
     setEnviando(false);
-    if (error) return navegar('/login', { replace: true, state: { aviso: 'Conta criada. Entre com seu e-mail e senha.' } });
+    if (error) return navegar('/login', { replace: true, state: { aviso: `Conta criada. ${avisoBonus ?? ''} Entre com seu e-mail e senha.`.replace('  ', ' ') } });
+    if (avisoBonus) definirMensagemRenovacao(avisoBonus);
     navegar('/', { replace: true });
   }
 

@@ -9,6 +9,9 @@
 import {
   decidirRenovacaoComBonus,
   diaBrasiliaDe,
+  situacaoBonus,
+  textoBonusAtivado,
+  type PlanoParaComparar,
   MENSAGEM_CONTA_SEM_PRAZO,
   MENSAGEM_LICENCA_INVALIDA,
   normalizarLicenca,
@@ -98,9 +101,12 @@ export function rotasLicencaPublica(deps: DepsLicenca & { admin?: AdminAuth; ori
       log.erro(`[licenca] usuário ${criado.id} criado sem conta (licença ${lic.id} ficou usada)`);
       return c.json({ ok: false, erro: ERRO_ATIVACAO }, 500);
     }
+    let avisoBonus: string | null = null;
     try {
       await vincularContaNaLicenca(deps.db, lic.id, contaId);
-      const { vencimento, bonus } = await aplicarLicencaEmContaNova(deps.db, contaId, { plano: lic.plan_id, dias: lic.days, bonus: bonusDaLinha(lic) }, agora);
+      const aplicada = await aplicarLicencaEmContaNova(deps.db, contaId, { plano: lic.plan_id, dias: lic.days, bonus: bonusDaLinha(lic) }, agora);
+      const { vencimento, bonus } = aplicada;
+      avisoBonus = await avisoDoBonus(deps.db, bonus, lic.plan_id).catch(() => null);
       await garantirAceite(deps.db, contaId, criado.id, VERSAO_TERMOS);
       await registrarLog(deps.db, { ator: null, acao: 'resgatar_licenca', contaId, usuarioId: criado.id, detalhe: { licenca_id: lic.id, rotulo: lic.label, plano: lic.plan_id, dias: lic.days, vencimento, bonus, origem: 'cadastro' } }).catch((e: Error) =>
         log.erro(`[licenca] não gravei o log de resgatar_licenca: ${e.message}`),
@@ -109,17 +115,43 @@ export function rotasLicencaPublica(deps: DepsLicenca & { admin?: AdminAuth; ori
       log.erro(`[licenca] ativação falhou para a conta ${contaId} (licença ${lic.id}): ${(e as Error).message}`);
       return c.json({ ok: false, erro: ERRO_ATIVACAO }, 500);
     }
-    return c.json({ ok: true, email });
+    return c.json({ ok: true, email, ...(avisoBonus ? { aviso_bonus: avisoBonus } : {}) });
   });
 
   return app;
 }
 
+interface LinhaPlano {
+  id: string;
+  name: string | null;
+  features: string[] | null;
+  max_groups: number | null;
+  max_marketplaces: number | null;
+  max_dispatches_day: number | null;
+  min_interval_min: number | null;
+}
+
+/** Poucos planos: lê todos e escolhe aqui (o id do plano é texto, como em planoDaConta). */
+async function lerPlanos(db: Db): Promise<LinhaPlano[]> {
+  return (checar(await db.from('plans').select('id, name, features, max_groups, max_marketplaces, max_dispatches_day, min_interval_min')) as LinhaPlano[]) ?? [];
+}
+
+const paraComparar = (p: LinhaPlano): PlanoParaComparar => ({
+  id: p.id,
+  nome: p.name ?? p.id,
+  features: p.features ?? [],
+  max_groups: p.max_groups,
+  max_marketplaces: p.max_marketplaces,
+  max_dispatches_day: p.max_dispatches_day,
+  min_interval_min: p.min_interval_min,
+});
+
 async function situacaoParaTela(db: Db, contaId: string, agoraMs: number) {
   const a = await lerAssinatura(db, contaId, agoraMs);
-  // Poucos planos: lê todos e escolhe aqui (o id do plano é texto, como em planoDaConta).
-  const planos = (checar(await db.from('plans').select('id, name')) as { id: string; name: string }[]) ?? [];
+  const planos = await lerPlanos(db);
+  // O plano que vale AGORA (item 4c): durante o bônus, o do bônus; depois do último dia, o pago, mesmo que o job não tenha rodado.
   const plano = planos.find((p) => p.id === a.planoEfetivoId) ?? null;
+  const bonus = situacaoBonus({ planId: a.planId, paidPlanId: a.paidPlanId, bonusEndsOn: a.bonusEndsOn, bonusUsedAt: a.bonusUsedAt }, diaBrasiliaDe(agoraMs), planos.map(paraComparar));
   return {
     estado: a.situacao.estado,
     vencimento: a.situacao.vencimento,
@@ -128,7 +160,19 @@ async function situacaoParaTela(db: Db, contaId: string, agoraMs: number) {
     dias_restantes: a.situacao.diasRestantes,
     plano_id: a.planoEfetivoId,
     plano: plano?.name ?? a.planoEfetivoId,
+    /** Bônus ativo hoje (faixa, aviso reforçado e o que se perde), ou null. */
+    bonus,
   };
+}
+
+/** Texto de confirmação do bônus que acabou de começar (cadastro e colar a chave). Sem nome de plano → sem texto (nunca plano errado). */
+async function avisoDoBonus(db: Db, bonus: { plano: string; ate: string } | null, planoPagoId: string): Promise<string | null> {
+  if (!bonus) return null;
+  const planos = await lerPlanos(db);
+  const nome = (id: string) => planos.find((p) => p.id === id)?.name ?? null;
+  const pago = nome(planoPagoId);
+  const doBonus = nome(bonus.plano);
+  return pago && doBonus ? textoBonusAtivado(pago, doBonus, bonus.ate) : null;
 }
 
 export function rotasAssinatura(deps: DepsLicenca): Hono<ComConta> {
@@ -185,7 +229,8 @@ export function rotasAssinatura(deps: DepsLicenca): Hono<ComConta> {
     await registrarLog(deps.db, { ator: c.get('userId'), acao: 'resgatar_licenca', contaId, usuarioId: null, detalhe: { licenca_id: lic.id, rotulo: lic.label, plano: lic.plan_id, dias: lic.days, de: r.de, para: r.para, bonus: r.bonus, origem: 'renovacao' } }).catch((e: Error) =>
       log.erro(`[licenca] não gravei o log de resgatar_licenca: ${e.message}`),
     );
-    return c.json({ ok: true, assinatura: await situacaoParaTela(deps.db, contaId, agora) });
+    const avisoBonus = await avisoDoBonus(deps.db, r.bonus, lic.plan_id).catch(() => null);
+    return c.json({ ok: true, assinatura: await situacaoParaTela(deps.db, contaId, agora), ...(avisoBonus ? { aviso_bonus: avisoBonus } : {}) });
   });
 
   return app;
