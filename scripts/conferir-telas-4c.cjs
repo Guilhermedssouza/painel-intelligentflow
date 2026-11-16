@@ -129,6 +129,24 @@ const semRolagem = (page) => page.evaluate(() => document.documentElement.scroll
     await adm.page.getByText(`Licença de Promo ${largura} gerada`).waitFor({ timeout: 10000 });
     ok(await adm.page.getByText(/com Premium grátis nos primeiros 30 dias/).count() > 0, `[${largura}] H a tela mostra o bônus da licença gerada`);
     const licenca = (await adm.page.locator('p.font-mono').first().innerText()).trim();
+    // I1: o cliente cola a chave com bônus no /cadastro e lê, com a data, que o Premium é temporário
+    const cad = await abrir(browser, largura, null);
+    await cad.page.goto(`${WEB}/cadastro`);
+    await cad.page.getByLabel('Licença').fill(licenca);
+    await cad.page.getByLabel('Seu nome').fill('Ana');
+    await cad.page.getByLabel('Email').fill(`promo${largura}@exemplo.invalid`);
+    await cad.page.getByLabel('Senha (mínimo 10 caracteres)').fill('senha-bem-longa-123');
+    await cad.page.getByLabel('Confirmar senha').fill('senha-bem-longa-123');
+    await cad.page.getByLabel(/Li e aceito/).check();
+    await cad.page.getByRole('button', { name: 'Criar conta' }).click();
+    const confirmacao = cad.page.getByText(/Plano Básico ativado, com Premium grátis até 16\/12\. Depois dessa data a conta volta para o Básico\./);
+    await confirmacao.waitFor({ timeout: 15000 });
+    ok(true, `[${largura}] I1 cadastro com chave de bônus: confirmação com a data real (16/11 + 30 dias = 16/12)`);
+    ok(await semRolagem(cad.page), `[${largura}] I1 sem rolagem lateral com a confirmação`);
+    await cad.page.screenshot({ path: `${SHOTS}/4c-${largura}-cadastro-bonus.png` });
+    ok(cad.erros.length === 0, `[${largura}] sem erro de JavaScript (cadastro)${cad.erros.length ? ': ' + cad.erros[0] : ''}`);
+    await cad.ctx.close();
+
     const linha = adm.page.getByRole('row', { name: new RegExp(`Promo ${largura}`) });
     ok((await linha.innerText()).includes('Reembolso até 13/11/2026'), `[${largura}] G a lista mostra a venda e até quando vale o reembolso (06/11 + 7 = 13/11)`);
     await linha.getByRole('button', { name: 'Reembolsar' }).click();
@@ -143,7 +161,7 @@ const semRolagem = (page) => page.evaluate(() => document.documentElement.scroll
     await adm.page.locator('#reemb-palavra').fill('reembolsar');
     ok(await botao.isEnabled(), `[${largura}] J4 com a palavra o botão liga`);
     await botao.click();
-    await adm.page.getByText('Reembolso registrado.').waitFor({ timeout: 10000 });
+    await adm.page.getByText('Reembolso registrado e a conta foi bloqueada (motivo: reembolso).').waitFor({ timeout: 10000 }); // a licença já tinha sido usada no cadastro
     ok(await linha.getByText('Reembolsada').count() > 0, `[${largura}] J a licença aparece como Reembolsada`);
     ok(adm.erros.length === 0, `[${largura}] sem erro de JavaScript (admin)${adm.erros.length ? ': ' + adm.erros[0] : ''}`);
     await adm.ctx.close();
