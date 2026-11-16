@@ -25,3 +25,5 @@ export * from './admin';
 export * from './limitesPlano';
 export * from './legal';
 export * from './campanhas';
+export * from './licenca';
+export * from './assinatura';

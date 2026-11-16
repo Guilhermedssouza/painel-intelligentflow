@@ -1,0 +1,164 @@
+// Item 4a — estado da assinatura, renovação e validações. Os nomes citam o critério (docs/03-FASES.md).
+import { describe, expect, it } from 'vitest';
+import {
+  DIAS_CARENCIA,
+  novoVencimento,
+  situacaoAssinatura,
+  statusDaLicenca,
+  validarAjusteVencimento,
+  validarCadastroComLicenca,
+  validarNovaLicenca,
+} from '../src';
+
+/** Meio-dia em Brasília de um dia: longe da virada. */
+const meioDia = (dia: string) => Date.parse(`${dia}T15:00:00Z`);
+const sit = (venc: string | null, hoje: string, planId = 'basico') => situacaoAssinatura({ planId, vencimento: venc }, meioDia(hoje));
+
+describe('E1 limites da carência (vencimento 2026-11-10)', () => {
+  it('véspera e o próprio dia: ativa', () => {
+    expect(sit('2026-11-10', '2026-11-09').estado).toBe('ativa');
+    expect(sit('2026-11-10', '2026-11-10').estado).toBe('ativa');
+  });
+  it('+1 dia: carência; +7 dias: ainda carência; +8 dias: bloqueada', () => {
+    expect(sit('2026-11-10', '2026-11-11').estado).toBe('carencia');
+    expect(sit('2026-11-10', '2026-11-17').estado).toBe('carencia');
+    expect(sit('2026-11-10', '2026-11-18').estado).toBe('bloqueada');
+    expect(sit('2026-11-10', '2027-03-01').estado).toBe('bloqueada');
+  });
+  it('a carência é de 7 dias', () => {
+    expect(DIAS_CARENCIA).toBe(7);
+  });
+});
+
+describe('E2 dias restantes', () => {
+  it('7 − dias depois; último dia de carência = 0; fora da carência = null', () => {
+    expect(sit('2026-11-10', '2026-11-11').diasRestantes).toBe(6);
+    expect(sit('2026-11-10', '2026-11-14').diasRestantes).toBe(3);
+    expect(sit('2026-11-10', '2026-11-17').diasRestantes).toBe(0);
+    expect(sit('2026-11-10', '2026-11-10').diasRestantes).toBeNull();
+    expect(sit('2026-11-10', '2026-11-18').diasRestantes).toBeNull();
+  });
+});
+
+describe('E3 sem prazo, planos isentos e data malformada', () => {
+  it('sem vencimento (null ou ausente) = ativa sem prazo', () => {
+    expect(sit(null, '2030-01-01')).toMatchObject({ estado: 'ativa', semPrazo: true, vencimento: null });
+    expect(situacaoAssinatura({ planId: 'basico' }, meioDia('2030-01-01')).estado).toBe('ativa');
+  });
+  it('owner e cortesia são ativas mesmo com data vencida há um ano', () => {
+    expect(sit('2025-01-01', '2026-11-16', 'owner')).toMatchObject({ estado: 'ativa', semPrazo: true });
+    expect(sit('2025-01-01', '2026-11-16', 'cortesia')).toMatchObject({ estado: 'ativa', semPrazo: true });
+    expect(sit('2025-01-01', '2026-11-16', 'premium').estado).toBe('bloqueada');
+  });
+  it('data que não existe ou tipo errado = bloqueada (nunca acesso de graça por defeito)', () => {
+    for (const ruim of ['2026-02-30', 'ontem', '', 20261110, {}]) {
+      expect(situacaoAssinatura({ planId: 'basico', vencimento: ruim }, meioDia('2026-11-16')).estado).toBe('bloqueada');
+    }
+  });
+});
+
+describe('E4 virada do dia em Brasília', () => {
+  it('23:59:59 BRT ainda é o dia do vencimento; 00:00:00 BRT já é carência', () => {
+    const ultimoSegundo = Date.parse('2026-11-11T02:59:59Z'); // 23:59:59 do dia 10 em Brasília
+    const primeiro = Date.parse('2026-11-11T03:00:00Z'); // 00:00:00 do dia 11
+    expect(situacaoAssinatura({ planId: 'basico', vencimento: '2026-11-10' }, ultimoSegundo).estado).toBe('ativa');
+    expect(situacaoAssinatura({ planId: 'basico', vencimento: '2026-11-10' }, primeiro).estado).toBe('carencia');
+  });
+  it('a virada do bloqueio também é em Brasília (dia +8 às 00:00 BRT)', () => {
+    expect(situacaoAssinatura({ planId: 'basico', vencimento: '2026-11-10' }, Date.parse('2026-11-18T02:59:59Z')).estado).toBe('carencia');
+    expect(situacaoAssinatura({ planId: 'basico', vencimento: '2026-11-10' }, Date.parse('2026-11-18T03:00:00Z')).estado).toBe('bloqueada');
+  });
+});
+
+describe('E5 renovação', () => {
+  it('sem vencimento: hoje + dias', () => {
+    expect(novoVencimento(null, 30, '2026-11-16')).toBe('2026-12-16');
+  });
+  it('vencimento futuro: soma ao vencimento; vencimento hoje: soma a hoje', () => {
+    expect(novoVencimento('2026-12-01', 30, '2026-11-16')).toBe('2026-12-31');
+    expect(novoVencimento('2026-11-16', 30, '2026-11-16')).toBe('2026-12-16');
+  });
+  it('vencimento ontem (carência) e bloqueado: a partir de hoje', () => {
+    expect(novoVencimento('2026-11-15', 30, '2026-11-16')).toBe('2026-12-16');
+    expect(novoVencimento('2026-01-01', 30, '2026-11-16')).toBe('2026-12-16');
+  });
+  it('virada de mês, de ano e 29/02/2028', () => {
+    expect(novoVencimento(null, 30, '2026-12-15')).toBe('2027-01-14');
+    expect(novoVencimento(null, 1, '2028-02-28')).toBe('2028-02-29');
+    expect(novoVencimento(null, 2, '2028-02-28')).toBe('2028-03-01');
+    expect(novoVencimento('2026-12-31', 1, '2026-11-16')).toBe('2027-01-01');
+  });
+  it('vencimento malformado é tratado como vencido (soma a hoje)', () => {
+    expect(novoVencimento('2026-02-30', 10, '2026-11-16')).toBe('2026-11-26');
+  });
+});
+
+describe('E6 validação de gerar licença', () => {
+  const agora = meioDia('2026-11-16');
+  const ok = { plano: 'premium', dias: 30, valida_ate: '2026-12-16', rotulo: ' Maria ' };
+  it('aceita o corpo certo e apara o rótulo', () => {
+    expect(validarNovaLicenca(ok, agora)).toEqual({ ok: true, valor: { plano: 'premium', dias: 30, validaAte: '2026-12-16', rotulo: 'Maria' } });
+  });
+  it('só planos vendáveis', () => {
+    for (const p of ['trial', 'cortesia', 'owner', 'x', undefined]) expect(validarNovaLicenca({ ...ok, plano: p }, agora).ok).toBe(false);
+  });
+  it('dias: inteiro de 1 a 730', () => {
+    for (const d of [0, -1, 731, 1.5, '30', null, NaN]) expect(validarNovaLicenca({ ...ok, dias: d }, agora).ok).toBe(false);
+    expect(validarNovaLicenca({ ...ok, dias: 1 }, agora).ok).toBe(true);
+    expect(validarNovaLicenca({ ...ok, dias: 730 }, agora).ok).toBe(true);
+  });
+  it('validade do resgate: de hoje até hoje+365', () => {
+    expect(validarNovaLicenca({ ...ok, valida_ate: '2026-11-15' }, agora).ok).toBe(false);
+    expect(validarNovaLicenca({ ...ok, valida_ate: '2026-11-16' }, agora).ok).toBe(true);
+    expect(validarNovaLicenca({ ...ok, valida_ate: '2027-11-16' }, agora).ok).toBe(true);
+    expect(validarNovaLicenca({ ...ok, valida_ate: '2027-11-17' }, agora).ok).toBe(false);
+    expect(validarNovaLicenca({ ...ok, valida_ate: '2026-02-30' }, agora).ok).toBe(false);
+  });
+  it('rótulo: de 1 a 80 caracteres', () => {
+    for (const r of ['', '   ', 'x'.repeat(81), undefined]) expect(validarNovaLicenca({ ...ok, rotulo: r }, agora).ok).toBe(false);
+    expect(validarNovaLicenca({ ...ok, rotulo: 'x'.repeat(80) }, agora).ok).toBe(true);
+  });
+});
+
+describe('A5 validação do ajuste de vencimento', () => {
+  const agora = meioDia('2026-11-16');
+  it('null (sem prazo) e datas na faixa', () => {
+    expect(validarAjusteVencimento({ vencimento: null }, agora)).toEqual({ ok: true, valor: { vencimento: null } });
+    expect(validarAjusteVencimento({ vencimento: '2026-11-16' }, agora).ok).toBe(true);
+    expect(validarAjusteVencimento({ vencimento: '2025-11-16' }, agora).ok).toBe(true);
+    expect(validarAjusteVencimento({ vencimento: '2029-11-20' }, agora).ok).toBe(true);
+  });
+  it('recusa fora da faixa, malformada e ausente', () => {
+    for (const v of ['2025-11-15', '2029-11-21', '2026-02-30', 'amanhã', undefined, 5]) expect(validarAjusteVencimento({ vencimento: v }, agora).ok).toBe(false);
+  });
+});
+
+describe('A3 status da licença', () => {
+  const base = { revoked_at: null, redeemed_at: null, redeemable_until: '2026-11-16' };
+  it('disponível até o dia da validade, expirada no dia seguinte', () => {
+    expect(statusDaLicenca(base, '2026-11-16')).toBe('disponivel');
+    expect(statusDaLicenca(base, '2026-11-17')).toBe('expirada');
+  });
+  it('usada e revogada ganham de expirada', () => {
+    expect(statusDaLicenca({ ...base, redeemed_at: 'x' }, '2030-01-01')).toBe('usada');
+    expect(statusDaLicenca({ ...base, revoked_at: 'x' }, '2030-01-01')).toBe('revogada');
+  });
+});
+
+describe('R1 cadastro com licença', () => {
+  const ok = { licenca: 'IF-X', email: ' Ana@Exemplo.com ', senha: 'senha-bem-longa', nome: 'Ana', aceitouTermos: true };
+  it('normaliza o e-mail e devolve o resto', () => {
+    expect(validarCadastroComLicenca(ok)).toEqual({ ok: true, valor: { licenca: 'IF-X', email: 'ana@exemplo.com', senha: 'senha-bem-longa', nome: 'Ana' } });
+  });
+  it('sem aceite (ausente, false, "true") recusa', () => {
+    for (const a of [undefined, false, 'true', 1]) expect(validarCadastroComLicenca({ ...ok, aceitouTermos: a }).ok).toBe(false);
+  });
+  it('e-mail e senha fracos recusam, com a regra da Administração (10 caracteres)', () => {
+    expect(validarCadastroComLicenca({ ...ok, email: 'sem-arroba' }).ok).toBe(false);
+    expect(validarCadastroComLicenca({ ...ok, senha: '123456789' }).ok).toBe(false);
+    expect(validarCadastroComLicenca({ ...ok, senha: '1234567890' }).ok).toBe(true);
+  });
+  it('a licença mal formada passa por aqui (a resposta genérica é do worker)', () => {
+    expect(validarCadastroComLicenca({ ...ok, licenca: 'lixo' }).ok).toBe(true);
+  });
+});
