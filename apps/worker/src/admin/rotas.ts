@@ -8,7 +8,7 @@
 // no admin_log; (3) o plano Dono não pode ser atribuído; (4) conta de administrador não muda de plano, não é suspensa
 // nem excluída por aqui.
 
-import { confirmaExclusao, ehPlanoAtribuivel, validarNovoUsuario, validarSuspensao } from '@intelligentflow/core';
+import { confirmaExclusao, ehPlanoAtribuivel, situacaoAssinatura, validarNovoUsuario, validarSuspensao } from '@intelligentflow/core';
 import { Hono } from 'hono';
 import type { ComConta } from '../conta';
 import { contaDoUsuario, type Db } from '../db';
@@ -29,10 +29,11 @@ import {
   trocarPlano,
 } from './db';
 import { apagarInstanciaDaConta, avisoDaInstancia } from './instancia';
+import { rotasAdminLicencas } from './licencas';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function rotasAdmin(deps: { db: Db; admin?: AdminAuth; evolution?: ApiEvolution; agora?: () => number }): Hono<ComConta> {
+export function rotasAdmin(deps: { db: Db; admin?: AdminAuth; evolution?: ApiEvolution; agora?: () => number; chaveLicenca?: string }): Hono<ComConta> {
   const app = new Hono<ComConta>();
   const agora = deps.agora ?? Date.now;
 
@@ -70,6 +71,8 @@ export function rotasAdmin(deps: { db: Db; admin?: AdminAuth; evolution?: ApiEvo
         ultimo_login: u?.ultimoLogin ?? null,
         // Conta de administrador: o painel não oferece troca de plano, suspensão nem exclusão nela.
         administrador: doGrupo.some((m) => admins.has(m.user_id)),
+        vencimento: conta.plan_expires_on ?? null,
+        assinatura: (({ estado, diasRestantes, semPrazo }) => ({ estado, dias_restantes: diasRestantes, sem_prazo: semPrazo }))(situacaoAssinatura({ planId: conta.plan_id, vencimento: conta.plan_expires_on }, agora())),
         suspensa: !!conta.suspended_at,
         suspensa_em: conta.suspended_at ?? null,
         motivo_suspensao: conta.suspended_reason ?? null,
@@ -198,6 +201,8 @@ export function rotasAdmin(deps: { db: Db; admin?: AdminAuth; evolution?: ApiEvo
     if (avisos.length) return c.json({ ok: true, aviso: `A conta foi excluída, mas: ${avisos.join(' ')}` });
     return c.json({ ok: true });
   });
+
+  rotasAdminLicencas(app, { db: deps.db, admin: () => deps.admin!, chaveLicenca: deps.chaveLicenca, agora });
 
   return app;
 }

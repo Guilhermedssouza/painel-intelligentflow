@@ -1,5 +1,5 @@
 -- Testes de isolamento entre contas e dos privilégios das migrations 0004, 0005, 0006, 0007, 0008, 0018, 0020, 0021
--- (conta suspensa não lê nem escreve pelo navegador), 0022 (clique do botão da Página Ponte), 0023 (versão dos termos) e 0024 (campanhas e gasto: só o worker grava).
+-- (conta suspensa não lê nem escreve pelo navegador), 0022 (clique do botão da Página Ponte), 0023 (versão dos termos) 0024 (campanhas e gasto: só o worker grava) e 0025 (licenças: só o worker lê e grava; vencimento do plano).
 -- Roda tudo dentro de uma transação e desfaz no fim (rollback): não deixa dado para trás.
 -- Pode ser colado no SQL Editor do Supabase (depois da 0008) ou rodado local (supabase/tests/README.md).
 -- Se algo estiver errado, para com "FALHOU: ..."; se tudo passar, termina com o aviso "RLS OK".
@@ -491,6 +491,115 @@ do $$ begin
   delete from campaigns where name = 'Campanha da A';
   if (select count(*) from campaign_spend) <> 0 then raise exception 'FALHOU: excluir a campanha deixou lançamento de gasto para trás'; end if;
 end $$;
+
+-- ===== 0025: licenças de acesso (só o worker lê e grava) e vencimento do plano =====
+reset role;
+do $$
+declare
+  hash_ok constant text := repeat('ab', 32);
+  conta_a uuid := (select account_id from t_contas where user_id = '00000000-0000-4000-a000-00000000000a');
+  conta_b uuid := (select account_id from t_contas where user_id = '00000000-0000-4000-a000-00000000000b');
+  lic uuid;
+begin
+  -- B5: ninguém vence por causa da migration (contas existentes ficam sem prazo).
+  if exists (select 1 from accounts where plan_expires_on is not null) then raise exception 'FALHOU: a migration deu vencimento a alguma conta existente'; end if;
+  if (select data_type from information_schema.columns where table_schema = 'public' and table_name = 'accounts' and column_name = 'plan_expires_on') <> 'date' then
+    raise exception 'FALHOU: accounts.plan_expires_on não é date';
+  end if;
+
+  -- B1/B2: RLS ligada, nenhuma policy, só hash.
+  if not (select relrowsecurity from pg_class where oid = 'public.license_keys'::regclass) then raise exception 'FALHOU: license_keys sem RLS'; end if;
+  if exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'license_keys') then raise exception 'FALHOU: license_keys tem policy (ninguém do navegador deveria ler)'; end if;
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'license_keys' and column_name in ('key', 'license', 'licenca', 'code', 'codigo', 'token')) then
+    raise exception 'FALHOU: license_keys tem coluna que parece guardar o texto da licença';
+  end if;
+
+  insert into license_keys (key_hash, plan_id, days, label, redeemable_until) values (hash_ok, 'basico', 30, 'Cliente de teste', '2026-12-31') returning id into lic;
+
+  -- B2: hash que não é hex de 64 e hash repetido.
+  begin insert into license_keys (key_hash, plan_id, days, label, redeemable_until) values ('IF-ABCDE-FGHJK-MNPQR-STUVW', 'basico', 30, 'x', '2026-12-31'); raise exception 'FALHOU: aceitou o texto da licença no lugar do hash';
+  exception when check_violation then null; end;
+  begin insert into license_keys (key_hash, plan_id, days, label, redeemable_until) values (hash_ok, 'basico', 30, 'x', '2026-12-31'); raise exception 'FALHOU: aceitou hash repetido';
+  exception when unique_violation then null; end;
+
+  -- B3: checks.
+  begin insert into license_keys (key_hash, plan_id, days, label, redeemable_until) values (repeat('c', 64), 'basico', 0, 'x', '2026-12-31'); raise exception 'FALHOU: aceitou 0 dias';
+  exception when check_violation then null; end;
+  begin insert into license_keys (key_hash, plan_id, days, label, redeemable_until) values (repeat('c', 64), 'basico', 731, 'x', '2026-12-31'); raise exception 'FALHOU: aceitou 731 dias';
+  exception when check_violation then null; end;
+  begin insert into license_keys (key_hash, plan_id, days, label, redeemable_until) values (repeat('c', 64), 'trial', 30, 'x', '2026-12-31'); raise exception 'FALHOU: aceitou licença de plano trial';
+  exception when check_violation then null; end;
+  begin insert into license_keys (key_hash, plan_id, days, label, redeemable_until) values (repeat('c', 64), 'cortesia', 30, 'x', '2026-12-31'); raise exception 'FALHOU: aceitou licença de plano cortesia';
+  exception when check_violation then null; end;
+  begin insert into license_keys (key_hash, plan_id, days, label, redeemable_until) values (repeat('c', 64), 'basico', 30, '', '2026-12-31'); raise exception 'FALHOU: aceitou rótulo vazio';
+  exception when check_violation then null; end;
+  begin insert into license_keys (key_hash, plan_id, days, label, redeemable_until) values (repeat('c', 64), 'basico', 30, repeat('x', 81), '2026-12-31'); raise exception 'FALHOU: aceitou rótulo de 81 caracteres';
+  exception when check_violation then null; end;
+  begin update license_keys set redeemed_account_id = conta_a where id = lic; raise exception 'FALHOU: conta resgatadora sem data de resgate';
+  exception when check_violation then null; end;
+  begin update license_keys set redeemed_at = now(), revoked_at = now() where id = lic; raise exception 'FALHOU: licença usada e revogada ao mesmo tempo';
+  exception when check_violation then null; end;
+
+  -- B4 (parte do SQL; a concorrência real está em supabase/tests/03_licenca_concorrencia.sh): o resgate é um UPDATE
+  -- condicional; a segunda tentativa não acha linha.
+  update license_keys set redeemed_at = now(), redeemed_account_id = conta_a where id = lic and redeemed_at is null and revoked_at is null;
+  if not found then raise exception 'FALHOU: o primeiro resgate não achou a licença'; end if;
+  update license_keys set redeemed_at = now(), redeemed_account_id = conta_b where id = lic and redeemed_at is null and revoked_at is null;
+  if found then raise exception 'FALHOU: a licença foi resgatada duas vezes'; end if;
+
+  -- B6: excluir a conta mantém a licença (a conta vira nula).
+  delete from account_members where account_id = conta_a;
+  delete from accounts where id = conta_a;
+  if (select redeemed_account_id from license_keys where id = lic) is not null then raise exception 'FALHOU: licença ficou apontando para conta excluída'; end if;
+  if not exists (select 1 from license_keys where id = lic and redeemed_at is not null) then raise exception 'FALHOU: excluir a conta apagou ou liberou a licença'; end if;
+
+  -- B5: owner e cortesia não podem ter vencimento; plano pago pode.
+  update accounts set plan_expires_on = '2026-12-01' where id = conta_b; -- plano trial com data: permitido
+  begin update accounts set plan_id = 'owner' where id = conta_b; raise exception 'FALHOU: conta owner com vencimento';
+  exception when check_violation then null; end;
+  begin update accounts set plan_id = 'cortesia' where id = conta_b; raise exception 'FALHOU: conta cortesia com vencimento';
+  exception when check_violation then null; end;
+  update accounts set plan_id = 'owner', plan_expires_on = null where id = conta_b;
+  begin update accounts set plan_expires_on = '2026-12-01' where id = conta_b; raise exception 'FALHOU: aceitou vencimento em conta owner';
+  exception when check_violation then null; end;
+  update accounts set plan_id = 'trial' where id = conta_b;
+end $$;
+
+-- B1: o navegador não lê, não escreve e não ajusta o vencimento.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000b","role":"authenticated"}', true);
+do $$ begin
+  begin perform 1 from license_keys; raise exception 'FALHOU: authenticated lê license_keys';
+  exception when insufficient_privilege then null; end;
+  begin insert into license_keys (key_hash, plan_id, days, label, redeemable_until) values (repeat('d', 64), 'basico', 30, 'x', '2026-12-31'); raise exception 'FALHOU: authenticated cria licença';
+  exception when insufficient_privilege then null; end;
+  begin update license_keys set revoked_at = now(); raise exception 'FALHOU: authenticated altera licença';
+  exception when insufficient_privilege then null; end;
+  begin delete from license_keys; raise exception 'FALHOU: authenticated apaga licença';
+  exception when insufficient_privilege then null; end;
+  begin update accounts set plan_expires_on = '2099-01-01'; raise exception 'FALHOU: o navegador ajustou o vencimento da própria conta';
+  exception when insufficient_privilege then null; end;
+  -- a conta continua visível para o dono dela (a leitura do vencimento é a mesma de qualquer coluna da conta)
+  if (select count(*) from accounts) <> 1 then raise exception 'FALHOU: o membro não enxerga a própria conta'; end if;
+end $$;
+reset role;
+
+set local role anon;
+select set_config('request.jwt.claims', '{"role":"anon"}', true);
+do $$ begin
+  begin perform 1 from license_keys; raise exception 'FALHOU: anon lê license_keys';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+
+-- service_role (o worker) lê e grava.
+set local role service_role;
+do $$ begin
+  if (select count(*) from license_keys) <> 1 then raise exception 'FALHOU: service_role não lê license_keys'; end if;
+  update license_keys set label = 'Renomeada';
+  if not found then raise exception 'FALHOU: service_role não grava license_keys'; end if;
+end $$;
+reset role;
 
 -- ===== Deslogado (tela de login) =====
 reset role;

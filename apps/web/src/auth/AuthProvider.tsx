@@ -2,6 +2,18 @@ import { situacaoDaConta } from '@intelligentflow/core';
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { supabase } from '@/lib/supabase';
+import { chamarWorker } from '@/lib/worker';
+
+/** Situação da assinatura, como o worker calcula (GET /assinatura). A regra é do core; a tela só mostra. */
+export interface Assinatura {
+  estado: 'ativa' | 'carencia' | 'bloqueada';
+  vencimento: string | null;
+  sem_prazo: boolean;
+  dias_depois: number | null;
+  dias_restantes: number | null;
+  plano_id: string | null;
+  plano: string | null;
+}
 
 export interface Conta {
   id: string;
@@ -20,6 +32,12 @@ interface AuthState {
   erroConta: string | null;
   /** Conta suspensa pela Administração: o banco não devolve mais nada dela (migration 0021). */
   contaSuspensa: boolean;
+  /** Assinatura da conta (null = ainda não carregou ou o worker não respondeu: o painel não bloqueia por isso, o worker é quem recusa). */
+  assinatura: Assinatura | null;
+  recarregarAssinatura: () => Promise<void>;
+  /** Confirmação da última renovação por licença (a faixa de carência some ao renovar e levaria a mensagem junto). */
+  mensagemRenovacao: string | null;
+  definirMensagemRenovacao: (m: string | null) => void;
   /** Rodou o fluxo "esqueci a senha": o usuário entrou pelo link do email e precisa definir senha nova. */
   recuperandoSenha: boolean;
   concluirRecuperacao: () => void;
@@ -38,6 +56,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [erroConta, setErroConta] = useState<string | null>(null);
   const [contaSuspensa, setContaSuspensa] = useState(false);
   const [recuperandoSenha, setRecuperandoSenha] = useState(false);
+  const [assinatura, setAssinatura] = useState<Assinatura | null>(null);
+  const [mensagemRenovacao, definirMensagemRenovacao] = useState<string | null>(null);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -95,6 +115,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void carregarConta(userId);
   }, [userId, carregarConta]);
 
+  // A situação da assinatura vem do worker (uma regra só, no servidor). Sem resposta em 6 s o painel segue: quem recusa é o worker.
+  const contaId = conta?.id ?? null;
+  const carregarAssinatura = useCallback(async () => {
+    const r = await Promise.race([chamarWorker<{ assinatura: Assinatura }>('/assinatura', undefined, 'GET'), new Promise<null>((ok) => setTimeout(() => ok(null), 6000))]);
+    if (r && r.ok) setAssinatura(r.assinatura);
+  }, []);
+  useEffect(() => {
+    setAssinatura(null);
+    if (contaId) void carregarAssinatura();
+  }, [contaId, carregarAssinatura]);
+
   const valor: AuthState = {
     carregando: carregandoSessao || carregandoConta,
     session,
@@ -102,6 +133,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     nomeExibicao,
     erroConta,
     contaSuspensa,
+    assinatura,
+    recarregarAssinatura: carregarAssinatura,
+    mensagemRenovacao,
+    definirMensagemRenovacao,
     recuperandoSenha,
     concluirRecuperacao: () => setRecuperandoSenha(false),
     recarregarConta: () => carregarConta(userId),

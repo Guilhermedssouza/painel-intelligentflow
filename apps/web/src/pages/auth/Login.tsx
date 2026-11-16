@@ -15,7 +15,7 @@ export function Login() {
   const [senha, setSenha] = useState('');
   const [enviando, setEnviando] = useState<'senha' | 'link' | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [ok, setOk] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>((local.state as { aviso?: string } | null)?.aviso ?? null);
 
   async function entrar(e: FormEvent) {
     e.preventDefault();
@@ -76,9 +76,9 @@ export function Login() {
           Receber link de acesso por email
         </Button>
         <p className="text-center text-sm text-muted-foreground">
-          Não tem conta?{' '}
+          Comprou o acesso?{' '}
           <Link to="/cadastro" className="font-medium text-primary hover:underline">
-            Criar conta
+            Criar conta com a licença
           </Link>
         </p>
       </form>

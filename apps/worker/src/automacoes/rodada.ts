@@ -46,7 +46,7 @@ import {
   type Marketplace,
 } from '@intelligentflow/core';
 import { abrirAlerta } from '../alertas';
-import { contaSuspensa } from '../conta';
+import { motivoSemDisparo } from '../assinatura';
 import { disparosDaContaHoje, planoDaConta } from '../plano';
 import { itemDaBusca } from '../busca/rotas';
 import { executarBusca } from '../busca/pipeline';
@@ -586,7 +586,10 @@ export async function executarRodada(
   if (!auto) return { iniciada: false, motivo: 'Automação não encontrada.' };
   const cfg = await configuracoes(deps.db, contaId);
   if (cfg.paused_all) return { iniciada: false, motivo: 'Todas as automações estão pausadas. Retome no topo da tela Automações.' };
-  if (await contaSuspensa(deps.db, contaId)) return { iniciada: false, motivo: 'A conta está suspensa.' };
+  // Suspensa pela Administração ou assinatura vencida há mais de 7 dias: nada é buscado nem enviado (vale para agenda e "Rodar agora").
+  const semDisparo = await motivoSemDisparo(deps.db, contaId, deps.agora());
+  if (semDisparo === 'suspensa') return { iniciada: false, motivo: 'A conta está suspensa.' };
+  if (semDisparo === 'bloqueada') return { iniciada: false, motivo: 'A assinatura venceu. Renove com uma nova licença para as automações voltarem.' };
   if (gatilho === 'agenda' && !auto.dispatch_enabled) return { iniciada: false, motivo: 'A automação está desligada.' };
 
   const agora = deps.agora();

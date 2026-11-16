@@ -16,7 +16,7 @@ export interface UsuarioAuth {
 
 /** O que a administração precisa do Supabase Auth (o teste troca por uma versão em memória). */
 export interface AdminAuth {
-  criarUsuario(p: { email: string; senha: string; nome: string }): Promise<ResultadoCriarUsuario>;
+  criarUsuario(p: { email: string; senha: string; nome: string; termsVersion?: string }): Promise<ResultadoCriarUsuario>;
   usuarios(): Promise<UsuarioAuth[]>;
   /** Apaga o usuário (login) no Supabase Auth. false = não apagou (o motivo vai para o log, sem dados pessoais). */
   excluirUsuario(id: string): Promise<boolean>;
@@ -27,12 +27,12 @@ const MAX_PAGINAS = 10;
 
 export function criarAdminAuth(supabase: SupabaseClient): AdminAuth {
   return {
-    async criarUsuario({ email, senha, nome }) {
+    async criarUsuario({ email, senha, nome, termsVersion }) {
       const { data, error } = await supabase.auth.admin.createUser({
         email,
         password: senha,
         email_confirm: true, // o dono entrega a senha; sem e-mail de confirmação
-        user_metadata: { name: nome }, // o gatilho handle_new_user lê "name" para nomear a conta
+        user_metadata: { name: nome, ...(termsVersion ? { terms_version: termsVersion } : {}) }, // o gatilho handle_new_user lê "name" (nome da conta) e "terms_version" (aceite dos termos)
       });
       if (error) {
         const codigo = String((error as { code?: string }).code ?? '');

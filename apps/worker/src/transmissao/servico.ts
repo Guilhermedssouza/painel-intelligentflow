@@ -3,6 +3,7 @@
 // "Enviar agora" roda em segundo plano a partir da rota; a agendada é pega pelo tick do agendador (uma vez só: a troca
 // de status agendada → enviando é condicional, então dois ticks nunca enviam a mesma transmissão).
 
+import { motivoSemDisparo } from '../assinatura';
 import {
   destinosDaTransmissao,
   statusFinalTransmissao,
@@ -136,12 +137,21 @@ export async function executarTransmissao(deps: DepsTransmissao, t: LinhaTransmi
 }
 
 /** Tick do agendador: pega as agendadas vencidas (todas as contas), reivindica cada uma e envia em segundo plano. */
+const POR_TICK = 20;
+const LEITURA_VENCIDAS = 200;
+
 export async function iniciarTransmissoesVencidas(deps: DepsTransmissao): Promise<number> {
   const agoraIso = new Date(deps.agora()).toISOString();
-  const r = await deps.db.from('broadcasts').select('id, account_id').eq('status', 'agendada').lte('scheduled_at', agoraIso).order('scheduled_at').limit(20);
+  // Lê mais de 20: transmissão de conta suspensa/bloqueada fica 'agendada' e não pode ocupar a fila das outras contas.
+  const r = await deps.db.from('broadcasts').select('id, account_id').eq('status', 'agendada').lte('scheduled_at', agoraIso).order('scheduled_at').limit(LEITURA_VENCIDAS);
   const vencidas = checar(r) as { id: string; account_id: string }[];
   let iniciadas = 0;
+  const liberada = new Map<string, boolean>();
   for (const v of vencidas) {
+    if (iniciadas >= POR_TICK) break;
+    // Conta suspensa ou com a assinatura vencida há mais de 7 dias: a transmissão continua agendada, nada sai.
+    if (!liberada.has(v.account_id)) liberada.set(v.account_id, (await motivoSemDisparo(deps.db, v.account_id, deps.agora())) === null);
+    if (!liberada.get(v.account_id)) continue;
     const t = await reivindicar(deps.db, v.account_id, v.id, 'agendada').catch(() => null);
     if (!t) continue;
     iniciadas++;

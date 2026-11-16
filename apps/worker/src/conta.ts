@@ -4,8 +4,9 @@
 // As rotas leem a conta SÓ daqui (contaDaRequisicao). account_id no corpo ou na query é ignorado.
 
 import type { Context, MiddlewareHandler } from 'hono';
-import { MENSAGEM_CONTA_SUSPENSA, podeUsarRecurso, recursoDaRota } from '@intelligentflow/core';
-import { checar, contaDoUsuario, type Db } from './db';
+import { MENSAGEM_ASSINATURA_VENCIDA, MENSAGEM_CONTA_SUSPENSA, podeUsarRecurso, recursoDaRota } from '@intelligentflow/core';
+import { lerAssinatura } from './assinatura';
+import { contaDoUsuario, type Db } from './db';
 import { planoDaConta } from './plano';
 
 /** Devolve o id do usuário se o token for uma sessão válida, ou null. */
@@ -13,7 +14,13 @@ export type ValidarToken = (jwt: string) => Promise<string | null>;
 
 export type ComConta = { Variables: { contaId: string; userId: string } };
 
-export function exigirConta(deps: { db: Db; validarToken: ValidarToken }): MiddlewareHandler<ComConta> {
+/** Única coisa que uma conta com a assinatura bloqueada ainda pode fazer: ver a situação e colar uma licença nova. */
+export function rotaLiberadaComAssinaturaVencida(metodo: string, caminho: string): boolean {
+  const p = caminho.replace(/\/+$/, '');
+  return (metodo === 'GET' && p === '/assinatura') || (metodo === 'POST' && p === '/assinatura/resgatar');
+}
+
+export function exigirConta(deps: { db: Db; validarToken: ValidarToken; agora?: () => number }): MiddlewareHandler<ComConta> {
   return async (c, next) => {
     const cabecalho = c.req.header('authorization') ?? '';
     const [tipo, jwt] = cabecalho.split(' ');
@@ -26,7 +33,12 @@ export function exigirConta(deps: { db: Db; validarToken: ValidarToken }): Middl
     const contaId = await contaDoUsuario(deps.db, userId);
     if (!contaId) return c.json({ ok: false, erro: 'Nenhuma conta vinculada a este usuário.' }, 403);
     // Conta suspensa pela Administração: nenhuma rota do painel funciona (30/10/2026).
-    if (await contaSuspensa(deps.db, contaId)) return c.json({ ok: false, erro: MENSAGEM_CONTA_SUSPENSA, suspensa: true }, 403);
+    const assinatura = await lerAssinatura(deps.db, contaId, (deps.agora ?? Date.now)());
+    if (assinatura.suspensa) return c.json({ ok: false, erro: MENSAGEM_CONTA_SUSPENSA, suspensa: true }, 403);
+    // Assinatura vencida há mais de 7 dias (item 4a): o painel inteiro recusa, menos ler a situação e resgatar licença.
+    if (assinatura.situacao.estado === 'bloqueada' && !rotaLiberadaComAssinaturaVencida(c.req.method, c.req.path)) {
+      return c.json({ ok: false, erro: MENSAGEM_ASSINATURA_VENCIDA, bloqueada: true }, 403);
+    }
 
     c.set('userId', userId);
     c.set('contaId', contaId);
@@ -50,9 +62,4 @@ export function exigirRecursoDoPlano(db: Db): MiddlewareHandler<ComConta> {
     }
     await next();
   };
-}
-
-export async function contaSuspensa(db: Db, contaId: string): Promise<boolean> {
-  const r = checar(await db.from('accounts').select('suspended_at').eq('id', contaId).limit(1).maybeSingle()) as { suspended_at?: string | null } | null;
-  return !!r?.suspended_at;
 }

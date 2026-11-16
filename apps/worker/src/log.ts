@@ -2,12 +2,15 @@
 // redigir() tira qualquer campo cujo nome lembre segredo (secret, app_secret, cookie, token, sign,
 // authorization, app_key, app_id) e redigirTexto() limpa "chave=valor" dentro de mensagens e URLs.
 
-const CHAVE_SENSIVEL = /secret|cookie|token|^sign$|signature|authorization|app_?key|app_?id|senha|password/i;
+import { REGEX_LICENCA_NO_TEXTO } from '@intelligentflow/core';
+
+const CHAVE_SENSIVEL = /secret|cookie|token|^sign$|signature|authorization|app_?key|app_?id|senha|password|licen[cç]a|license/i;
 const PADRAO_TEXTO =
   /\b(app_secret|secret|cookie|token|access_token|session|sign|signature|authorization|app_key|app_id|credential)(["']?\s*[=:]\s*["']?)([^&\s,"';]+)/gi;
 
 export function redigirTexto(texto: string): string {
-  return texto.replace(PADRAO_TEXTO, (_m, chave: string, sep: string) => `${chave}${sep}[redigido]`);
+  // Licença de acesso (item 4a) em qualquer texto: nunca no log, mesmo que um erro a carregue sem querer.
+  return texto.replace(PADRAO_TEXTO, (_m, chave: string, sep: string) => `${chave}${sep}[redigido]`).replace(REGEX_LICENCA_NO_TEXTO, '[licença]');
 }
 
 export function redigir(valor: unknown, profundidade = 0): unknown {

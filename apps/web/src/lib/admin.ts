@@ -33,9 +33,24 @@ export interface ContaAdmin {
   criada_em: string | null;
   ultimo_login: string | null;
   administrador: boolean;
+  /** Último dia do plano ('AAAA-MM-DD'); null = sem prazo. */
+  vencimento?: string | null;
+  assinatura?: { estado: 'ativa' | 'carencia' | 'bloqueada'; dias_restantes: number | null; sem_prazo: boolean };
   suspensa?: boolean;
   suspensa_em?: string | null;
   motivo_suspensao?: string | null;
+}
+export interface LicencaAdmin {
+  id: string;
+  rotulo: string;
+  plano: string;
+  dias: number;
+  valida_ate: string;
+  status: 'disponivel' | 'usada' | 'revogada' | 'expirada';
+  criada_em: string;
+  usada_em: string | null;
+  revogada_em: string | null;
+  conta: { id: string; nome: string | null; email: string | null } | null;
 }
 export interface PlanoAdmin {
   id: string;

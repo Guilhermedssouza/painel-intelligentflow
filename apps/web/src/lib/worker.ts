@@ -8,6 +8,21 @@ export const workerNaoConfigurado = !base;
 export type RespostaWorker<T = object> = ({ ok: true } & T) | { ok: false; erro: string };
 
 /**
+ * Chama uma rota PÚBLICA do worker (sem token): cadastro por licença. Nunca lança.
+ */
+export async function chamarWorkerPublico<T = object>(caminho: string, corpo: unknown): Promise<RespostaWorker<T>> {
+  if (!base) return { ok: false, erro: 'O endereço do worker (VITE_WORKER_URL) não está configurado no painel.' };
+  try {
+    const r = await fetch(`${base}${caminho}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corpo) });
+    const json = (await r.json().catch(() => null)) as RespostaWorker<T> | null;
+    if (json && typeof json.ok === 'boolean') return json;
+    return { ok: false, erro: `O worker respondeu de um jeito inesperado (HTTP ${r.status}).` };
+  } catch {
+    return { ok: false, erro: 'Não consegui falar com o worker. Ele está no ar? Tente de novo em instantes.' };
+  }
+}
+
+/**
  * Chama o worker (https://api.intelligentflow.app.br) com o access_token do Supabase.
  * O worker descobre a conta pelo token; o painel nunca manda account_id.
  * Nunca lança: erro de rede vira { ok: false, erro }.

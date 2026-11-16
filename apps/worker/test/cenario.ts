@@ -13,6 +13,7 @@ import type { Adaptadores } from '../src/marketplaces/registro';
 import type { FerramentasImagem } from '../src/telegram/envio';
 import { CHAVE_EVOLUTION, evolutionFalsa, type OpcoesEvolutionFalsa } from './evolutionFalsa';
 
+export const CHAVE_LICENCA_TESTE = 'chave-de-teste-das-licencas-0123456789abcdef';
 export const A = { user: '0a000000-0000-4000-a000-000000000001', conta: 'aaaaaaaa-0000-4000-a000-000000000001', jwt: 'jwt-da-a' };
 export const B = { user: '0b000000-0000-4000-a000-000000000002', conta: 'bbbbbbbb-0000-4000-a000-000000000002', jwt: 'jwt-da-b' };
 export const DESTINO_A = 'da000000-0000-4000-a000-000000000001';
@@ -51,6 +52,8 @@ export function cenario(
     estadoAgendador?: () => 'iniciando' | 'rodando' | 'falhou';
     /** Plano da conta A (padrão 'owner', ilimitado, como a conta do dono). A B é sempre 'owner'. */
     planoA?: 'owner' | 'trial' | 'basico' | 'profissional';
+    /** Chave do HMAC das licenças (padrão: uma chave de teste; null = sem chave, rotas de licença dão 503). */
+    chaveLicenca?: string | null;
   } = {},
 ) {
   const chave = randomBytes(32);
@@ -130,6 +133,7 @@ export function cenario(
     linksHost: opcoes.linksHost,
     limiteCliquesPorMinuto: opcoes.limiteCliquesPorMinuto,
     estadoAgendador: opcoes.estadoAgendador,
+    chaveLicenca: opcoes.chaveLicenca === null ? undefined : (opcoes.chaveLicenca ?? CHAVE_LICENCA_TESTE),
   };
   const automacoes = criarServicoDoApp(depsApp);
   const app = criarApp({ ...depsApp, automacoes });
