@@ -559,3 +559,20 @@ Ordem: **migration → worker.** (O worker novo funciona com ou sem a 0008, mas 
 1. Supabase → SQL Editor → cole `supabase/migrations/0008_is_member_fora_da_api.sql` → Run. Depois `supabase/tests/02_testes_rls.sql` → Run → tem que terminar com `RLS OK`.
 2. Confirme em Project Settings → API → Exposed schemas que **`private` não está na lista** (só `public` e `graphql_public`).
 3. Deploy do worker como nas fases anteriores. **Não mexa no `.env`** (a `DATABASE_URL` continua com `?sslmode=no-verify`).
+
+
+## 16. Licenças de acesso (item 4a) — migration 0025 e `LICENSE_HMAC_KEY`
+
+**Ordem (importa): migration → `.env` → worker → painel.** Worker novo sem a 0025 derruba o painel inteiro: toda rota lê `accounts.plan_expires_on`.
+
+1. Supabase → SQL Editor → cole `supabase/migrations/0025_licencas_acesso.sql` → Run. Depois `supabase/tests/02_testes_rls.sql` → Run → tem que terminar com `RLS OK`.
+2. Na VPS, gere a chave do HMAC e coloque em `deploy/vps/.env` (guarde uma cópia fora da VPS; trocar a chave invalida as licenças ainda não usadas, não as contas):
+```bash
+openssl rand -hex 32
+```
+   `LICENSE_HMAC_KEY=<o resultado>`. Menos de 32 caracteres derruba o boot do worker com a explicação; vazio deixa só as licenças desligadas (as outras rotas seguem).
+3. Atualize o worker como nas seções anteriores (`git pull` + `docker compose … up -d --build`). No log **não** pode aparecer `LICENSE_HMAC_KEY não definida`.
+4. Publique o painel.
+5. **Ajuste o vencimento de quem já paga** (Administração → Vencimento). Conta sem data nunca vence.
+6. Conferir de ponta a ponta: gere uma licença de 1 dia, abra `/cadastro` numa janela anônima, crie a conta e confira `select * from terms_acceptances order by id desc limit 1;` (versão `2026-11-16`). Depois, no SQL, `update accounts set plan_expires_on = current_date - 8 where id = '...'` mostra a tela "Assinatura vencida"; cole uma licença nova e ela some.
+7. O Nginx Proxy Manager precisa mandar `X-Real-IP` (já é o padrão) para o limite de tentativas por IP funcionar.

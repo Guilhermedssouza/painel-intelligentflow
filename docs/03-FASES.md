@@ -834,3 +834,36 @@ Sem cobrança automática e sem cadastro público: o dono vende por fora (WhatsA
 **Mutações exigidas (bug de propósito, teste tem de falhar):** limites 7/8 e 0/1 dias; `redeemed_at is null` do resgate e do SQL; resgate em duas etapas (ler e depois gravar); descarte de byte ≥ 248; tamanho da licença; limite por IP e por licença; renovação sem base no vencimento; allowlist do bloqueio; trava na rodada, no agendador, na transmissão e no convite; licença no log.
 
 **Não dá para provar aqui (declarado antes):** Supabase Auth real (`createUser` com metadados), Postgres 17 (o teste é em 16), concorrência por HTTP/PostgREST de verdade, `X-Real-IP` atrás do Nginx Proxy Manager, limite de tentativas com mais de um processo, fluxo de ponta a ponta no painel publicado.
+
+**Feito (16/11/2026; código e testes; nada conferido ao vivo no Supabase nem na VPS).**
+
+- [x] **(L)(E) Core** — `packages/core/src/licenca.ts` e `assinatura.ts`; testes em `test/licenca.test.ts` e `test/assinatura.test.ts` (41 testes).
+- [x] **(B) Banco** — `supabase/migrations/0025_licencas_acesso.sql`; B1–B3, B5–B7 em `supabase/tests/02_testes_rls.sql`; B4 (concorrência real, duas sessões) em `supabase/tests/03_licenca_concorrencia.sh`.
+- [x] **(R)(A)(W) Worker** — `apps/worker/src/licencas/`, `admin/licencas.ts`, `assinatura.ts`, trava em `conta.ts`, `automacoes/rodada.ts`, `automacoes/agendador.ts`, `transmissao/servico.ts`, `convite/servico.ts`; testes em `test/licencas.test.ts` (46) e `test/assinaturaDisparo.test.ts` (12).
+- [x] **(T) Painel** — cadastro por licença, faixa de carência, tela "Assinatura vencida", administração de licenças e vencimento; conferido no Chromium em 390 e 1366 px por `scripts/conferir-telas-licencas.cjs` (worker de verdade com banco em memória; Supabase simulado).
+- [x] `LICENSE_HMAC_KEY` em `deploy/vps/.env.example`; operação em `docs/ADMINISTRACAO.md`; deploy em `docs/DEPLOY-VPS.md` (seção 16).
+
+**Provado.**
+- Core 667 testes; worker 964 (1 pulado: o de integração do pg-boss); typecheck dos quatro pacotes e build do painel passam.
+- SQL em Postgres 16 local: `02_testes_rls.sql` termina em `RLS OK` com as 25 migrations; a 0025 roda duas vezes; `03_licenca_concorrencia.sh`: em 40 rodadas de resgate duplo, 1 rodada com a primeira sessão segurando a linha e 40 de resgatar × revogar, **sempre exatamente um vencedor**.
+- **Mutação (bug de propósito):** 25 no core, 12 no SQL e 56 no worker, **todas acusadas depois de fechar 5 lacunas de teste** que a própria mutação achou (fim do teste não limpo na renovação; renovação que falha não devolver a licença; log da falha de ativação; convite de conta bloqueada na frente da lista; ajuste de vencimento em conta de administrador). Duas não acusam e não são lacuna: no core, `vencimento > hoje` no lugar de `>=` dá a mesma data (equivalente); no worker, pôr a licença no log de "usuário sem conta" só é visível se a segunda barreira (`redigirTexto`) também cair, e com as duas derrubadas o teste falha.
+- No Chromium: gerar (aparece uma vez e some), revogar, cadastro com e sem aceite, licença inválida (mensagem genérica), faixa com "Faltam 4 dias", renovar a partir de hoje na carência (16/11 + 30 dias = 16/12), tela vencida com o WhatsApp, desbloqueio sem recarregar a página. Isso achou um defeito: a faixa sumia ao renovar e levava a confirmação junto (corrigido: barra de confirmação no painel).
+
+**Ordem do deploy (importa):** migration 0025 → `LICENSE_HMAC_KEY` no `.env` da VPS → worker → painel. **Worker novo sem a 0025 derruba o painel inteiro** (toda rota lê `accounts.plan_expires_on`); o painel novo com worker antigo mostra o cadastro falhando e a faixa nunca aparece.
+
+**Decisões tomadas aqui (contestáveis) além das do topo:**
+- Conta sem `plan_expires_on` **nunca vence** (inclui toda conta que já existe e o teste gratuito). **Quem já paga hoje precisa ter o vencimento ajustado à mão** em Administração → Vencimento, senão nunca expira.
+- Licença que falha no meio (Auth recusou) é **devolvida**; se o usuário foi criado e a ativação do plano falha depois, a licença **fica usada** e o cliente é mandado ao suporte (liberar à mão: SQL em `docs/ADMINISTRACAO.md`). Devolver nesse ponto poderia dar dois acessos pela mesma licença.
+- Revogar licença **usada** é recusado (como pedido). Para cortar o acesso de quem já usou: Suspender ou ajustar o vencimento.
+- Transmissão agendada que venceu durante o bloqueio **sai na hora** quando a conta renova (não é cancelada). O convite não gasta a vaga da hora enquanto a conta está bloqueada.
+- Redirecionador de links, webhooks e Monitoramento seguem funcionando para conta bloqueada (não são disparo).
+
+**Limites (honesto):**
+- **Limite de tentativas em memória**, um processo só: reiniciar o worker zera os contadores. O IP vem de `X-Real-IP` (Nginx Proxy Manager); se o worker ficar alcançável sem o proxy, o cabeçalho é falsificável e o limite **por IP** cai (o **por licença** e o **por conta** continuam). Sem CAPTCHA.
+- O cadastro revela "e-mail já existe" (409), mas só a quem digitou uma licença **válida**.
+- Resgate: se o worker cair entre reivindicar a licença e criar a conta, a licença fica "usada" sem conta (só se vê na lista; liberar à mão).
+- `GET /admin/licencas` lê os usuários do Auth (até 10 mil) quando há licença usada; igual à lista de contas.
+- **Os Termos e o Contato não falam de vencimento, carência de 7 dias, bloqueio nem renovação.** Texto novo exige `VERSAO_TERMOS` nova + migration 0026 (regra da 0020) e o teste de impressão digital acusa. Não mexi. Resolver antes de vender de verdade.
+- `validarCadastro` (core, com testes) ficou sem uso no painel: o cadastro agora usa `validarCadastroComLicenca`.
+- Produção roda Postgres 17; os testes SQL foram em 16.
+- Meta Ads / Visão Business: a decisão do item 3 continua pendente.
