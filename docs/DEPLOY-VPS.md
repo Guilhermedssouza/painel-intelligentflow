@@ -574,5 +574,5 @@ openssl rand -hex 32
 3. Atualize o worker como nas seções anteriores (`git pull` + `docker compose … up -d --build`). No log **não** pode aparecer `LICENSE_HMAC_KEY não definida`.
 4. Publique o painel.
 5. **Ajuste o vencimento de quem já paga** (Administração → Vencimento). Conta sem data nunca vence.
-6. Conferir de ponta a ponta: gere uma licença de 1 dia, abra `/cadastro` numa janela anônima, crie a conta e confira `select * from terms_acceptances order by id desc limit 1;` (versão `2026-11-16`). Depois, no SQL, `update accounts set plan_expires_on = current_date - 8 where id = '...'` mostra a tela "Assinatura vencida"; cole uma licença nova e ela some.
+6. Conferir de ponta a ponta: gere uma licença de 1 dia, abra `/cadastro` numa janela anônima, crie a conta e confira `select * from terms_acceptances order by id desc limit 1;` (versão `2026-11-16`). Depois, no SQL, `update accounts set plan_expires_on = current_date - 10 where id = '...'` mostra a tela "Assinatura vencida"; cole uma licença nova e ela some.
 7. O Nginx Proxy Manager precisa mandar `X-Real-IP` (já é o padrão) para o limite de tentativas por IP funcionar.
