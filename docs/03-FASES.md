@@ -1028,3 +1028,91 @@ Um PR, commits por letra (A a F). Migrations novas usam o próximo número livre
 - **"Passados os 7 dias, não há reembolso"** sem ressalva pode ser lido como exclusão de direitos que a lei garante de qualquer jeito (defeito do serviço, CDC arts. 18 e 20). Escrito como pedido, sem ressalva.
 - **Privacidade:** a linha do registro da licença dizia que o registro serve para "conferir o prazo de 7 dias a partir do resgate". Com a compra como marco, o registro do resgate não confere o prazo; troquei por "identificar qual licença foi usada e por qual conta" e apontei o prazo para o Contato.
 - A tela de Planos ainda diz "Teste grátis por 7 dias. Cancele quando quiser." e tem o botão "Assinar (em breve)". O primeiro texto promete um teste que o cadastro por licença não oferece. Não mexi (fora do pedido).
+
+## Item 4c: bônus por chave, gestão de clientes no /admin, garantia de 7 dias — 16/11/2026
+
+Um PR, um commit por letra (G a M). Migrations novas a partir da **0030** (a 0029 é a última aplicada): G = `0030`, H = `0031`, J = `0032`, K = `0033`, M = `0034` (I e L não mexem no banco). Preço, períodos de plano e Mercado Pago ficam de fora.
+
+### Mapa: quem lê o plano da conta (feito antes de codar)
+
+| Onde | Lê | Efeito durante o bônus | Tratamento |
+|---|---|---|---|
+| `worker/plano.ts` `planoDaConta` (limites e recursos: grupos, lojas, intervalo, disparos/dia, `exigirRecursoDoPlano`) | `accounts.plan_id` | é **a** trava de verdade | passa a usar o **plano efetivo** (abaixo): não depende do job |
+| `worker/assinatura.ts` `lerAssinatura` (`planId` só para "sem prazo": owner/cortesia) | `plan_id` | nenhum (bônus nunca vale em owner/cortesia) | intocado; o banco recusa bônus nesses planos |
+| `worker/licencas/db.ts` `lerPlanoDaConta` / `renovarConta` (regra E) | `plan_id` | **compararia com o plano temporário** | passa a comparar com o plano **pago**; a gravação guarda `paid_plan_id`/`bonus_ends_on` |
+| `worker/licencas/rotas.ts` `situacaoParaTela` (nome do plano em `/assinatura`) | `plan_id` | mostraria o plano errado após o fim do bônus se o job parasse | usa o plano efetivo |
+| `worker/admin/*` (lista de contas, trocar plano, vencimento, excluir) | `plan_id` | lista mostra o plano; trocar plano deixaria `paid_plan_id` velho | lista mostra plano efetivo + plano pago + bônus; trocar plano **encerra** o bônus |
+| `apps/web` `AuthProvider` (`accounts(plan_id, plans(features…))` por PostgREST: menu com cadeado, tela Planos) | `plan_id` | só visual; o worker é quem recusa | depois de `/assinatura`, se o plano efetivo diferir do `plan_id`, o painel busca os recursos do plano efetivo |
+| RLS e funções SQL | **nenhuma** política, função ou view lê `plan_id` ou `plans` (conferido por `grep` nas 29 migrations; só a FK de 0001 e a policy pública de leitura de `plans`) | — | nada a mudar |
+
+### O que contesto no pedido (antes de codar)
+
+1. **Job de hora em hora sozinho não garante "no máximo ~1h de Premium".** Se o job parar, a conta fica Premium indefinidamente (e o limite real é aplicado pelo worker lendo `plan_id`). **Acrescento o plano efetivo na leitura:** `planoEfetivo(conta, hoje)` devolve `paid_plan_id` quando `bonus_ends_on < hoje`. `planoDaConta` e `/assinatura` usam isso, então **a trava de recursos e limites volta à meia-noite de Brasília mesmo com o job parado**. O job fica como faxina (grava `plan_id` de volta, registra no log) e o alerta do /admin dispara se ele não rodou. Mantém o modelo sugerido (`paid_plan_id`, `bonus_ends_on`, `bonus_used_at`); só acrescenta a leitura segura.
+2. **"Dias" do bônus segue a convenção já existente:** `bonus_ends_on = hoje + bonus_days` (como `plan_expires_on = base + dias`). Bônus de 30 dias começado em 16/11 vai **até 16/12 inclusive**, e a conta volta em 17/12. Como `bonus_days ≤ days`, o bônus nunca passa do vencimento.
+3. **Reembolso: dia 7 dentro, dia 8 fora** é lido como `dias entre a venda e hoje ≤ 7` (a venda é o dia 0). Contar a venda como dia 1 daria um dia a menos. Escolhi a leitura mais favorável ao cliente, a mesma da carência (vencimento + 7 dentro). Decisão do dono se quiser a outra.
+4. **"Revoga a licença" não serve para licença já usada:** o banco proíbe `revoked_at` e `redeemed_at` juntos (0025) e revogar licença usada é recusado de propósito. Coluna nova `refunded_at` (+ quem, valor e motivo no log). Licença **não usada** reembolsada é revogada de verdade. Licença reembolsada não pode ser reembolsada duas vezes.
+5. **Reembolso bloqueia a conta inteira**, não só aquela compra: se a conta tem outras licenças usadas (renovações), o bloqueio atinge todas. A tela avisa quantas outras licenças a conta usou. Não invento outra regra.
+6. **Bônus em renovação recusa a licença inteira** (como pedido), sem gastar a chave. Efeito: um cliente que já usou bônus e compra uma chave promocional **não consegue usar o que pagou** até o dono gerar outra chave sem bônus. Alternativa melhor (aceitar a licença e ignorar só o bônus, avisando) **não foi adotada**, por ser contra o pedido; o risco fica registrado.
+7. **Concessão manual** conta como bônus usado, respeita "um por conta" (recusa se a conta já usou) e **não prorroga o vencimento** (`bonus_ends_on ≤ plan_expires_on`; conta sem prazo aceita). Conta vencida (carência/bloqueio), owner, cortesia e conta de administrador: recusa.
+8. **Ajustar vencimento para antes do fim de um bônus ativo é recusado** (senão o bônus passaria do prazo pago). Quem quer cortar tudo suspende a conta.
+9. **A lista "o que a conta perde" usa features E limites** (grupos, lojas, disparos por dia, intervalo mínimo). Só features esconderia o que mais dói ao voltar do Premium (limites). Os rótulos são um mapa fixo no core, a **lista** vem do cálculo.
+10. **A ficha do cliente é por conta, não por licença:** quem comprou e ainda não se cadastrou tem só o rótulo da licença. Some junto com a conta (`on delete cascade`): é dado pessoal e o titular pode pedir exclusão.
+11. **Busca por e-mail** vem do Supabase Auth (já lido para a lista); a busca é feita no worker sobre as contas lidas. A lista continua limitada a 500 contas (limite antigo, que cortava em silêncio); passa a avisar quando corta.
+12. **Texto "Assinar (em breve)"** da tela Planos (botão desligado) é outra promessa de cobrança que não existe; **não está no pedido (L cita só o subtítulo)**, fica anotado, não mexo.
+
+### Critérios de aceite (escritos antes do código)
+
+(G) Data da venda
+- G1. Migration 0030: `license_keys.sold_on date` anulável; check: não aceita data futura (dia de Brasília). Linhas antigas ficam nulas. Roda duas vezes. RLS/`revoke` da tabela já vêm da 0025 (teste confirma que continuam: `authenticated` lendo `sold_on` = permissão negada).
+- G2. Core `dataBaseReembolso`/`prazoReembolso`/`dentroDoPrazoReembolso` (puros, dia de Brasília): base = `sold_on`, ou o **dia de geração em Brasília** se nulo; limite = base + 7 dias, **inclusive**. Limites testados: dia 7 dentro, dia 8 fora; virada de dia em Brasília (23:59:59 BRT x 00:00:00 BRT) com instantes UTC; fim de mês/ano; data malformada → fora do prazo (falha fechando).
+- G3. `validarNovaLicenca`: `vendida_em` opcional, padrão hoje (Brasília); recusa data futura, formato ruim e data impossível; aceita até 3 anos no passado (cadastro tardio da venda).
+- G4. Gerar grava `sold_on`; a lista traz `vendida_em`, `base_reembolso` (`venda`/`geracao`) e `reembolso_ate`; a tela mostra as duas datas. Log `gerar_licenca` leva `vendida_em`.
+
+(H) Bônus por chave
+- H1. Migration 0031: `license_keys.bonus_plan_id` (FK `plans`, só planos vendáveis) e `bonus_days`; checks: os dois nulos ou os dois preenchidos; `1 ≤ bonus_days ≤ days`; `bonus_plan_id ≠ plan_id` e **superior** (basico < profissional < premium). `accounts.paid_plan_id`, `bonus_ends_on`, `bonus_used_at`; check de coerência: bônus ativo ⇔ `paid_plan_id` e `bonus_ends_on` preenchidos, com `bonus_used_at` preenchido, `paid_plan_id ≠ plan_id`, ambos vendáveis; sem bônus ⇒ os dois nulos; owner/cortesia nunca em bônus. Navegador não escreve nas colunas novas (teste SQL).
+- H2. Core (puro): `planoEfetivo` e `planoPago` (limite: `bonus_ends_on` é o **último dia inclusive**: no dia ainda é o plano do bônus, no dia seguinte já é o pago), `estadoBonus` (`ativo`/`vencido_sem_voltar`/`nenhum`), `validarBonusDaLicenca` (plano vendável, diferente, superior; dias 1 a `days`), `decidirRenovacao` ampliada: regra E compara com o plano **pago**; licença com bônus só vale se `bonus_used_at` nulo e sem bônus ativo (bônus vencido pendente conta como sem bônus ativo, mas **`bonus_used_at` preenchido recusa**); recusa em PT-BR **sem gastar a chave**.
+- H3. Cadastro com chave de bônus: conta nasce com `plan_id` = plano do bônus, `paid_plan_id` = plano pago, `bonus_ends_on = hoje + bonus_days`, `bonus_used_at` = agora, `plan_expires_on = hoje + days`.
+- H4. Renovação com bônus: só se nunca usou e não há bônus ativo; senão 409 com mensagem clara e a licença **continua disponível** (a leitura prévia recusa antes de reivindicar; se a conta mudar entre a leitura e a gravação, a gravação é refeita e a licença é devolvida). Se vale, o bônus começa **hoje**. Renovação **sem** bônus durante um bônus ativo soma dias ao vencimento e **não mexe no plano da conta** (continua no plano do bônus).
+- H5. Gravações guardadas por `plan_id`, `paid_plan_id`, `bonus_ends_on`, `bonus_used_at` e `plan_expires_on` lidos (a corrida das duas licenças continua com um só vencedor; um bônus só).
+- H6. Admin trocar plano durante o bônus: `plan_id` = escolhido, `paid_plan_id` e `bonus_ends_on` nulos, `bonus_used_at` **mantido**; log `trocar_plano` com `bonus_encerrado`.
+- H7. Concessão manual `POST /admin/contas/:id/bonus { plano, dias }`: regras do item 7 acima, log `conceder_bonus`; resposta com a data.
+- H8. Job `encerrarBonusVencidos` (core decide, worker grava): para contas com `paid_plan_id` e `bonus_ends_on < hoje`, grava `plan_id = paid_plan_id`, nulos nos dois, **só se as colunas ainda têm o valor lido** (guarda no `update`); log `encerrar_bonus` por conta, em uma só inserção. Idempotente (segunda rodada: zero alterações, zero logs), duas rodadas concorrentes não duplicam, não toca bônus ativo (no dia do fim, `bonus_ends_on = hoje`, **não encerra**). Roda no `tick` no máximo **uma vez por hora** por processo (o `tick` já é singleton do pg-boss), logo no primeiro tick depois de subir; falha do job não derruba o `tick`.
+- H9. Alerta do /admin: bônus vencido que não voltou, **com tolerância de 2 horas** depois da virada do dia em Brasília (senão alertaria toda meia-noite). Limite testado: 01:59 não alerta, 02:00 alerta.
+- H10. Leitura segura: com o job **desligado**, `planoDaConta` já devolve os limites e recursos do plano pago no dia seguinte ao fim do bônus (teste), e `/assinatura` já mostra o plano pago.
+- H11. `/admin` ao gerar licença escolhe plano e dias de bônus (ou nenhum); a lista mostra o bônus da licença e o da conta.
+
+(I) Avisos da promoção (core, textos e datas testados; a tela só mostra)
+- I1. `textoBonusAtivado`: "Plano Básico ativado, com Premium grátis até DD/MM. Depois dessa data a conta volta para o Básico." (datas reais; `DD/MM` do último dia inclusive). Sai na resposta do cadastro e da renovação (campo `aviso_bonus`) e é mostrado ao cliente.
+- I2. `textoFaixaBonus`: "Premium promocional até DD/MM. Depois volta para o Básico." Faixa fixa no painel enquanto há bônus ativo (também no último dia).
+- I3. Aviso reforçado quando faltam **7 dias ou menos** (7 dentro, 8 fora; último dia = 0 dentro), listando o que a conta perde: lista calculada pela diferença entre os planos (recursos e limites), não escrita à mão. Sem diferença: sem lista. Singular/plural certos ("falta 1 dia", "hoje é o último dia").
+- I4. Depois do último dia o bônus não aparece (o plano efetivo já é o pago).
+
+(J) Reembolsar
+- J1. Migration 0032: `license_keys.refunded_at timestamptz`; check: reembolsada exige usada ou revogada (nunca "disponível"); roda duas vezes.
+- J2. `POST /admin/licencas/:id/reembolsar { motivo, valor, confirmacao? }` só administrador (403 para os demais, **teste de autorização por tabela de todas as rotas novas**). Motivo (1 a 200) e valor em texto livre (1 a 40) obrigatórios.
+- J3. Dentro do prazo (G2): licença usada → `refunded_at` + conta **suspensa com motivo `reembolso`** (mecanismo existente); licença não usada → revogada. Log `reembolsar_licenca` com data, motivo, valor, licença, base do prazo e `dentro_do_prazo`. Não apaga nada.
+- J4. Fora do prazo: sem `confirmacao` igual a `REEMBOLSAR` (sem diferença de maiúscula/espaço nas pontas) → 409 com o aviso (data limite, dias de atraso) e **nada muda**; com ela, segue e o log marca `fora_do_prazo: true`.
+- J5. Já reembolsada → 409. Conta de administrador → recusa. Dois cliques ao mesmo tempo: um só ganha (gravação condicional em `refunded_at is null`); se suspender a conta falhar, a marca é desfeita e a resposta é erro (nada pela metade).
+- J6. Painel: botão por licença, janela com prazo, campos motivo e valor, campo de confirmação digitada só quando fora do prazo, aviso de quantas outras licenças a conta usou.
+
+(K) Clientes no /admin
+- K1. Migration 0033: `customer_profiles` (conta, nome, WhatsApp, e-mail de contato, origem, observações; tamanhos limitados), **RLS ligada, sem política, `revoke all` de `anon` e `authenticated`**, `on delete cascade`. Teste SQL: `authenticated` e `anon` leem/escrevem = **permissão negada**; `service_role` lê e grava. Função `admin_uso_por_conta(desde)` (contagem de grupos, disparos enviados desde, WhatsApp conectado) **sem execute** para `public`, `anon` e `authenticated`.
+- K2. Lista `GET /admin/contas?busca=&filtro=&ordem=` (sem parâmetros: igual a hoje + campos novos): busca por nome, e-mail, WhatsApp (só dígitos casam com pedaço do número); filtros `plano`, `vencendo_7d`, `suspensas`, `em_bonus`, `bloqueadas`; ordem `vencimento`, `criada_em`, `ultimo_acesso` (nulos por último). Regras puras no core, testadas nos limites (vence em 7 dias dentro, 8 fora).
+- K3. **Sem consulta por linha:** o número de consultas ao banco e ao Auth da lista é **o mesmo** com 3 e com 60 contas (teste conta as consultas).
+- K4. Uso por conta: grupos, disparos dos últimos 30 dias, WhatsApp conectado ou não, vindos de **uma** consulta agregada (a função do item K1).
+- K5. Alertas no topo (calculados sobre todas as contas, não sobre o filtro): vencendo em 7 dias, bônus vencido que não voltou (H9), contas bloqueadas por vencimento, bônus terminando em 3 dias (3 dentro, 4 fora).
+- K6. Ficha: `PUT /admin/contas/:id/ficha` e leitura em `GET /admin/contas/:id`, que também traz o histórico (licenças usadas, trocas de plano, suspensões, bônus, reembolsos, ajustes de vencimento, ficha editada) lido do `admin_log` **só daquela conta**, mais recentes primeiro, limite 200. A ficha **nunca** vai para o cliente: nenhuma rota do cliente a lê (teste varre as respostas de `/assinatura` e das rotas da conta).
+- K7. **Segurança:** toda rota nova atrás do middleware do administrador; usuário comum recebe 403 em todas (tabela de rotas); por PostgREST, usuário comum não lê `customer_profiles`, `license_keys` nem `admin_log` (teste SQL).
+- K8. As ações que existem (pausar/reativar, excluir com confirmação, vencimento, plano) seguem iguais; só acrescenta o que falta.
+
+(L) Textos enganosos
+- L1. Subtítulo de Planos: "Garantia de 7 dias: se não gostar, devolvemos o valor pago." Teste de texto no core varre `apps/web/src` e `docs/` e falha com "teste grátis", "trial" visível ao cliente, "cancele quando quiser" (lista de exceções explícita e justificada). O plano interno `trial` **não é removido**: o cadastro por licença não o usa, mas `PLANO_RESTRITO`, `trocarPlano`, `PLANOS_ATRIBUIVEIS` e contas antigas dependem dele.
+
+(M) Termos, Privacidade e Contato `2026-11-19`
+- M1. `VERSAO_TERMOS = '2026-11-19'`; migration 0034 recria `handle_new_user` com o corpo da 0029 e a lista com as cinco datas (nenhuma sai); roda duas vezes; `legal.test.ts` lê a 0034 como a mais nova e compara com a 0029; impressão digital dos três textos atualizada.
+- M2. Texto: cláusula do bônus (temporário, só até a data informada, volta ao plano pago, não prorroga o vencimento, um por conta); reembolso: 7 dias corridos a partir da **compra**, "passados os 7 dias, não há reembolso por arrependimento, sem prejuízo dos direitos previstos em lei em caso de defeito ou falha do serviço" (CDC, arts. 18 e 20), reembolso é a **devolução do valor pago**, **não existe teste grátis**; Privacidade: data da venda e ficha (nome, WhatsApp, e-mail de contato, origem, observações) são dados pessoais, finalidade (controle de acesso, suporte, reembolso), exclusão só a pedido do titular pelo WhatsApp já publicado. **Sem duplicar** o que existe; trechos que ficaram falsos são trocados, não acrescidos.
+- M3. Testes de texto exigem: cláusula do bônus, "7 dias corridos", "compra", a ressalva legal, "arts. 18 e 20", "não existe teste grátis", e proíbem "a partir do resgate".
+
+**Mutações exigidas (bug de propósito, o teste tem de falhar):** `<`→`<=` e `>`→`>=` no último dia do bônus (job e plano efetivo); `≤ 7`→`< 7` no reembolso e no aviso reforçado; `≤ 3` no alerta; um bônus por conta (tirar `bonus_used_at`); regra E comparando com `plan_id`; bônus em renovação gastando a chave; job sem a guarda; job sem o limite do dia; troca de plano sem limpar `paid_plan_id`; reembolso sem a trava de `refunded_at is null`, sem suspender, sem a confirmação fora do prazo; ficha com `select` aberto no SQL; consulta por linha na lista.
+
+**Não dá para provar aqui (declarado antes):** as 5 migrations no Supabase real (Postgres 17; o teste local é em 16; não vejo a tabela `plans` de produção); PostgREST de verdade com os `update … eq …` guardados (o banco em memória e o SQL equivalente provam a lógica, não o HTTP); o job rodando de hora em hora no pg-boss de produção (o teste chama o `tick` direto); os textos legais publicados e a revisão jurídica; WhatsApp/Telegram/Evolution; o painel publicado.
