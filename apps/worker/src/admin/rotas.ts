@@ -3,7 +3,7 @@
 //   POST /admin/contas             → cria a conta de outra pessoa: { email, senha, nome?, plano }
 //   POST /admin/contas/:id/plano   → troca o plano de uma conta: { plano }
 //   POST /admin/contas/:id/suspensao → suspende ou reativa: { suspender, motivo? }
-//   POST /admin/contas/:id/excluir → apaga a conta e o login (irreversível): { confirmacao: <e-mail da conta> }
+//   POST /admin/contas/:id/excluir → apaga a conta, o login e a instância do WhatsApp na Evolution (irreversível): { confirmacao: <e-mail da conta> }
 // Defesas: (1) o middleware confere platform_admins ANTES de qualquer rota; (2) a senha nunca é devolvida, logada nem gravada
 // no admin_log; (3) o plano Dono não pode ser atribuído; (4) conta de administrador não muda de plano, não é suspensa
 // nem excluída por aqui.
@@ -12,6 +12,7 @@ import { confirmaExclusao, ehPlanoAtribuivel, validarNovoUsuario, validarSuspens
 import { Hono } from 'hono';
 import type { ComConta } from '../conta';
 import { contaDoUsuario, type Db } from '../db';
+import type { ApiEvolution } from '../whatsapp/evolution';
 import type { AdminAuth } from './auth';
 import {
   contaPorId,
@@ -19,6 +20,7 @@ import {
   excluirConta,
   ehAdminDaPlataforma,
   idsDeAdmins,
+  instanciaWhatsappDaConta,
   membrosDaConta,
   membrosDaPlataforma,
   planosAtribuiveis,
@@ -26,10 +28,11 @@ import {
   suspenderConta,
   trocarPlano,
 } from './db';
+import { apagarInstanciaDaConta, avisoDaInstancia } from './instancia';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function rotasAdmin(deps: { db: Db; admin?: AdminAuth; agora?: () => number }): Hono<ComConta> {
+export function rotasAdmin(deps: { db: Db; admin?: AdminAuth; evolution?: ApiEvolution; agora?: () => number }): Hono<ComConta> {
   const app = new Hono<ComConta>();
   const agora = deps.agora ?? Date.now;
 
@@ -166,19 +169,33 @@ export function rotasAdmin(deps: { db: Db; admin?: AdminAuth; agora?: () => numb
     const todos = await membrosDaPlataforma(deps.db);
     const soDestaConta = alvo.membros.filter((m) => !todos.some((o) => o.user_id === m.user_id && o.account_id !== alvo.conta.id)).map((m) => m.user_id);
 
+    // Instância do WhatsApp na Evolution: sai ANTES da conta (depois, o nome dela já foi apagado em cascata).
+    // Se a Evolution falhar, a exclusão segue (os dados do banco não ficam reféns da Evolution) e o erro fica registrado.
+    const whatsapp = await apagarInstanciaDaConta(deps.evolution, await instanciaWhatsappDaConta(deps.db, alvo.conta.id));
+    if (whatsapp.resultado === 'falhou') console.error(`[admin] instância ${whatsapp.instancia} não apagada na Evolution ao excluir a conta ${alvo.conta.id}: ${whatsapp.erro}`);
+
     await excluirConta(deps.db, alvo.conta.id);
     const naoApagados: string[] = [];
     for (const u of soDestaConta) if (!(await admin.excluirUsuario(u))) naoApagados.push(u);
+    let logGravado = true;
     await registrarLog(deps.db, {
       ator: c.get('userId'),
       acao: 'excluir_conta',
       contaId: null,
       usuarioId: null,
-      detalhe: { conta: alvo.conta.id, email, plano: alvo.conta.plan_id, logins_apagados: soDestaConta.length - naoApagados.length, logins_nao_apagados: naoApagados },
-    }).catch((e: Error) => console.error(`[admin] não gravei o log de exclusão: ${e.message}`));
-    if (naoApagados.length) {
-      return c.json({ ok: true, aviso: 'A conta foi excluída, mas o login não foi apagado no Supabase. Apague o usuário em Authentication → Users.' });
-    }
+      detalhe: { conta: alvo.conta.id, email, plano: alvo.conta.plan_id, logins_apagados: soDestaConta.length - naoApagados.length, logins_nao_apagados: naoApagados, whatsapp },
+    }).catch((e: Error) => {
+      logGravado = false;
+      console.error(`[admin] não gravei o log de exclusão: ${e.message}`);
+    });
+
+    const avisos: string[] = [];
+    if (naoApagados.length) avisos.push('O login não foi apagado no Supabase. Apague o usuário em Authentication → Users.');
+    const avisoWa = avisoDaInstancia(whatsapp);
+    if (avisoWa) avisos.push(avisoWa);
+    // Sem o admin_log, este aviso é o único registro do que ficou para trás.
+    if (avisos.length && !logGravado) avisos.push('O registro em admin_log também não foi gravado: anote este aviso.');
+    if (avisos.length) return c.json({ ok: true, aviso: `A conta foi excluída, mas: ${avisos.join(' ')}` });
     return c.json({ ok: true });
   });
 

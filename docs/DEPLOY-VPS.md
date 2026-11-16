@@ -524,6 +524,12 @@ Depois de mudar o `.env`, recrie o contêiner para ele ler de novo:
 docker compose -f /opt/intelligentflow/deploy/vps/docker-compose.yml up -d --force-recreate
 ```
 
+**Apagar à mão uma instância do WhatsApp** (só quando excluir uma conta em `/admin` avisar que a instância NÃO foi apagada; o nome vem no aviso e em `admin_log.detail->'whatsapp'`). Troque `if-XXXXXXXX` pelo nome. Resposta 404 = já não existe.
+
+```bash
+docker exec if-worker node -e "const n='if-XXXXXXXX',h={apikey:process.env.EVOLUTION_API_KEY};(async()=>{for(const a of ['logout','delete']){const r=await fetch('http://evolution:8080/instance/'+a+'/'+n,{method:'DELETE',headers:h});console.log(a,r.status)}})()"
+```
+
 ## Problemas comuns
 
 | Sintoma | Causa provável |

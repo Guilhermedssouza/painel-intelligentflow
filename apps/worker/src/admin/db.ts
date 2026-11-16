@@ -101,3 +101,15 @@ export async function suspenderConta(db: Db, contaId: string, suspender: boolean
 export async function excluirConta(db: Db, contaId: string): Promise<void> {
   checar(await db.from('accounts').delete().eq('id', contaId));
 }
+
+/**
+ * Nome da instância do WhatsApp da conta na Evolution: o que está em channel_whatsapp (foi com ele que o worker criou a
+ * instância) ou, se a conta nunca abriu a tela de WhatsApp, o nome reservado no cadastro. Tem de ser lido ANTES de
+ * excluirConta: as duas linhas somem em cascata.
+ */
+export async function instanciaWhatsappDaConta(db: Db, contaId: string): Promise<string | null> {
+  const canal = checar(await db.from('channel_whatsapp').select('instance_name').eq('account_id', contaId).maybeSingle()) as { instance_name?: string | null } | null;
+  if (canal?.instance_name) return canal.instance_name;
+  const conta = checar(await db.from('accounts').select('whatsapp_instance').eq('id', contaId).maybeSingle()) as { whatsapp_instance?: string | null } | null;
+  return conta?.whatsapp_instance || null;
+}
