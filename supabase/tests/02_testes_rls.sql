@@ -1,5 +1,5 @@
 -- Testes de isolamento entre contas e dos privilégios das migrations 0004, 0005, 0006, 0007, 0008, 0018, 0020, 0021
--- (conta suspensa não lê nem escreve pelo navegador), 0022 (clique do botão da Página Ponte) e 0023 (versão dos termos).
+-- (conta suspensa não lê nem escreve pelo navegador), 0022 (clique do botão da Página Ponte), 0023 (versão dos termos) e 0024 (campanhas e gasto: só o worker grava).
 -- Roda tudo dentro de uma transação e desfaz no fim (rollback): não deixa dado para trás.
 -- Pode ser colado no SQL Editor do Supabase (depois da 0008) ou rodado local (supabase/tests/README.md).
 -- Se algo estiver errado, para com "FALHOU: ..."; se tudo passar, termina com o aviso "RLS OK".
@@ -361,6 +361,135 @@ do $$ begin
     raise exception 'FALHOU: conta reativada não voltou a ler os próprios dados';
   end if;
   if (select name from accounts) = 'mudei suspensa' then raise exception 'FALHOU: a alteração feita com a conta suspensa foi gravada'; end if;
+end $$;
+
+-- ===== 0024: campanhas (só o worker grava) e campaign_spend (gasto em centavos inteiros) =====
+reset role;
+do $$
+declare
+  conta_a uuid := (select account_id from t_contas where user_id = '00000000-0000-4000-a000-00000000000a');
+  camp uuid;
+begin
+  insert into campaigns (account_id, name, starts_on, ends_on) values (conta_a, 'Campanha da A', '2026-11-10', '2026-11-12') returning id into camp;
+  insert into campaign_spend (account_id, campaign_id, day, amount_cents) values (conta_a, camp, '2026-11-10', 1234), (conta_a, camp, null, 30);
+  -- D1: RLS ligada nas duas; D2: centavos em integer.
+  if not (select relrowsecurity from pg_class where oid = 'public.campaign_spend'::regclass) then raise exception 'FALHOU: campaign_spend sem RLS'; end if;
+  if not (select relrowsecurity from pg_class where oid = 'public.campaigns'::regclass) then raise exception 'FALHOU: campaigns sem RLS'; end if;
+  if (select data_type from information_schema.columns where table_schema = 'public' and table_name = 'campaign_spend' and column_name = 'amount_cents') <> 'integer' then
+    raise exception 'FALHOU: campaign_spend.amount_cents não é integer (dinheiro nunca em float)';
+  end if;
+  if (select sum(amount_cents) from campaign_spend where campaign_id = camp) <> 1264 then raise exception 'FALHOU: soma do gasto em centavos errada'; end if;
+  begin
+    insert into campaign_spend (account_id, campaign_id, amount_cents) values (conta_a, camp, 0);
+    raise exception 'FALHOU: gasto zero aceito pelo banco';
+  exception when check_violation then null;
+  end;
+  begin
+    insert into campaign_spend (account_id, campaign_id, amount_cents) values (conta_a, camp, -100);
+    raise exception 'FALHOU: gasto negativo aceito pelo banco';
+  exception when check_violation then null;
+  end;
+  -- D3: fim antes do início.
+  begin
+    insert into campaigns (account_id, name, starts_on, ends_on) values (conta_a, 'Invertida', '2026-11-12', '2026-11-10');
+    raise exception 'FALHOU: campanha com fim antes do início aceita pelo banco';
+  exception when check_violation then null;
+  end;
+  -- D1/D3: nenhuma policy de escrita sobrou, e as de leitura passam por private.is_member.
+  if exists (select 1 from pg_policies where schemaname = 'public' and tablename in ('campaigns', 'campaign_spend') and cmd <> 'SELECT') then
+    raise exception 'FALHOU: sobrou policy de escrita em campaigns/campaign_spend (a membro_campaigns da 0001 era FOR ALL)';
+  end if;
+  if (select count(*) from pg_policies where schemaname = 'public' and tablename in ('campaigns', 'campaign_spend') and cmd = 'SELECT' and qual like '%private.is_member(account_id)%') <> 2 then
+    raise exception 'FALHOU: leitura de campaigns/campaign_spend não passa por private.is_member';
+  end if;
+  if has_table_privilege('authenticated', 'public.campaign_spend', 'insert') or has_table_privilege('authenticated', 'public.campaign_spend', 'update')
+     or has_table_privilege('authenticated', 'public.campaign_spend', 'delete') or has_table_privilege('authenticated', 'public.campaign_spend', 'truncate')
+     or has_table_privilege('anon', 'public.campaign_spend', 'select') or has_table_privilege('anon', 'public.campaign_spend', 'insert') then
+    raise exception 'FALHOU: navegador com privilégio indevido em campaign_spend';
+  end if;
+  if has_table_privilege('authenticated', 'public.campaigns', 'insert') or has_table_privilege('authenticated', 'public.campaigns', 'update')
+     or has_table_privilege('authenticated', 'public.campaigns', 'delete') or has_table_privilege('authenticated', 'public.campaigns', 'truncate')
+     or has_table_privilege('anon', 'public.campaigns', 'insert') or has_table_privilege('anon', 'public.campaigns', 'delete') then
+    raise exception 'FALHOU: navegador ainda escreve em campaigns';
+  end if;
+end $$;
+
+-- A lê a própria campanha e o próprio gasto; não escreve.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated"}', true);
+do $$ begin
+  if (select count(*) from campaigns) <> 1 or (select count(*) from campaign_spend) <> 2 then raise exception 'FALHOU: a conta A não lê a própria campanha/gasto'; end if;
+  begin
+    insert into campaign_spend (account_id, campaign_id, amount_cents) select account_id, id, 1 from campaigns;
+    raise exception 'FALHOU: navegador lançou gasto direto no banco';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update campaign_spend set amount_cents = 1;
+    raise exception 'FALHOU: navegador alterou gasto direto no banco';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    delete from campaign_spend;
+    raise exception 'FALHOU: navegador apagou gasto direto no banco';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into campaigns (account_id, name) select account_id, 'pelo navegador' from t_contas where user_id = '00000000-0000-4000-a000-00000000000a';
+    raise exception 'FALHOU: navegador criou campanha direto no banco';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update campaigns set destination_ids = '{}';
+    raise exception 'FALHOU: navegador alterou campanha direto no banco';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    delete from campaigns;
+    raise exception 'FALHOU: navegador apagou campanha direto no banco';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+
+-- B não vê nada da A.
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000b","role":"authenticated"}', true);
+do $$ begin
+  if (select count(*) from campaigns) <> 0 then raise exception 'FALHOU: a conta B lê campanha da conta A'; end if;
+  if (select count(*) from campaign_spend) <> 0 then raise exception 'FALHOU: a conta B lê gasto da conta A'; end if;
+end $$;
+
+-- Conta suspensa também não lê (0021).
+reset role;
+update accounts set suspended_at = now() where id = (select account_id from t_contas where user_id = '00000000-0000-4000-a000-00000000000a');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated"}', true);
+do $$ begin
+  if (select count(*) from campaigns) <> 0 or (select count(*) from campaign_spend) <> 0 then raise exception 'FALHOU: conta suspensa lê campanha/gasto'; end if;
+end $$;
+reset role;
+update accounts set suspended_at = null where id = (select account_id from t_contas where user_id = '00000000-0000-4000-a000-00000000000a');
+
+-- anon não lê.
+set local role anon;
+select set_config('request.jwt.claims', '{"role":"anon"}', true);
+do $$ begin
+  begin
+    perform 1 from campaign_spend;
+    raise exception 'FALHOU: anon lê campaign_spend';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform 1 from campaigns;
+    raise exception 'FALHOU: anon lê campaigns';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+
+-- D4: excluir a campanha leva os lançamentos.
+reset role;
+do $$ begin
+  delete from campaigns where name = 'Campanha da A';
+  if (select count(*) from campaign_spend) <> 0 then raise exception 'FALHOU: excluir a campanha deixou lançamento de gasto para trás'; end if;
 end $$;
 
 -- ===== Deslogado (tela de login) =====
