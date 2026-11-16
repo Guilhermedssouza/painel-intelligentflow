@@ -1,13 +1,16 @@
 import { Navigate, Outlet, useLocation } from 'react-router';
 import { Carregando } from '@/components/Carregando';
+import { ContaSuspensa } from '@/components/ContaSuspensa';
 import { useAuth } from './AuthProvider';
 
 export function RequireAuth() {
-  const { session, carregando, recuperandoSenha } = useAuth();
+  const { session, carregando, recuperandoSenha, contaSuspensa } = useAuth();
   const local = useLocation();
   if (carregando && !session) return <Carregando />;
   if (!session) return <Navigate to="/login" replace state={{ de: local.pathname }} />;
   if (recuperandoSenha) return <Navigate to="/redefinir-senha" replace />;
+  // Conta suspensa: nenhuma tela do painel abre (o banco e o worker já recusam tudo; aqui é só a explicação).
+  if (contaSuspensa) return <ContaSuspensa />;
   return <Outlet />;
 }
 

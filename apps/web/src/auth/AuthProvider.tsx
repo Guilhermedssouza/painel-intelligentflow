@@ -1,3 +1,4 @@
+import { situacaoDaConta } from '@intelligentflow/core';
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { supabase } from '@/lib/supabase';
@@ -17,6 +18,8 @@ interface AuthState {
   conta: Conta | null;
   nomeExibicao: string | null;
   erroConta: string | null;
+  /** Conta suspensa pela Administração: o banco não devolve mais nada dela (migration 0021). */
+  contaSuspensa: boolean;
   /** Rodou o fluxo "esqueci a senha": o usuário entrou pelo link do email e precisa definir senha nova. */
   recuperandoSenha: boolean;
   concluirRecuperacao: () => void;
@@ -33,6 +36,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [conta, setConta] = useState<Conta | null>(null);
   const [nomeExibicao, setNomeExibicao] = useState<string | null>(null);
   const [erroConta, setErroConta] = useState<string | null>(null);
+  const [contaSuspensa, setContaSuspensa] = useState(false);
   const [recuperandoSenha, setRecuperandoSenha] = useState(false);
 
   useEffect(() => {
@@ -54,6 +58,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!uid) {
       setConta(null);
       setNomeExibicao(null);
+      setContaSuspensa(false);
       return;
     }
     setCarregandoConta(true);
@@ -74,10 +79,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (membro.error) {
       setErroConta(membro.error.message);
       setConta(null);
+      setContaSuspensa(false);
     } else {
-      const acc = (membro.data as any)?.accounts ?? null;
+      const situacao = situacaoDaConta(membro.data as { accounts?: unknown } | null);
+      const acc = situacao === 'ok' ? (membro.data as any).accounts : null;
       setConta(acc ? { ...acc, plano: acc.plans ?? null } : null);
-      if (!acc) setErroConta('Nenhuma conta vinculada a este usuário.');
+      setContaSuspensa(situacao === 'suspensa');
+      if (situacao === 'sem_conta') setErroConta('Nenhuma conta vinculada a este usuário.');
     }
     setNomeExibicao(perfil.data?.display_name ?? null);
     setCarregandoConta(false);
@@ -93,6 +101,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     conta,
     nomeExibicao,
     erroConta,
+    contaSuspensa,
     recuperandoSenha,
     concluirRecuperacao: () => setRecuperandoSenha(false),
     recarregarConta: () => carregarConta(userId),
