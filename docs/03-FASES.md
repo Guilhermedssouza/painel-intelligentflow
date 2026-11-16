@@ -756,3 +756,81 @@ Prova exigida: teste automatizado por critério e mutação (bug de propósito, 
   - Produção roda Postgres 17; o teste local rodou em Postgres 16.
 
 **Proposta (NÃO implementada; aguarda o dono): destino das telas Meta Ads e Visão Business.** Ver o PR e `docs/ESTADO-2026-11-16.md`.
+
+
+## Item 4a: Licenças de acesso (venda manual) — 16/11/2026
+
+Sem cobrança automática e sem cadastro público: o dono vende por fora (WhatsApp), gera uma licença no painel e entrega ao cliente. A licença vale um plano por N dias. Cobrança (Mercado Pago) continua sendo o item 4b.
+
+**Decisões que mudam o pedido (contestáveis):**
+- **Formato `IF-XXXXX-XXXXX-XXXXX-XXXXX` (4 grupos de 5), não 4 de 4.** Alfabeto sem ambíguos (sem `0 O 1 I L`) tem 31 símbolos; 16 caracteres dão 79,3 bits, **abaixo do mínimo de 80 pedido**. Com 20 caracteres: 99,1 bits.
+- **Coluna nova `accounts.plan_expires_on` (date, dia de Brasília), separada de `trial_ends_at` e `plan_renews_at`.** `trial_ends_at` existe desde a 0001 e **nenhum código o aplica** (teste grátis nunca expirou); `plan_renews_at` nunca foi usada. Reaproveitar misturaria "fim do teste" com "fim do plano pago". Efeito colateral aceito: o teste gratuito continua sem expirar; só conta com `plan_expires_on` preenchido vence.
+- **Chave do HMAC própria (`LICENSE_HMAC_KEY`, ≥ 32 caracteres), não a `CREDENTIALS_KEY`.** Uma chave por finalidade. Sem ela as rotas de licença respondem 503 e o resto do worker sobe normal.
+- **"Dias" = último dia de acesso é `base + dias`** (base = hoje, ou o vencimento se ele ainda não passou). Licença de 30 dias comprada hoje, dia 16, vale até o dia 46 (inclusive).
+- **Licença de plano diferente na renovação troca o plano da conta** (e soma os dias). Consequência: licença Premium sobre uma conta Básica com 20 dias restantes dá Premium pelos 20 dias + os da licença. Alternativa mais dura (contar a partir de hoje quando o plano muda) perderia dias já pagos pelo cliente.
+- **Planos vendáveis por licença: `basico`, `profissional`, `premium`.** `trial`, `cortesia` e `owner` não têm sentido numa licença.
+- **Achado corrigido junto:** transmissões agendadas e convites automáticos **nunca checaram conta suspensa** (só `executarRodada` checava). A trava nova cobre suspensa e bloqueada nos dois.
+- **Fica funcionando para conta bloqueada:** redirecionador público de links e webhooks de entrada (Telegram/Evolution). Não são disparo. Monitoramento (leitura de participantes) também não é disparo e não foi tocado.
+
+**Critérios de aceite (escritos antes do código).**
+
+(L) Licença — `packages/core`, puro
+- L1. Alfabeto de 31 símbolos sem `0 O 1 I L`; 20 caracteres; `LICENCA_BITS` ≥ 80 (o teste calcula `20·log2(31)`, não confia na constante).
+- L2. Formato `IF-` + 4 grupos de 5. O gerador recebe a fonte de bytes e **descarta byte ≥ 248** (sem viés de módulo): o teste alimenta 248..255 e confere que são ignorados e que 0..247 mapeiam uniformemente (cada símbolo exatamente 8 vezes).
+- L3. Normalização: aceita minúsculas, espaços, hífens e traços de outros tipos, ou sem hífen; devolve a forma canônica. Recusa tamanho errado, caractere fora do alfabeto, texto vazio e não-string.
+
+(E) Estado — `packages/core`, puro, dia de Brasília
+- E1. `hoje ≤ vencimento` → `ativa`. `vencimento + 1` a `vencimento + 7` → `carencia`. `vencimento + 8` em diante → `bloqueada`. Testado em cada limite (véspera, dia, +1, +7, +8).
+- E2. `diasRestantes` na carência = `7 − dias depois` (último dia de carência = 0); na ativa `null`.
+- E3. Sem vencimento (`null`/ausente) → `ativa` sem prazo. Plano `owner` ou `cortesia` → sem prazo **mesmo com data preenchida**. Data malformada → `bloqueada` (nunca acesso grátis por defeito).
+- E4. Virada de dia em Brasília: 23:59:59 BRT ainda é o dia; 00:00:00 BRT é o seguinte (testado com instantes UTC).
+- E5. Renovação: sem vencimento → `hoje + dias`; vencimento ≥ hoje → `vencimento + dias`; vencimento < hoje (carência ou bloqueada) → `hoje + dias`. Virada de mês, de ano e 29/02/2028.
+- E6. Validação do corpo de "gerar": plano vendável, dias inteiros de 1 a 730, validade do resgate `AAAA-MM-DD` de hoje até hoje+365, rótulo de 1 a 80 caracteres sem as pontas.
+
+(B) Banco — migration 0025
+- B1. `license_keys`: RLS ligada, **sem policy**, `revoke all` de `anon` e `authenticated` na mesma migration. `authenticated` fazendo `select` recebe **permissão negada** (não "0 linhas"); `anon` idem; `service_role` lê e grava.
+- B2. Só o hash: `key_hash` é hex de 64 caracteres, único; nenhuma coluna guarda o texto.
+- B3. Checks: plano vendável, dias 1–730, rótulo 1–80, `redeemed_account_id` só com `redeemed_at`, **não pode ser revogada e resgatada ao mesmo tempo**.
+- B4. **Uso único com concorrência real:** duas sessões do Postgres rodam ao mesmo tempo `update … where redeemed_at is null returning`; exatamente uma devolve linha.
+- B5. `accounts.plan_expires_on date` anulável; check: `owner` e `cortesia` não podem ter data. Contas existentes ficam nulas. O navegador (`authenticated`) não consegue alterá-la.
+- B6. Excluir a conta mantém a licença (`redeemed_account_id` vira nulo).
+- B7. `handle_new_user` não muda. Roda duas vezes sem erro.
+
+(R) Resgate — worker
+- R1. **Público** `POST /licencas/cadastro { licenca, email, senha, nome?, aceitouTermos }`: valida e-mail, senha e aceite **antes** de tocar na licença. Sem aceite → 400 e a licença continua disponível.
+- R2. Sucesso: usuário criado pela admin API com `terms_version = VERSAO_TERMOS` nos metadados; conta recebe o plano da licença e `plan_expires_on = hoje + dias`; licença fica com `redeemed_at` e conta; `terms_acceptances` tem a linha (o worker confere e grava se o gatilho não gravou); `admin_log` registra `resgatar_licenca` (id da licença, sem o texto). A resposta não traz licença, hash nem senha.
+- R3. Falha ao criar o usuário (e-mail já existe, senha fraca, Auth fora do ar) → a licença **volta a ficar disponível**.
+- R4. Licença inválida, mal formada, usada, revogada ou expirada → **a mesma resposta, byte a byte** (mesmo status e corpo).
+- R5. **Resgate duplo simultâneo** da mesma licença (`Promise.all`): exatamente 1 sucesso e 1 conta criada; o outro recebe a resposta genérica.
+- R6. **Autenticado** `POST /assinatura/resgatar { licenca }`: renova pela regra E5, troca o plano pelo da licença, funciona para conta ativa, em carência e bloqueada. Conta `owner`/`cortesia` → recusa **sem consumir** a licença.
+- R7. Duas licenças diferentes resgatadas ao mesmo tempo na mesma conta: **os dias das duas somam** (sem perda por escrita concorrente).
+- R8. Limite de tentativas (acertos e erros contam): **10 por IP e 5 por licença digitada, a cada 15 minutos**; a 11ª/6ª → 429 sem consumir nada; a janela volta a abrir. Autenticado: também 10 por conta. Em memória, um processo só (ver limites).
+- R9. **A licença nunca aparece em log** (texto digitado, forma canônica e hash), em nenhum dos fluxos acima, inclusive com erro. `redigirTexto` ganha a regra do formato como segunda barreira.
+- R10. Sem `LICENSE_HMAC_KEY` → as rotas de licença respondem 503; o worker sobe.
+
+(A) Administração
+- A1. Só administrador da plataforma (403 para os demais).
+- A2. **Gerar** `{ plano, dias, valida_ate, rotulo }`: a resposta traz a licença **uma vez**; a linha guarda só o hash; `admin_log` `gerar_licenca` sem o texto.
+- A3. **Listar** com status (`disponivel`, `usada`, `revogada`, `expirada`), rótulo, plano, dias, validade, datas e **quem usou** (nome da conta e e-mail). Nenhum campo da resposta contém a licença nem o hash (o teste varre o JSON).
+- A4. **Revogar** só se não usada: usada → 409; já revogada → 409; expirada e não usada pode. Revogar e resgatar ao mesmo tempo: exatamente um ganha.
+- A5. **Ajustar vencimento à mão** `{ vencimento: 'AAAA-MM-DD' | null }`: recusa conta `owner`, `cortesia` e de administrador; data entre hoje−365 e hoje+1100; `admin_log` `ajustar_vencimento` com de/para.
+- A6. Lista de contas passa a trazer vencimento e situação da assinatura.
+
+(W) Bloqueio — worker
+- W1. Conta `bloqueada`: toda rota do painel responde 403 `{ ok:false, bloqueada:true }`, **exceto** `GET /assinatura` e `POST /assinatura/resgatar`. Ativa e carência passam.
+- W2. `GET /assinatura` devolve estado, vencimento, dias restantes e nome do plano (nos três estados).
+- W3. `executarRodada` (agenda **e** manual) de conta bloqueada não inicia: sem busca, sem envio, sem linha de rodada. Em carência roda.
+- W4. O agendador não enfileira rodada de conta bloqueada, e segue enfileirando as das outras contas.
+- W5. Transmissão agendada vencida e convite devido de conta **bloqueada ou suspensa** não saem (a transmissão continua `agendada`, a vaga do convite não é reivindicada); os de outras contas saem.
+- W6. Renovar desbloqueia na requisição seguinte.
+
+(T) Tela
+- T1. Carência: faixa no topo com "faltam N dias" (0 = último dia), contato do suporte e campo para colar a licença.
+- T2. Bloqueada: tela "Assinatura vencida" com o WhatsApp (24) 99951-2371, campo da licença e Sair; dados preservados.
+- T3. Cadastro pede licença, e-mail, senha e aceite; não chama `signUp` do Supabase (cadastro público continua desligado).
+- T4. Admin: gerar (mostra uma vez, com aviso e botão copiar), listar, revogar, ajustar vencimento.
+- T5. 390 px e 1366 px sem rolagem lateral.
+
+**Mutações exigidas (bug de propósito, teste tem de falhar):** limites 7/8 e 0/1 dias; `redeemed_at is null` do resgate e do SQL; resgate em duas etapas (ler e depois gravar); descarte de byte ≥ 248; tamanho da licença; limite por IP e por licença; renovação sem base no vencimento; allowlist do bloqueio; trava na rodada, no agendador, na transmissão e no convite; licença no log.
+
+**Não dá para provar aqui (declarado antes):** Supabase Auth real (`createUser` com metadados), Postgres 17 (o teste é em 16), concorrência por HTTP/PostgREST de verdade, `X-Real-IP` atrás do Nginx Proxy Manager, limite de tentativas com mais de um processo, fluxo de ponta a ponta no painel publicado.
