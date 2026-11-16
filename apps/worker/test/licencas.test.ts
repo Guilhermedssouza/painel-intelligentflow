@@ -31,7 +31,7 @@ function montar(opcoes: { falha?: ResultadoCriarUsuario; semAceiteNoGatilho?: bo
   ref.auth = authFalso(c.banco, opcoes);
   c.banco.linhas('platform_admins').push({ user_id: A.user });
   c.banco.linhas('plans').push(
-    { id: 'premium', name: 'Premium', active: true, max_groups: null, max_marketplaces: null, max_dispatches_day: null, min_interval_min: 15, features: ['transmissao', 'monitoramento', 'ia', 'links', 'paginas_ponte', 'campanhas'] },
+    { id: 'premium', name: 'Premium', active: true, max_groups: null, max_marketplaces: null, max_dispatches_day: null, min_interval_min: 15, features: ['transmissao', 'monitoramento', 'links', 'paginas_ponte', 'campanhas'] },
     { id: 'cortesia', name: 'Cortesia', active: true, max_groups: null, max_marketplaces: null, max_dispatches_day: null, min_interval_min: 15, features: [] },
   );
   const contaA = c.banco.linhas('accounts').find((l) => l.id === A.conta)!;

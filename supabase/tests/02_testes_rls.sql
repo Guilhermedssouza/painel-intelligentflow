@@ -606,6 +606,27 @@ do $$ begin
 end $$;
 reset role;
 
+-- ===== 0027: planos sem 'ia', 'meta_ads' e 'business' (item 5a) =====
+-- As migrations 0001 e 0017 semeiam esses três nos planos premium, owner e cortesia; depois da 0027 nenhum plano os lista.
+-- Os outros recursos continuam onde estavam.
+reset role;
+do $$ begin
+  if exists (select 1 from plans where features && array['ia','meta_ads','business']::text[]) then
+    raise exception 'FALHOU: algum plano ainda lista ia, meta_ads ou business: %', (select string_agg(id, ',') from plans where features && array['ia','meta_ads','business']::text[]);
+  end if;
+  if not (select features @> array['transmissao','monitoramento','links','paginas_ponte','campanhas']::text[] from plans where id = 'premium') then
+    raise exception 'FALHOU: o plano premium perdeu um recurso que devia manter';
+  end if;
+  if not (select features @> array['transmissao','monitoramento','links','paginas_ponte','campanhas']::text[] from plans where id = 'owner') then
+    raise exception 'FALHOU: o plano owner perdeu um recurso que devia manter';
+  end if;
+  if (select features from plans where id = 'basico') <> '{}' then raise exception 'FALHOU: o plano basico ganhou recurso'; end if;
+  -- as tabelas do Meta não foram apagadas
+  if to_regclass('public.meta_ad_accounts') is null or to_regclass('public.meta_ad_spend') is null then
+    raise exception 'FALHOU: tabela meta_ad_* foi apagada';
+  end if;
+end $$;
+
 -- ===== Deslogado (tela de login) =====
 reset role;
 set local role anon;

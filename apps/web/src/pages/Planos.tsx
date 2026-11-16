@@ -19,7 +19,6 @@ interface Plano {
   max_marketplaces: number | null;
   max_dispatches_day: number | null;
   min_interval_min: number;
-  ai_offers_month: number;
   features: string[];
 }
 
@@ -101,8 +100,7 @@ export function Planos() {
                   <Item ok>{p.max_dispatches_day ?? 'Ilimitados'} disparos/dia</Item>
                   <Item ok>Intervalo mínimo de {p.min_interval_min >= 60 ? `${p.min_interval_min / 60}h` : `${p.min_interval_min} min`}</Item>
                   <Item ok={f('transmissao')}>Transmissão e Monitoramento</Item>
-                  <Item ok={f('ia')}>{f('ia') ? `IA de copies (${p.ai_offers_month.toLocaleString('pt-BR')}/mês)` : 'IA de copies'}</Item>
-                  <Item ok={f('links')}>Links, Páginas Ponte, Meta Ads, Campanhas e Business</Item>
+                  <Item ok={f('links')}>Links Inteligentes, Páginas Ponte e Campanhas</Item>
                 </ul>
                 <Button variant={p.id === 'profissional' ? 'brand' : 'outline'} className="mt-auto" disabled>
                   {atual ? 'Plano atual' : 'Assinar (em breve)'}
