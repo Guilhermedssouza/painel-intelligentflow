@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { confirmaExclusao, validarSuspensao } from '../src';
+import { confirmaExclusao, MENSAGEM_CONTA_SUSPENSA, situacaoDaConta, validarSuspensao } from '../src';
 
 describe('validarSuspensao', () => {
   it('exige o booleano e guarda o motivo só ao suspender', () => {
@@ -22,5 +22,26 @@ describe('confirmaExclusao', () => {
   it('conta sem e-mail conhecido nunca é confirmada', () => {
     expect(confirmaExclusao('', null)).toBe(false);
     expect(confirmaExclusao('qualquer', null)).toBe(false);
+  });
+});
+
+// Migration 0021: conta suspensa não é mais lida pelo navegador. O painel distingue os três casos pelo que o RLS devolve.
+describe('situacaoDaConta', () => {
+  it('vínculo com a conta visível → ok', () => {
+    expect(situacaoDaConta({ accounts: { id: 'a', name: 'Conta' } })).toBe('ok');
+    expect(situacaoDaConta({ accounts: [{ id: 'a' }] })).toBe('ok');
+  });
+  it('vínculo sem conta visível → suspensa (o RLS escondeu a conta)', () => {
+    expect(situacaoDaConta({ accounts: null })).toBe('suspensa');
+    expect(situacaoDaConta({})).toBe('suspensa');
+    expect(situacaoDaConta({ accounts: [] })).toBe('suspensa');
+  });
+  it('sem vínculo → sem_conta (não é suspensão)', () => {
+    expect(situacaoDaConta(null)).toBe('sem_conta');
+    expect(situacaoDaConta(undefined)).toBe('sem_conta');
+  });
+  it('a mensagem manda falar com o suporte, sem citar motivo interno', () => {
+    expect(MENSAGEM_CONTA_SUSPENSA).toContain('suspensa');
+    expect(MENSAGEM_CONTA_SUSPENSA).toContain('suporte');
   });
 });

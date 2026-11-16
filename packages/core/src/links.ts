@@ -161,8 +161,16 @@ export function deviceDoUserAgent(ua: string | null | undefined): DispositivoCli
   return RE_MOBILE.test(ua) ? 'mobile' : 'desktop';
 }
 
+/**
+ * O que foi contado (link_clicks.kind, migration 0022): `visita` = abriu o link; `botao` = clicou no botão da página
+ * ponte. Cliques hoje / 7 dias / total e a estatística usam SÓ `visita`; o botão é contado à parte.
+ */
+export const TIPOS_CLIQUE = ['visita', 'botao'] as const;
+export type TipoClique = (typeof TIPOS_CLIQUE)[number];
+
 /** Linha de link_clicks. Sem IP, de propósito (LGPD): não existe campo para ele. */
 export interface CliqueParaGravar {
+  kind: TipoClique;
   utm: UtmLink | null;
   referrer: string | null;
   user_agent: string | null;
@@ -180,8 +188,9 @@ function cortar(v: string | null | undefined, max: number): string | null {
   return limpo || null;
 }
 
-export function montarClique(p: { query: URLSearchParams; utmPadrao: unknown; referrer?: string | null; userAgent?: string | null }): CliqueParaGravar {
+export function montarClique(p: { tipo: TipoClique; query: URLSearchParams; utmPadrao: unknown; referrer?: string | null; userAgent?: string | null }): CliqueParaGravar {
   return {
+    kind: p.tipo,
     utm: utmDoClique(p.query, p.utmPadrao),
     referrer: cortar(p.referrer, MAX_REFERRER),
     user_agent: cortar(p.userAgent, MAX_UA),

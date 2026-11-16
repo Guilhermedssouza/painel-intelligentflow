@@ -229,7 +229,7 @@ export function criarApp(deps: Deps): Hono {
   painel.route('/', rotasLinks({ db: deps.db, agora, linksHost: deps.linksHost }));
   painel.route('/', rotasPaginasPonte({ db: deps.db, agora }));
   painel.route('/', rotasMonitoramento({ db: deps.db, agora }));
-  painel.route('/', rotasAdmin({ db: deps.db, admin: deps.admin, agora }));
+  painel.route('/', rotasAdmin({ db: deps.db, admin: deps.admin, evolution: deps.evolution, agora }));
   app.route('/', painel);
 
   app.notFound((c) => c.json({ ok: false, erro: 'rota não encontrada' }, 404));

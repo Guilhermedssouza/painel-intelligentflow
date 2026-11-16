@@ -5,7 +5,7 @@
 // POST   /links             criar
 // POST   /links/:id         salvar (nome, destinos, rotação, UTM; o endereço não muda depois de criado)
 // DELETE /links/:id         excluir (os cliques vão junto)
-// GET    /links/:id/stats   últimos 7 dias: série por dia, por utm_source e por dispositivo
+// GET    /links/:id/stats   últimos 7 dias: série por dia, por utm_source e por dispositivo (só visitas) + cliques no botão da página ponte
 
 import { contarPor, inicioDiaBrtIso, serieSeteDias, validarLink } from '@intelligentflow/core';
 import { Hono } from 'hono';
@@ -105,7 +105,8 @@ export function rotasLinks(deps: DepsRotasLinks): Hono<ComConta> {
     const link = await linkDaConta(deps.db, contaId, id); // confere o dono ANTES de ler os cliques
     if (!link) return c.json(NAO_ACHEI, 404);
     const agora = deps.agora();
-    const { linhas, truncado } = await cliquesDoLink(deps.db, link.id, inicioDiaBrtIso(agora, 6));
+    const desde = inicioDiaBrtIso(agora, 6);
+    const [{ linhas, truncado }, botao] = await Promise.all([cliquesDoLink(deps.db, link.id, desde), contarCliques(deps.db, link.id, desde, 'botao')]);
     return c.json({
       ok: true,
       link,
@@ -113,6 +114,8 @@ export function rotasLinks(deps: DepsRotasLinks): Hono<ComConta> {
       total: linhas.length,
       por_origem: contarPor(linhas, (l) => l.utm?.utm_source, '(sem origem)'),
       por_dispositivo: contarPor(linhas, (l) => l.device, '(desconhecido)'),
+      // Cliques no botão da página ponte nos mesmos 7 dias, sem robôs. Fora de `total`, da série e das quebras.
+      botao,
       truncado,
     });
   });

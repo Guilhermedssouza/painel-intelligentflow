@@ -60,7 +60,7 @@ O serviço depende de terceiros (lojas, WhatsApp, Telegram, hospedagem). Ele pod
 ## 10. Suspensão e encerramento
 
 - Você pode pedir o cancelamento e a exclusão da conta a qualquer momento pelo WhatsApp.
-- Podemos suspender ou encerrar a conta que descumprir estes termos, colocar o serviço ou terceiros em risco ou, quando houver cobrança, ficar sem pagamento. Na suspensão os dados ficam guardados; na exclusão eles são apagados, como descrito na [Política de Privacidade](/privacidade).
+- Podemos suspender ou encerrar a conta que descumprir estes termos, colocar o serviço ou terceiros em risco ou, quando houver cobrança, ficar sem pagamento. Na suspensão os dados ficam guardados, mas a conta fica sem acesso ao painel e as automações param até a reativação; na exclusão eles são apagados, como descrito na [Política de Privacidade](/privacidade).
 
 ## 11. Responsabilidade
 

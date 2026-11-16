@@ -88,3 +88,16 @@ export function confirmaExclusao(digitado: unknown, emailDaConta: string | null)
 }
 
 export const MENSAGEM_CONTA_SUSPENSA = 'Esta conta está suspensa. Fale com o suporte para reativar.';
+
+export type SituacaoDaConta = 'ok' | 'suspensa' | 'sem_conta';
+
+/**
+ * O painel lê `account_members` com a conta embutida (`accounts(...)`). O vínculo tem policy própria; a conta passa por
+ * `private.is_member`, que recusa conta suspensa (migration 0021). Então: vínculo visível + conta invisível = suspensa
+ * (conta excluída leva o vínculo junto, em cascata). Sem vínculo = usuário sem conta.
+ */
+export function situacaoDaConta(membro: { accounts?: unknown } | null | undefined): SituacaoDaConta {
+  if (!membro) return 'sem_conta';
+  const conta = Array.isArray(membro.accounts) ? membro.accounts[0] : membro.accounts;
+  return conta && typeof conta === 'object' ? 'ok' : 'suspensa';
+}

@@ -378,7 +378,7 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
           excluir && (
             <div className="space-y-3">
               <p>
-                Apaga a conta de <strong>{excluir.email ?? excluir.nome}</strong> e tudo dela: grupos, fila, histórico, lojas, canais, links e o login.{' '}
+                Apaga a conta de <strong>{excluir.email ?? excluir.nome}</strong> e tudo dela: grupos, fila, histórico, lojas, canais, links, o login e a conexão do WhatsApp no servidor.{' '}
                 <strong className="text-destructive">Não dá para desfazer.</strong> Se a ideia é só parar, use Suspender.
               </p>
               {excluir.email ? (

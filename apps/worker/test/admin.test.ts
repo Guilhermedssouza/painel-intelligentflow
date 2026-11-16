@@ -4,7 +4,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AdminAuth, ResultadoCriarUsuario } from '../src/admin/auth';
 import type { BancoFalso } from './bancoFalso';
-import { A, B, cenario } from './cenario';
+import { A, B, cenario, INSTANCIA_A, INSTANCIA_B } from './cenario';
+import type { OpcoesEvolutionFalsa } from './evolutionFalsa';
 
 const SENHA = 'senha-secreta-do-amigo-123';
 const NOVO = { email: 'amigo@gmail.com', senha: SENHA, nome: 'Amigo', plano: 'cortesia' };
@@ -44,7 +45,7 @@ function authFalso(banco: BancoFalso, opcoes: { falha?: ResultadoCriarUsuario; s
   return { admin, chamadas, usuarios, excluidos };
 }
 
-function montar(opcoes: { falha?: ResultadoCriarUsuario; semConta?: boolean; semAdmin?: boolean; falhaExcluir?: boolean } = {}) {
+function montar(opcoes: { falha?: ResultadoCriarUsuario; semConta?: boolean; semAdmin?: boolean; falhaExcluir?: boolean; evolution?: OpcoesEvolutionFalsa; semEvolution?: boolean } = {}) {
   const banco0 = { ref: null as unknown as BancoFalso };
   // O auth falso precisa do banco do cenário; criamos o cenário com um proxy e ligamos depois.
   const proxy: AdminAuth = {
@@ -52,7 +53,7 @@ function montar(opcoes: { falha?: ResultadoCriarUsuario; semConta?: boolean; sem
     usuarios: () => auth.admin.usuarios(),
     excluirUsuario: (id) => auth.admin.excluirUsuario(id),
   };
-  const c = cenario({}, { admin: opcoes.semAdmin ? undefined : proxy });
+  const c = cenario({}, { admin: opcoes.semAdmin ? undefined : proxy, evolution: opcoes.evolution, semEvolution: opcoes.semEvolution });
   banco0.ref = c.banco;
   const auth = authFalso(c.banco, opcoes);
   c.banco.linhas('platform_admins').push({ user_id: A.user });
@@ -406,5 +407,140 @@ describe('excluir conta', () => {
     const r = await c.pedir(A, 'POST', `/admin/contas/${B.conta}/excluir`, { confirmacao: 'b@exemplo.com' });
     expect(r.status).toBe(200);
     expect(((await r.json()) as { aviso?: string }).aviso).toContain('Authentication → Users');
+  });
+});
+
+// Item 2b (16/11/2026): a instância do WhatsApp da conta sai da Evolution junto com a conta.
+describe('excluir conta: instância do WhatsApp na Evolution', () => {
+  const excluirB = async (c: ReturnType<typeof montar>, confirmacao = 'b@exemplo.com') => c.pedir(A, 'POST', `/admin/contas/${B.conta}/excluir`, { confirmacao });
+  const logExclusao = (c: ReturnType<typeof montar>) => c.banco.linhas('admin_log').find((l) => l.action === 'excluir_conta')!.detail as { whatsapp: { instancia: string | null; resultado: string; erro?: string } };
+  const apagadas = (c: ReturnType<typeof montar>) => c.evo.chamadas.filter((x) => x.metodo === 'DELETE' && x.caminho.startsWith('/instance/delete/')).map((x) => decodeURIComponent(x.caminho.split('/')[3]!));
+  const semConsole = async <T>(f: () => Promise<T>) => {
+    const espia = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      return { valor: await f(), erros: espia.mock.calls.map((a) => a.join(' ')).join('\n') };
+    } finally {
+      espia.mockRestore();
+    }
+  };
+
+  it('B1: faz logout e apaga a instância DA conta, antes de apagar a conta; a de outra conta fica', async () => {
+    const c = montar();
+    c.evo.criar(INSTANCIA_A, 'open');
+    c.evo.criar(INSTANCIA_B, 'open');
+    // Em que momento a conta some do banco? Tem de ser depois do DELETE na Evolution (depois, o nome da instância já foi em cascata).
+    let apagadasQuandoAContaSumiu = -1;
+    const original = c.banco.from.bind(c.banco);
+    c.banco.from = ((tabela: string) => {
+      const q = original(tabela);
+      if (tabela === 'accounts') {
+        const apagar = q.delete.bind(q);
+        q.delete = () => {
+          apagadasQuandoAContaSumiu = apagadas(c).length;
+          return apagar();
+        };
+      }
+      return q;
+    }) as typeof c.banco.from;
+
+    const r = await excluirB(c);
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as { aviso?: string }).aviso).toBeUndefined();
+    expect(apagadas(c)).toEqual([INSTANCIA_B]);
+    expect(apagadasQuandoAContaSumiu).toBe(1);
+    expect(c.evo.chamadas.some((x) => x.metodo === 'DELETE' && x.caminho === `/instance/logout/${INSTANCIA_B}`)).toBe(true);
+    expect(c.evo.instancias.has(INSTANCIA_B)).toBe(false);
+    expect(c.evo.instancias.has(INSTANCIA_A)).toBe(true);
+    expect(c.evo.nomesUsados().every((n) => n === INSTANCIA_B)).toBe(true);
+    expect(c.banco.linhas('accounts').some((l) => l.id === B.conta)).toBe(false);
+    expect(logExclusao(c).whatsapp).toEqual({ instancia: INSTANCIA_B, resultado: 'apagada' });
+  });
+
+  it('B1: usa o nome gravado em channel_whatsapp quando existe (é o que o worker criou na Evolution)', async () => {
+    const c = montar();
+    c.banco.linhas('channel_whatsapp').push({ account_id: B.conta, instance_name: 'if-nome-real-b', status: 'conectado' });
+    c.evo.criar('if-nome-real-b', 'open');
+    c.evo.criar(INSTANCIA_B);
+    expect((await excluirB(c)).status).toBe(200);
+    expect(apagadas(c)).toEqual(['if-nome-real-b']);
+    expect(logExclusao(c).whatsapp).toEqual({ instancia: 'if-nome-real-b', resultado: 'apagada' });
+  });
+
+  it('B2: instância que nunca existiu na Evolution (404) → "nao_existia", sem aviso', async () => {
+    const c = montar();
+    const r = await excluirB(c);
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as { aviso?: string }).aviso).toBeUndefined();
+    expect(logExclusao(c).whatsapp).toEqual({ instancia: INSTANCIA_B, resultado: 'nao_existia' });
+  });
+
+  it('B3: Evolution falha → a conta é excluída, o erro fica no admin_log, no console e no aviso (com o nome da instância)', async () => {
+    const c = montar({ evolution: { falhas: { 'DELETE /instance/delete': 500, 'DELETE /instance/logout': 500 } } });
+    c.evo.criar(INSTANCIA_B, 'open');
+    const { valor: r, erros } = await semConsole(() => excluirB(c));
+    expect(r.status).toBe(200);
+    const corpo = (await r.json()) as { ok: boolean; aviso?: string };
+    expect(corpo.ok).toBe(true);
+    expect(corpo.aviso).toContain(INSTANCIA_B);
+    expect(corpo.aviso).toContain('NÃO foi apagada');
+    expect(c.banco.linhas('accounts').some((l) => l.id === B.conta)).toBe(false);
+    expect(c.auth.excluidos).toEqual([B.user]);
+    expect(c.evo.instancias.has(INSTANCIA_B)).toBe(true);
+    const w = logExclusao(c).whatsapp;
+    expect(w).toMatchObject({ instancia: INSTANCIA_B, resultado: 'falhou' });
+    expect(w.erro).toContain('500');
+    expect(erros).toContain(INSTANCIA_B);
+    // Nada de chave da Evolution no registro nem no aviso.
+    expect(JSON.stringify([w, corpo, erros])).not.toContain('chave-global-de-teste');
+  });
+
+  it('B3: falhou na Evolution E o admin_log não gravou → o aviso diz as duas coisas (o erro não some)', async () => {
+    const c = montar({ evolution: { falhas: { 'DELETE /instance/delete': 500 } } });
+    c.evo.criar(INSTANCIA_B);
+    const original = c.banco.from.bind(c.banco);
+    c.banco.from = ((tabela: string) => (tabela === 'admin_log' ? { insert: () => Promise.resolve({ data: null, error: { message: 'log fora do ar' } }) } : original(tabela))) as typeof c.banco.from;
+    const { valor: r, erros } = await semConsole(() => excluirB(c));
+    const corpo = (await r.json()) as { aviso?: string };
+    expect(r.status).toBe(200);
+    expect(corpo.aviso).toContain(INSTANCIA_B);
+    expect(corpo.aviso).toContain('admin_log');
+    expect(erros).toContain('não gravei o log de exclusão');
+  });
+
+  it('B4: worker sem Evolution configurada → "sem_evolution", com aviso', async () => {
+    const c = montar({ semEvolution: true });
+    const r = await excluirB(c);
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as { aviso?: string }).aviso).toContain(INSTANCIA_B);
+    expect(logExclusao(c).whatsapp).toEqual({ instancia: INSTANCIA_B, resultado: 'sem_evolution' });
+    expect(c.banco.linhas('accounts').some((l) => l.id === B.conta)).toBe(false);
+  });
+
+  it('conta sem nome de instância → "sem_instancia", sem chamar a Evolution', async () => {
+    const c = montar();
+    contaDe(c, B.conta).whatsapp_instance = null;
+    expect((await excluirB(c)).status).toBe(200);
+    expect(c.evo.chamadas).toHaveLength(0);
+    expect(logExclusao(c).whatsapp).toEqual({ instancia: null, resultado: 'sem_instancia' });
+  });
+
+  it('B5: recusa (e-mail errado, conta de administrador, usuário comum) não toca na Evolution', async () => {
+    const c = montar();
+    c.evo.criar(INSTANCIA_A, 'open');
+    c.evo.criar(INSTANCIA_B, 'open');
+    expect((await excluirB(c, 'outro@exemplo.com')).status).toBe(400);
+    expect((await c.pedir(A, 'POST', `/admin/contas/${A.conta}/excluir`, { confirmacao: 'dono@exemplo.com' })).status).toBe(409);
+    expect((await c.pedir(B, 'POST', `/admin/contas/${A.conta}/excluir`, { confirmacao: 'dono@exemplo.com' })).status).toBe(403);
+    expect(c.evo.chamadas).toHaveLength(0);
+    expect(c.evo.instancias.size).toBe(2);
+  });
+
+  it('login não apagado e instância não apagada: o aviso traz os dois problemas', async () => {
+    const c = montar({ falhaExcluir: true, evolution: { falhas: { 'DELETE /instance/delete': 500 } } });
+    c.evo.criar(INSTANCIA_B);
+    const { valor: r } = await semConsole(() => excluirB(c));
+    const aviso = ((await r.json()) as { aviso?: string }).aviso ?? '';
+    expect(aviso).toContain('Authentication → Users');
+    expect(aviso).toContain(INSTANCIA_B);
   });
 });

@@ -623,3 +623,56 @@ Decisões do dono (14/11): Meta Ads, Visão Business, parte Meta de Campanhas e 
   - Texto não revisado por advogado.
   - Produção roda Postgres 17; o teste local rodou em Postgres 16.
 
+
+## Item 2: limitações do #41 (16/11/2026)
+
+**Critérios de aceite (escritos antes do código).**
+
+(a) Conta suspensa não lê nem escreve pelo navegador
+- A1. Usuário logado de conta suspensa lê **0 linhas** em toda tabela/view protegida por `private.is_member`: `accounts`, `destinations`, `dispatch_groups`, `dispatch_group_destinations`, `queue_items`, `automations`, `automation_groups`, `automation_settings`, `automation_runs`, `channel_whatsapp`, `marketplace_status`, `terms_acceptances`, `smart_links`, `link_clicks`.
+- A2. Não escreve: `update accounts set name` altera 0 linhas.
+- A3. Reativar (`suspended_at = null`) devolve a leitura, sem outro passo.
+- A4. A suspensão de uma conta não muda nada para outra conta.
+- A5. `/admin` continua: administrador lê a própria linha de `platform_admins` e os próprios dados com outra conta suspensa; `service_role` (worker) lê e reativa a conta suspensa.
+- A6. `private.is_member` mantém schema, dono e privilégios (0008): `authenticated` executa, `anon` não.
+- A7. Painel: quem tem vínculo mas não enxerga a conta vê a tela "Conta suspensa" (mensagem, contato e Sair), não o painel vazio com erro genérico. Regra pura no core.
+
+(b) Excluir conta apaga a instância na Evolution
+- B1. Com o e-mail confirmado, o worker faz logout e `DELETE /instance/delete/<instância DA conta>` antes de apagar a conta; `admin_log.detail.whatsapp = { instancia, resultado: 'apagada' }`.
+- B2. Instância que nunca existiu na Evolution (404): `resultado: 'nao_existia'`, sem aviso.
+- B3. Evolution falha (5xx ou fora do ar): a conta é excluída mesmo assim; `admin_log` guarda `resultado: 'falhou'`, o nome da instância e o código do erro; a resposta traz aviso com o nome da instância.
+- B4. Worker sem Evolution configurada: `resultado: 'sem_evolution'`, com aviso.
+- B5. Recusa (e-mail errado, conta de administrador) não chama a Evolution; a instância de outra conta nunca é tocada.
+- B6. Privacidade §8 reescrito; `VERSAO_TERMOS = '2026-11-16'`; migration nova recria `handle_new_user` com `['2026-11-14','2026-11-16']`; o teste do core lê a migration nova; no SQL, cadastro com `2026-11-16` grava aceite e `2099-01-01` continua não gravando.
+
+(c) Clique do botão da Página Ponte
+- C1. `link_clicks.kind` (`'visita'` | `'botao'`, `not null default 'visita'`): linhas antigas viram visita; navegador continua sem escrever.
+- C2. `GET /<slug>/entrar` de link **com** página grava 1 linha `kind = 'botao'`. Não grava: HEAD, link sem página. Robô grava como `device = 'bot'` e fica fora das contagens.
+- C3. Visita grava `kind = 'visita'`.
+- C4. **Todas** as contagens atuais (lista: hoje / 7 dias / total; estatística: total, série, por origem, por dispositivo) não mudam quando há cliques de botão.
+- C5. A estatística ganha `botao` (cliques no botão em 7 dias, sem robôs) e a tela mostra.
+- C6. Falha ao gravar o clique do botão não derruba nem atrasa o redirect.
+
+Prova exigida: teste automatizado para cada critério e mutação (bug de propósito, teste falhando).
+
+**Feito (16/11/2026; código e testes; nada conferido ao vivo).**
+
+- [x] **(a) Conta suspensa** — migration `0021_conta_suspensa_sem_leitura.sql`: `private.is_member` recusa conta com `suspended_at`. Painel: `situacaoDaConta` (core) e tela `ContaSuspensa`. A1–A6 em `supabase/tests/02_testes_rls.sql`; A5 também em `apps/worker/test/admin.test.ts` (listar e reativar com a conta suspensa); A7 em `packages/core/test/adminSuspensao.test.ts` e no Chromium (390 e 1366 px, Supabase simulado).
+- [x] **(b) Instância na Evolution** — `apps/worker/src/admin/instancia.ts` + rota de excluir. B1–B5 em `apps/worker/test/admin.test.ts` (Evolution de mentira no nível HTTP). B6: Privacidade §8 e §4, Termos §10, `VERSAO_TERMOS = '2026-11-16'`, migration `0023_termos_versao_2026_11_16.sql`; `packages/core/test/legal.test.ts` lê a 0023.
+- [x] **(c) Clique do botão** — migration `0022_clique_botao_pagina_ponte.sql` (`link_clicks.kind`). C1 no SQL; C2–C6 em `apps/worker/test/paginasPonte.test.ts` e `links.test.ts`; tela conferida no Chromium com worker simulado.
+- **Mutações (todas acusadas):** 5 no SQL da 0021; 1 no core (`situacaoDaConta`); 7 no worker e 4 no SQL da 0022; 11 no worker da exclusão; 6 na versão dos termos (4 no core, 3 delas também no SQL, 1 só no SQL).
+- **Trava nova:** a impressão digital (SHA-256) dos três textos legais fica presa à versão em `legal.test.ts`. Mudar o texto sem trocar a data e a migration falha o teste.
+- **Ordem do deploy (importa):** migrations 0021, 0022 e 0023 → worker → painel. Worker novo sem a 0022 perde cliques e a lista de links dá erro; painel novo sem a 0023 cadastra sem aceite gravado.
+- **Decisões tomadas aqui (contestáveis):**
+  - Evolution falhou → a conta é excluída mesmo assim. Travar a exclusão deixaria os dados do banco reféns da Evolution; o preço é uma instância órfã, registrada com nome e erro.
+  - `/entrar` de link **sem** página ponte não grava clique de botão (não existe botão).
+  - A versão `2026-11-14` continua aceita pelo gatilho (aba antiga aberta registra o texto que a pessoa leu).
+  - O motivo da suspensão não aparece para o usuário (o navegador não consegue lê-lo).
+- **Limites (honesto):**
+  - O login da conta suspensa continua funcionando no Supabase Auth; ela vê só o aviso. Bloquear o login exigiria banir os usuários no Auth (por usuário, não por conta) e não foi feito.
+  - Conta suspensa ainda lê o que não passa por `is_member`: o próprio vínculo, o próprio perfil, `plans` e a própria linha de `platform_admins`.
+  - Enquanto a conta carrega, o painel abre por um instante antes da tela "Conta suspensa" (as consultas voltam vazias). Vem de `RequireAuth` liberar a tela durante o carregamento; não mexi.
+  - Usuário membro de duas contas com a primeira suspensa vê "Conta suspensa" (painel e worker escolhem a primeira conta por `account_id`).
+  - Depois do `DELETE` na Evolution o worker não confere se a instância sumiu (a Evolution apaga em segundo plano).
+  - Cliques de botão anteriores ao deploy não existem; o número começa do zero. Visita e clique não são pessoas únicas.
+  - Produção roda Postgres 17; o teste local rodou em Postgres 16.

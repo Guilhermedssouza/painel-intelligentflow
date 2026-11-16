@@ -10,8 +10,16 @@ Serve para o dono criar a conta de outra pessoa (ex.: um amigo que usa o painel 
 - **Plano Cortesia:** mesmos limites e recursos do Dono, mas o Dono continua só do administrador (o painel nunca oferece `owner`).
 - **Registro:** cada criação e troca grava em `admin_log` (quem, qual conta, de qual plano para qual). Leitura só pelo SQL Editor do Supabase.
 
+## Suspender e excluir (30/10/2026; fechado em 16/11/2026)
+- **Suspender** (`POST /admin/contas/:id/suspensao`): grava `accounts.suspended_at`. O worker recusa todas as rotas da conta (403) e as automações dela não rodam. Desde a migration 0021 o banco também recusa: `private.is_member` devolve falso para conta suspensa, então o painel não lê nem escreve nada dela e mostra a tela "Conta suspensa". Os dados ficam; reativar devolve tudo na hora. O login no Supabase Auth não é bloqueado (a pessoa entra e vê só o aviso).
+- **Excluir** (`POST /admin/contas/:id/excluir`, com o e-mail da conta digitado): o worker faz logout e apaga a instância do WhatsApp da conta na Evolution, depois apaga a conta (cascata) e os logins que só pertencem a ela. O resultado da Evolution fica em `admin_log.detail->'whatsapp'` (`apagada`, `nao_existia`, `falhou` com o erro, `sem_evolution`, `sem_instancia`). Se falhar, a conta é excluída do mesmo jeito e a tela avisa com o nome da instância: apague à mão (comando em `DEPLOY-VPS.md`, "Outros comandos úteis").
+- Conta de administrador não é suspensa nem excluída por aqui.
+- Conferir depois de uma exclusão:
+```sql
+select created_at, detail->'whatsapp' from admin_log where action = 'excluir_conta' order by created_at desc limit 5;
+```
+
 ## O que NÃO existe de propósito
-- **Suspender e excluir conta.** Suspender só impediria o login; as automações da conta continuariam rodando no worker. Excluir apaga tudo em cascata. Faça pelo Supabase, com cuidado, até a Fase 10.
 - **Limite por plano no worker.** Hoje nenhum plano limita grupos, lojas ou disparos (Fase 10). "Cortesia" e "Teste" se comportam igual na prática, mudando só o que a interface mostra.
 - **Cadastro público.** Continua desligado no Supabase (`Allow new users to sign up`). Só ligue depois da Fase 10.
 
