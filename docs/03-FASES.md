@@ -728,3 +728,31 @@ Assumido sem pergunta (contestável): início e fim obrigatórios e inclusivos, 
 - T5. 390 px e 1366 px sem rolagem lateral.
 
 Prova exigida: teste automatizado por critério e mutação (bug de propósito, teste falhando).
+
+**Feito (16/11/2026; código e testes; nada conferido ao vivo).**
+
+- [x] **(D) Banco** — `supabase/migrations/0024_campanhas.sql`. `campaigns` perde a policy `membro_campaigns` (FOR ALL, da 0001) e a escrita do navegador; ganha `leitura_campaigns` e o check de período. `campaign_spend` nova, com RLS, `private.is_member` e revoke na mesma migration. D1–D5 em `supabase/tests/02_testes_rls.sql`.
+- [x] **(C) Cálculo** — `packages/core/src/campanhas.ts`; C1–C9 em `packages/core/test/campanhas.test.ts` (32 testes).
+- [x] **(R) Rotas** — `apps/worker/src/campanhas/rotas.ts` e `dbCampanhas.ts`; R1–R9 em `apps/worker/test/campanhas.test.ts` (22 testes, banco em memória sem RLS: a consulta que esquecer a conta enxerga a linha da outra).
+- [x] **(T) Tela** — `apps/web/src/pages/Campanhas.tsx`; ajuda da página reescrita (`explicacoes.ts`). T1–T5 conferidos no Chromium em 390 e 1366 px por `scripts/conferir-tela-campanhas.cjs` (Supabase simulado; worker de verdade com banco em memória). **Esse roteiro não roda no `pnpm test`**: precisa de Chromium e de dois processos no ar.
+- **Mutações:** 50 acusadas (20 no core, 16 no worker, 9 no SQL, 5 na tela). **3 sobreviveram, de propósito testadas e relatadas:** tirar o `account_id` da consulta de entradas (os grupos consultados já são filtrados pela conta antes), e tirar o limite de data das consultas de cliques e de entradas (o core filtra a janela de novo). São filtros redundantes; ficam como segunda barreira e como economia de leitura no banco, mas nenhum teste falha sem eles.
+- **Ordem do deploy (importa):** migration 0024 → worker → painel. Worker novo sem a 0024 dá erro em toda rota de campanha (`campaign_spend` não existe). Painel novo com worker antigo mostra "rota não encontrada" em `/campanhas`.
+- **Decisões tomadas aqui (contestáveis):**
+  - Início **e** fim obrigatórios, até 366 dias. Campanha "sem data de fim" não existe: estenda o fim.
+  - Vários lançamentos no mesmo dia somam (não há edição: apaga e lança de novo).
+  - Dia de gasto no futuro é recusado.
+  - "Monitoramento incompleto" só avisa quando o primeiro evento gravado do grupo é de um dia **posterior** ao primeiro dia da campanha (ou não existe evento). Evento no próprio primeiro dia não avisa.
+  - Entradas contam eventos, como no Monitoramento: quem saiu e voltou conta duas vezes.
+  - `meta_campaign_id` continua na tabela, sem uso.
+  - Excluir campanha, listar e abrir não exigem o plano (quem baixou de plano consegue limpar), como em Links.
+- **Limites (honesto):**
+  - **Não é atribuição** (ver o topo deste item). Grupo que cresce sozinho faz qualquer campanha parecer barata.
+  - O sistema não confere se o link aponta para os grupos marcados.
+  - Entradas só existem enquanto o WhatsApp estava conectado e o webhook gravando. O aviso de monitoramento incompleto pega o começo tardio; **não pega buraco no meio** (WhatsApp caiu dois dias durante a campanha).
+  - Cliques do botão só existem desde o deploy da 0022.
+  - Acima de 20 mil cliques ou 20 mil entradas no período a tela avisa e mostra um piso.
+  - A lista faz 4 consultas por campanha (até 400 com 100 campanhas). Aceitável para uma conta; rever antes de vender.
+  - Campanhas de Telegram não existem: o Monitoramento não mede Telegram.
+  - Produção roda Postgres 17; o teste local rodou em Postgres 16.
+
+**Proposta (NÃO implementada; aguarda o dono): destino das telas Meta Ads e Visão Business.** Ver o PR e `docs/ESTADO-2026-11-16.md`.
