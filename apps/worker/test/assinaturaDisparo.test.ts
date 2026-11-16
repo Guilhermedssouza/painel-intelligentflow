@@ -23,7 +23,7 @@ async function montar(opcoes: { vencimentoA?: string | null } = {}) {
     planoA: 'profissional',
     adaptadores: { shopee: loja },
     esperarRodada: async (ms) => void (relogio += ms),
-    evolution: { linksConvite: { [JID_A]: 'https://chat.whatsapp.com/AbCdEfGhIjKlMnOpQrStUv' } },
+    evolution: { linksConvite: { [JID_A]: 'https://chat.whatsapp.com/AbCdEfGhIjKlMnOpQrStUv', '120363000000000002@g.us': 'https://chat.whatsapp.com/ZzZzZzZzZzZzZzZzZzZzZz' } },
   });
   await conectarLoja(c.pedir, A, 'shopee');
   await conectarLoja(c.pedir, B, 'shopee');
@@ -174,6 +174,24 @@ describe('W5 convite automático de conta bloqueada ou suspensa não sai', () =>
     await t.automacoes.tick();
     await t.aguardarEnvios();
     expect(envios(t)).toHaveLength(1);
+  });
+
+  it('a conta bloqueada não segura o convite das outras (A é a primeira da lista; B, em dia, ainda envia)', async () => {
+    const JID_B = '120363000000000002@g.us';
+    const t = await montar();
+    t.canalWa(B.conta) ?? t.banco.linhas('channel_whatsapp').push({ account_id: B.conta, instance_name: 'if-bbbbbbbb', status: 'conectado' });
+    t.canalWa(B.conta)!.status = 'conectado';
+    t.evo.criar('if-bbbbbbbb', 'open');
+    expect((await salvar(t)).status).toBe(200);
+    const rb = await t.pedir(B, 'POST', '/convite', { active: true, destination_ids: ['dd000000-0000-4000-a000-000000000002'], message: '🔥 Entra: {link}', hours: [10] });
+    expect(rb.status).toBe(200);
+    t.contaA.plan_expires_on = VENCE_BLOQUEADA;
+    await t.automacoes.tick();
+    await t.aguardarEnvios();
+    const instancias = envios(t).map((c) => c.caminho);
+    expect(instancias.some((c) => c.includes('if-bbbbbbbb'))).toBe(true);
+    expect(instancias.some((c) => c.includes(INSTANCIA_A))).toBe(false);
+    expect(JID_B).toBeTruthy();
   });
 
   it('suspensa: não sai', async () => {

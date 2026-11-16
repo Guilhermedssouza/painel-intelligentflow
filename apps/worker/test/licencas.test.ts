@@ -19,7 +19,7 @@ const FORMATO = /^IF(-[A-HJKMNP-Z2-9]{5}){4}$/;
 type Corpo = Record<string, any>;
 const json = async (r: Response) => (await r.json()) as Corpo;
 
-function authFalso(banco: BancoFalso, opcoes: { falha?: ResultadoCriarUsuario; semAceiteNoGatilho?: boolean } = {}) {
+function authFalso(banco: BancoFalso, opcoes: { falha?: ResultadoCriarUsuario; semAceiteNoGatilho?: boolean; semConta?: boolean } = {}) {
   const usuarios: { id: string; email: string | null; ultimoLogin: string | null }[] = [
     { id: A.user, email: 'dono@exemplo.com', ultimoLogin: null },
     { id: B.user, email: 'cliente-b@exemplo.com', ultimoLogin: null },
@@ -32,6 +32,7 @@ function authFalso(banco: BancoFalso, opcoes: { falha?: ResultadoCriarUsuario; s
       if (usuarios.some((u) => u.email === p.email)) return { ok: false, codigo: 'ja_existe' };
       const id = randomUUID();
       usuarios.push({ id, email: p.email, ultimoLogin: null });
+      if (opcoes.semConta) return { ok: true, id };
       // Imita o gatilho handle_new_user: conta no plano de teste, vínculo de dono e (versão conhecida) o aceite.
       const conta = randomUUID();
       banco.linhas('accounts').push({ id: conta, name: p.nome, plan_id: 'trial', trial_ends_at: '2026-11-23T00:00:00Z', created_at: '2026-11-16T12:00:00Z' });
@@ -47,7 +48,7 @@ function authFalso(banco: BancoFalso, opcoes: { falha?: ResultadoCriarUsuario; s
   return { admin, chamadas, usuarios };
 }
 
-function montar(opcoes: { falha?: ResultadoCriarUsuario; semAceiteNoGatilho?: boolean; chave?: string | null; vencimentoB?: string | null } = {}) {
+function montar(opcoes: { falha?: ResultadoCriarUsuario; semAceiteNoGatilho?: boolean; semConta?: boolean; chave?: string | null; vencimentoB?: string | null } = {}) {
   let agora = T0;
   const ref = { auth: null as unknown as ReturnType<typeof authFalso> };
   const proxy: AdminAuth = {
@@ -87,6 +88,13 @@ async function corpoEStatus(r: Response) {
 }
 
 afterEach(() => vi.restoreAllMocks());
+
+/** Tudo que o worker escreve no console durante o teste. */
+function capturarConsole(): string[] {
+  const saidas: string[] = [];
+  for (const m of ['log', 'info', 'warn', 'error', 'debug'] as const) vi.spyOn(console, m).mockImplementation((...a: unknown[]) => void saidas.push(a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')));
+  return saidas;
+}
 
 describe('A1 só administrador gera, lista, revoga e ajusta', () => {
   it('usuário comum (B) leva 403 e nada muda', async () => {
@@ -229,6 +237,14 @@ describe('A5 ajustar vencimento à mão', () => {
       expect((await t.pedir(A, 'POST', `/admin/contas/${B.conta}/vencimento`, { vencimento: ruim })).status, String(ruim)).toBe(400);
     }
     expect((await t.pedir(A, 'POST', `/admin/contas/${randomUUID()}/vencimento`, { vencimento: '2026-12-20' })).status).toBe(404);
+    expect(t.contaDe(B.conta).plan_expires_on).toBe('2026-12-01');
+  });
+  it('conta de administrador em plano pago também não tem o vencimento ajustado por aqui', async () => {
+    const t = montar();
+    t.banco.linhas('platform_admins').push({ user_id: B.user }); // B vira administrador mas continua em plano Básico
+    const r = await t.pedir(A, 'POST', `/admin/contas/${B.conta}/vencimento`, { vencimento: '2026-12-20' });
+    expect(r.status).toBe(409);
+    expect((await json(r)).erro).toMatch(/administrador/);
     expect(t.contaDe(B.conta).plan_expires_on).toBe('2026-12-01');
   });
   it('A6 a lista de contas traz vencimento e a situação da assinatura', async () => {
@@ -381,10 +397,11 @@ describe('R5 resgate duplo simultâneo', () => {
 describe('R6 renovação logado', () => {
   it('vencimento futuro: soma os dias a ele e troca o plano pelo da licença', async () => {
     const t = montar({ vencimentoB: '2026-12-01' });
+    t.contaDe(B.conta).trial_ends_at = '2026-11-20T00:00:00Z'; // fim do teste antigo não pode sobrar numa conta paga
     const l = (await t.gerar({ plano: 'premium', dias: 30 })).corpo.licenca;
     const r = await t.resgatar(B, l);
     expect(r.status).toBe(200);
-    expect(t.contaDe(B.conta)).toMatchObject({ plan_id: 'premium', plan_expires_on: '2026-12-31' });
+    expect(t.contaDe(B.conta)).toMatchObject({ plan_id: 'premium', plan_expires_on: '2026-12-31', trial_ends_at: null });
     expect((await json(r)).assinatura).toMatchObject({ estado: 'ativa', vencimento: '2026-12-31', plano: 'Premium' });
     const log = t.banco.linhas('admin_log').find((x) => x.action === 'resgatar_licenca')!;
     expect(log).toMatchObject({ actor_user_id: B.user, target_account_id: B.conta });
@@ -479,8 +496,7 @@ describe('R8 limite de tentativas (por IP, por licença e por conta)', () => {
 
 describe('R9 a licença nunca aparece em log', () => {
   it('nenhuma saída do console, em nenhum fluxo (inclusive os que falham), contém a licença, a forma canônica ou o hash', async () => {
-    const saidas: string[] = [];
-    for (const m of ['log', 'info', 'warn', 'error', 'debug'] as const) vi.spyOn(console, m).mockImplementation((...a: unknown[]) => void saidas.push(a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')));
+    const saidas = capturarConsole();
     const t = montar();
     const { corpo } = await t.gerar();
     const rev = (await t.gerar()).corpo;
@@ -501,6 +517,47 @@ describe('R9 a licença nunca aparece em log', () => {
     expect(redigirTexto(`erro com ${l} no meio`)).toBe('erro com [licença] no meio');
     expect(redigirTexto(`erro com ${l.toLowerCase()} no meio`)).toBe('erro com [licença] no meio');
     expect(redigirTexto('nada de licença aqui IF-12')).toBe('nada de licença aqui IF-12');
+  });
+});
+
+describe('R3b caminhos de falha: a licença não vaza no log e o cliente não perde o que comprou sem aviso', () => {
+  it('ativação do plano falha depois de criar o usuário: 500 com orientação de suporte; o log traz o id da licença, nunca a licença nem o hash', async () => {
+    const saidas = capturarConsole();
+    const t = montar({ semAceiteNoGatilho: true });
+    // o aceite de reserva (garantirAceite) bate numa chave única: simula uma falha de banco depois do usuário criado
+    t.banco.unicas.terms_acceptances = [['terms_version']];
+    t.banco.linhas('terms_acceptances').push({ account_id: B.conta, user_id: B.user, terms_version: VERSAO_TERMOS });
+    const l = (await t.gerar()).corpo.licenca;
+    const r = await t.cadastrar({ licenca: l });
+    expect(r.status).toBe(500);
+    expect((await json(r)).erro).toMatch(/suporte/i);
+    const tudo = saidas.join('\n');
+    expect(tudo).toMatch(/ativação falhou/);
+    expect(tudo).not.toContain(l);
+    expect(tudo).not.toContain(hashLicenca(CHAVE_LICENCA_TESTE, l));
+  });
+
+  it('usuário criado sem conta (o gatilho do banco falhou): 500 com orientação de suporte; o log não traz a licença', async () => {
+    const saidas = capturarConsole();
+    const t = montar({ semConta: true });
+    const l = (await t.gerar()).corpo.licenca;
+    const r = await t.cadastrar({ licenca: l });
+    expect(r.status).toBe(500);
+    expect((await json(r)).erro).toMatch(/suporte/i);
+    const tudo = saidas.join('\n');
+    expect(tudo).toMatch(/criado sem conta/);
+    expect(tudo).not.toContain(l);
+    expect(tudo).not.toContain(hashLicenca(CHAVE_LICENCA_TESTE, l));
+  });
+
+  it('renovação que não consegue gravar na conta: 503 e a licença volta a ficar disponível', async () => {
+    const t = montar();
+    const l = (await t.gerar()).corpo.licenca;
+    // a linha da conta some (o vínculo continua): a leitura do vencimento não acha a conta e a renovação desiste
+    t.banco.tabelas.accounts = t.banco.linhas('accounts').filter((a) => a.id !== B.conta);
+    const r = await t.resgatar(B, l);
+    expect(r.status).toBe(503);
+    expect(t.licencas()[0]).toMatchObject({ redeemed_at: null, redeemed_account_id: null });
   });
 });
 
