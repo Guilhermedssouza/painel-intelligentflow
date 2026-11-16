@@ -82,10 +82,10 @@ export const EXPLICACOES = {
     aviso: 'Ainda não disponível: precisa de um app aprovado pela Meta.',
   },
   campanhas: {
-    oQueE: 'A ligação entre uma campanha de anúncio, um link inteligente e um grupo.',
-    paraQueServe: 'Saber o custo por entrada de cada campanha separadamente.',
-    exemplo: 'A campanha "Black Friday" usa o link /bf e leva para o grupo Ofertas BR: o painel mostra o gasto dela dividido pelas entradas nesse grupo.',
-    aviso: 'Ainda não disponível: depende do Meta Ads.',
+    oQueE: 'Um jeito de juntar, num período, o gasto com anúncio que você digita, as visitas de um link inteligente e as entradas dos grupos de WhatsApp.',
+    paraQueServe: 'Ter uma estimativa de quanto custa cada pessoa que entra no grupo enquanto o anúncio roda.',
+    exemplo: 'A campanha "Black Friday" usa o link /bf e o grupo Ofertas BR, de 20 a 27/11. Você lança R$ 100 de gasto, entraram 200 pessoas no grupo nesses dias: cerca de R$ 0,50 por entrada.',
+    aviso: 'É estimativa, não medição: o WhatsApp não informa por onde a pessoa chegou, então toda entrada do grupo no período é contada, venha do anúncio ou não.',
   },
   monitoramento: {
     oQueE: 'Entradas, saídas e crescimento de cada grupo de WhatsApp, dia a dia.',

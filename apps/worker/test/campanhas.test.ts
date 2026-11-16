@@ -150,6 +150,18 @@ describe('R4 — lançar gasto', () => {
     expect(d.resumo.serie.map((p: Json) => p.gasto_centavos)).toEqual([0, 500, 0]);
   });
 
+  it('cada campanha soma só os próprios lançamentos', async () => {
+    const t = await mundo();
+    const um = (await t.criar()).corpo.campanha.id;
+    const dois = (await t.criar({ name: 'Outra' })).corpo.campanha.id;
+    await t.json(A, 'POST', `/campanhas/${um}/gastos`, { amount_cents: 1000 });
+    await t.json(A, 'POST', `/campanhas/${dois}/gastos`, { amount_cents: 250 });
+    expect((await t.json(A, 'GET', `/campanhas/${um}`)).corpo.resumo.gasto_centavos).toBe(1000);
+    expect((await t.json(A, 'GET', `/campanhas/${dois}`)).corpo.resumo.gasto_centavos).toBe(250);
+    const lista = (await t.json(A, 'GET', '/campanhas')).corpo.campanhas;
+    expect(Object.fromEntries(lista.map((c: Json) => [c.name, c.resumo.gasto_centavos]))).toEqual({ 'Black Friday': 1000, Outra: 250 });
+  });
+
   it('recusa quebrado, texto, zero, negativo, teto, dia fora do período e dia futuro; nada é gravado', async () => {
     const t = await mundo();
     const id = (await t.criar({ ends_on: '2026-11-30' })).corpo.campanha.id; // hoje é 20/11
