@@ -1,15 +1,14 @@
 import { LIMITE_LEGENDA_TELEGRAM, TEMPLATES_PRONTOS, VARIAVEIS, renderizarTodas, ofertaDePreview, type Marketplace } from '@intelligentflow/core';
-import { AlertTriangle, Eye, EyeOff, Lock } from 'lucide-react';
+import { AlertTriangle, Eye, EyeOff } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import type { EstadoForm } from './estadoForm';
 import { PreviewTemplate } from './PreviewTemplate';
 
-/** Seções 7 e 8 do formulário: template da mensagem (+ imagem) e IA de copies. */
+/** Seção do formulário: template da mensagem e imagem. */
 export function SecaoTemplate({ f, set }: { f: EstadoForm; set: (p: Partial<EstadoForm>) => void }) {
   const area = useRef<HTMLTextAreaElement>(null);
   const [preview, setPreview] = useState(true);
@@ -107,34 +106,17 @@ export function SecaoTemplate({ f, set }: { f: EstadoForm; set: (p: Partial<Esta
 
       <div className="space-y-2">
         <Label>Imagem</Label>
-        <div className="grid gap-2 sm:grid-cols-3">
+        <div className="grid gap-2 sm:grid-cols-2">
           {([
-            ['foto', 'Foto do produto', null],
-            ['card', 'Card IntelligentFlow', 'Fase 5'],
-            ['nenhuma', 'Sem imagem', null],
-          ] as const).map(([valor, rotulo, fase]) => (
-            <label key={valor} className={cn('flex items-center gap-2 rounded-md border px-3 py-2 text-sm', fase ? 'cursor-not-allowed opacity-60' : 'cursor-pointer', f.image_mode === valor && !fase && 'border-primary bg-primary/5')}>
-              <input type="radio" name="image_mode" className="accent-primary" checked={f.image_mode === valor} disabled={!!fase} onChange={() => set({ image_mode: valor })} />
+            ['foto', 'Foto do produto'],
+            ['nenhuma', 'Sem imagem'],
+          ] as const).map(([valor, rotulo]) => (
+            <label key={valor} className={cn('flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm', f.image_mode === valor && 'border-primary bg-primary/5')}>
+              <input type="radio" name="image_mode" className="accent-primary" checked={f.image_mode === valor} onChange={() => set({ image_mode: valor })} />
               <span className="flex-1">{rotulo}</span>
-              {fase && (
-                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                  <Lock className="size-3" /> {fase}
-                </span>
-              )}
             </label>
           ))}
         </div>
-      </div>
-
-      <div className="flex items-start justify-between gap-3 rounded-lg border p-3 opacity-70">
-        <div className="space-y-1">
-          <Label htmlFor="ia-copy">IA para títulos e copies</Label>
-          <p className="text-xs text-muted-foreground">Gera uma mensagem por oferta e reaproveita nos grupos. Seu template continua sendo usado se a IA falhar.</p>
-          <p className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
-            <Lock className="size-3" /> Fase 8
-          </p>
-        </div>
-        <Switch id="ia-copy" checked={false} onChange={() => undefined} disabled aria-label="IA para títulos e copies (Fase 8)" />
       </div>
     </div>
   );

@@ -24,7 +24,7 @@ export function authFalso(banco: BancoFalso, opcoes: { falha?: ResultadoCriarUsu
       const conta = randomUUID();
       banco.linhas('accounts').push({ id: conta, name: p.nome, plan_id: 'trial', trial_ends_at: '2026-11-23T00:00:00Z', created_at: '2026-11-16T12:00:00Z' });
       banco.linhas('account_members').push({ account_id: conta, user_id: id, role: 'owner' });
-      if (!opcoes.semAceiteNoGatilho && ['2026-11-14', '2026-11-16', '2026-11-17'].includes(p.termsVersion ?? '')) {
+      if (!opcoes.semAceiteNoGatilho && ['2026-11-14', '2026-11-16', '2026-11-17', '2026-11-18'].includes(p.termsVersion ?? '')) {
         banco.linhas('terms_acceptances').push({ account_id: conta, user_id: id, terms_version: p.termsVersion });
       }
       return { ok: true, id };

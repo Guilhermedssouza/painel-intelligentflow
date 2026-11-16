@@ -3,7 +3,7 @@
 // A conta A é a do administrador (Dono). A conta B é o cliente (plano Básico com vencimento).
 
 import { randomUUID } from 'node:crypto';
-import { VERSAO_TERMOS } from '@intelligentflow/core';
+import { MENSAGEM_LICENCA_INVALIDA, VERSAO_TERMOS } from '@intelligentflow/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AdminAuth, ResultadoCriarUsuario } from '../src/admin/auth';
 import { hashLicenca } from '../src/licencas/hash';
@@ -31,7 +31,7 @@ function montar(opcoes: { falha?: ResultadoCriarUsuario; semAceiteNoGatilho?: bo
   ref.auth = authFalso(c.banco, opcoes);
   c.banco.linhas('platform_admins').push({ user_id: A.user });
   c.banco.linhas('plans').push(
-    { id: 'premium', name: 'Premium', active: true, max_groups: null, max_marketplaces: null, max_dispatches_day: null, min_interval_min: 15, features: ['transmissao', 'monitoramento', 'ia', 'links', 'paginas_ponte', 'campanhas'] },
+    { id: 'premium', name: 'Premium', active: true, max_groups: null, max_marketplaces: null, max_dispatches_day: null, min_interval_min: 15, features: ['transmissao', 'monitoramento', 'links', 'paginas_ponte', 'campanhas'] },
     { id: 'cortesia', name: 'Cortesia', active: true, max_groups: null, max_marketplaces: null, max_dispatches_day: null, min_interval_min: 15, features: [] },
   );
   const contaA = c.banco.linhas('accounts').find((l) => l.id === A.conta)!;
@@ -366,14 +366,14 @@ describe('R5 resgate duplo simultâneo', () => {
 });
 
 describe('R6 renovação logado', () => {
-  it('vencimento futuro: soma os dias a ele e troca o plano pelo da licença', async () => {
+  it('vencimento futuro, MESMO plano: soma os dias a ele e o plano continua', async () => {
     const t = montar({ vencimentoB: '2026-12-01' });
     t.contaDe(B.conta).trial_ends_at = '2026-11-20T00:00:00Z'; // fim do teste antigo não pode sobrar numa conta paga
-    const l = (await t.gerar({ plano: 'premium', dias: 30 })).corpo.licenca;
+    const l = (await t.gerar({ plano: 'basico', dias: 30 })).corpo.licenca;
     const r = await t.resgatar(B, l);
     expect(r.status).toBe(200);
-    expect(t.contaDe(B.conta)).toMatchObject({ plan_id: 'premium', plan_expires_on: '2026-12-31', trial_ends_at: null });
-    expect((await json(r)).assinatura).toMatchObject({ estado: 'ativa', vencimento: '2026-12-31', plano: 'Premium' });
+    expect(t.contaDe(B.conta)).toMatchObject({ plan_id: 'basico', plan_expires_on: '2026-12-31', trial_ends_at: null });
+    expect((await json(r)).assinatura).toMatchObject({ estado: 'ativa', vencimento: '2026-12-31', plano: 'Básico' });
     const log = t.banco.linhas('admin_log').find((x) => x.action === 'resgatar_licenca')!;
     expect(log).toMatchObject({ actor_user_id: B.user, target_account_id: B.conta });
     expect(log.detail).toMatchObject({ de: '2026-12-01', para: '2026-12-31', origem: 'renovacao' });
@@ -383,7 +383,8 @@ describe('R6 renovação logado', () => {
       const t = montar({ vencimentoB: venc });
       const l = (await t.gerar({ dias: 30 })).corpo.licenca;
       expect((await t.resgatar(B, l)).status).toBe(200);
-      expect(t.contaDe(B.conta).plan_expires_on).toBe('2026-12-16');
+      // licença de OUTRO plano (premium sobre básico) vale porque o vencimento já passou; conta de hoje
+      expect(t.contaDe(B.conta)).toMatchObject({ plan_id: 'premium', plan_expires_on: '2026-12-16' });
     }
   });
   it('conta sem vencimento (sem prazo) passa a ter prazo: hoje + dias', async () => {
@@ -411,11 +412,179 @@ describe('R7 duas licenças ao mesmo tempo na mesma conta: nenhum dia se perde',
   it('30 + 10 dias sobre o vencimento de 01/12 = 10/01', async () => {
     for (let i = 0; i < 5; i++) {
       const t = montar({ vencimentoB: '2026-12-01' });
-      const a = (await t.gerar({ dias: 30 })).corpo.licenca;
-      const b = (await t.gerar({ dias: 10 })).corpo.licenca;
+      const a = (await t.gerar({ plano: 'basico', dias: 30 })).corpo.licenca;
+      const b = (await t.gerar({ plano: 'basico', dias: 10 })).corpo.licenca;
       const [r1, r2] = await Promise.all([t.resgatar(B, a), t.resgatar(B, b)]);
       expect([r1.status, r2.status]).toEqual([200, 200]);
       expect(t.contaDe(B.conta).plan_expires_on).toBe('2027-01-10');
+    }
+  });
+});
+
+describe('E licença de plano diferente só vale depois do vencimento (item 5a)', () => {
+  const MSG = 'Você ainda tem o plano Básico ativo até 01/12. Use esta licença depois dessa data.';
+  /** Quantas vezes o worker abriu a tabela `license_keys` durante `fn`: 1 = só a leitura prévia (nada reivindicado nem devolvido). */
+  const acessosAsLicencas = async (t: ReturnType<typeof montar>, fn: () => Promise<unknown>) => {
+    const original = t.banco.from.bind(t.banco);
+    let n = 0;
+    t.banco.from = ((tabela: string) => (tabela === 'license_keys' && n++, original(tabela))) as typeof t.banco.from;
+    await fn();
+    t.banco.from = original;
+    return n;
+  };
+  const intacta = (t: ReturnType<typeof montar>) => {
+    expect(t.licencas()[0]!.redeemed_at ?? null).toBeNull();
+    expect(t.licencas()[0]!.redeemed_account_id ?? null).toBeNull();
+  };
+
+  it('plano diferente ANTES do vencimento: 409 com a mensagem, a conta não muda e a licença NÃO é gasta', async () => {
+    const t = montar({ vencimentoB: '2026-12-01' });
+    const l = (await t.gerar({ plano: 'premium', dias: 30 })).corpo.licenca;
+    let r!: Response;
+    // Só UM acesso à tabela de licenças (a leitura prévia): a licença nem chega a ser reivindicada e devolvida.
+    expect(await acessosAsLicencas(t, async () => void (r = await t.resgatar(B, l)))).toBe(1);
+    expect(r.status).toBe(409);
+    expect(await json(r)).toEqual({ ok: false, erro: MSG });
+    expect(t.contaDe(B.conta)).toMatchObject({ plan_id: 'basico', plan_expires_on: '2026-12-01' });
+    intacta(t);
+    expect(t.banco.linhas('admin_log').filter((x) => x.action === 'resgatar_licenca')).toHaveLength(0);
+  });
+
+  it('a mesma licença recusada continua valendo: depois do vencimento ela é aceita, conta de hoje e troca o plano', async () => {
+    const t = montar({ vencimentoB: '2026-12-01' });
+    const l = (await t.gerar({ plano: 'premium', dias: 30, valida_ate: '2027-01-31' })).corpo.licenca;
+    expect((await t.resgatar(B, l)).status).toBe(409);
+    t.avancar(20 * 24 * 3600_000); // 06/12: o plano básico venceu em 01/12
+    const r = await t.resgatar(B, l);
+    expect(r.status).toBe(200);
+    expect(t.contaDe(B.conta)).toMatchObject({ plan_id: 'premium', plan_expires_on: '2027-01-05' });
+    expect(t.licencas()[0]!.redeemed_account_id).toBe(B.conta);
+  });
+
+  it('plano MENOR antes do vencimento também recusa (não rebaixa)', async () => {
+    const t = montar({ vencimentoB: '2026-12-01' });
+    Object.assign(t.contaDe(B.conta), { plan_id: 'premium' });
+    const l = (await t.gerar({ plano: 'basico' })).corpo.licenca;
+    const r = await t.resgatar(B, l);
+    expect(r.status).toBe(409);
+    expect((await json(r)).erro).toBe('Você ainda tem o plano Premium ativo até 01/12. Use esta licença depois dessa data.');
+    expect(t.contaDe(B.conta).plan_id).toBe('premium');
+    intacta(t);
+  });
+
+  it('LIMITE do dia: vencimento = hoje (último dia de acesso) recusa; vencimento = ontem aceita', async () => {
+    const hoje = montar({ vencimentoB: '2026-11-16' });
+    const l1 = (await hoje.gerar({ plano: 'premium' })).corpo.licenca;
+    const r1 = await hoje.resgatar(B, l1);
+    expect(r1.status).toBe(409);
+    expect((await json(r1)).erro).toContain('ativo até 16/11');
+    expect(hoje.contaDe(B.conta).plan_id).toBe('basico');
+    intacta(hoje);
+    const ontem = montar({ vencimentoB: '2026-11-15' });
+    const l2 = (await ontem.gerar({ plano: 'premium' })).corpo.licenca;
+    expect((await ontem.resgatar(B, l2)).status).toBe(200);
+    expect(ontem.contaDe(B.conta)).toMatchObject({ plan_id: 'premium', plan_expires_on: '2026-12-16' });
+  });
+
+  it('virada do dia em Brasília: 23:59 do dia do vencimento ainda recusa; 00:00 do dia seguinte aceita', async () => {
+    const antes = montar({ vencimentoB: '2026-11-16' });
+    antes.avancar(Date.parse('2026-11-17T02:59:59Z') - Date.parse('2026-11-16T15:00:00Z')); // 23:59:59 de 16/11 em Brasília
+    expect((await antes.resgatar(B, (await antes.gerar({ plano: 'premium' })).corpo.licenca)).status).toBe(409);
+    const depois = montar({ vencimentoB: '2026-11-16' });
+    depois.avancar(Date.parse('2026-11-17T03:00:00Z') - Date.parse('2026-11-16T15:00:00Z')); // 00:00:00 de 17/11
+    expect((await depois.resgatar(B, (await depois.gerar({ plano: 'premium' })).corpo.licenca)).status).toBe(200);
+  });
+
+  it('MESMO plano antes do vencimento continua somando, inclusive no último dia', async () => {
+    const t = montar({ vencimentoB: '2026-11-16' });
+    const l = (await t.gerar({ plano: 'basico', dias: 30 })).corpo.licenca;
+    expect((await t.resgatar(B, l)).status).toBe(200);
+    expect(t.contaDe(B.conta)).toMatchObject({ plan_id: 'basico', plan_expires_on: '2026-12-16' });
+  });
+
+  it('conta sem vencimento (teste gratuito): qualquer plano vale, a partir de hoje', async () => {
+    const t = montar({ vencimentoB: null });
+    Object.assign(t.contaDe(B.conta), { plan_id: 'trial' });
+    expect((await t.resgatar(B, (await t.gerar({ plano: 'profissional', dias: 10 })).corpo.licenca)).status).toBe(200);
+    expect(t.contaDe(B.conta)).toMatchObject({ plan_id: 'profissional', plan_expires_on: '2026-11-26' });
+  });
+
+  it('licença inválida continua com a resposta genérica (não vira "plano ainda ativo")', async () => {
+    const t = montar({ vencimentoB: '2026-12-01' });
+    const r = await t.resgatar(B, 'IF-AAAAA-AAAAA-AAAAA-AAAAA');
+    expect(r.status).toBe(400);
+    expect((await json(r)).erro).toBe(MENSAGEM_LICENCA_INVALIDA);
+  });
+
+  it('a recusa não conta como uso: duas tentativas seguidas dão a MESMA resposta e a licença segue livre', async () => {
+    const t = montar({ vencimentoB: '2026-12-01' });
+    const l = (await t.gerar({ plano: 'premium' })).corpo.licenca;
+    const a = await corpoEStatus(await t.resgatar(B, l));
+    const b = await corpoEStatus(await t.resgatar(B, l));
+    expect(a).toBe(b);
+    intacta(t);
+  });
+
+  it('CORRIDA depois da leitura: a conta é renovada entre a leitura e a reivindicação — a regra recusa DENTRO da gravação e a licença é DEVOLVIDA', async () => {
+    // Conta vencida: a leitura prévia deixa passar uma licença de outro plano. Entre a leitura e a reivindicação, outra
+    // renovação (mesmo plano) põe o vencimento no futuro.
+    const t = montar({ vencimentoB: '2026-11-10' });
+    const l = (await t.gerar({ plano: 'premium', dias: 30 })).corpo.licenca;
+    const original = t.banco.from.bind(t.banco);
+    let chamadas = 0;
+    t.banco.from = ((tabela: string) => {
+      if (tabela === 'license_keys' && ++chamadas === 2) t.contaDe(B.conta).plan_expires_on = '2026-12-20'; // 2ª leitura = a reivindicação
+      return original(tabela);
+    }) as typeof t.banco.from;
+    const r = await t.resgatar(B, l);
+    expect(r.status).toBe(409);
+    expect((await json(r)).erro).toBe('Você ainda tem o plano Básico ativo até 20/12. Use esta licença depois dessa data.');
+    expect(chamadas).toBeGreaterThanOrEqual(3); // leitura, reivindicação e a devolução
+    expect(t.contaDe(B.conta)).toMatchObject({ plan_id: 'basico', plan_expires_on: '2026-12-20' });
+    intacta(t); // reivindicada e DEVOLVIDA: redeemed_at e a conta voltaram a nulo
+    expect(t.licencas()[0]!.revoked_at ?? null).toBeNull();
+  });
+
+  it('o plano da conta muda entre a leitura e a gravação (ex.: ajuste do administrador): a gravação não passa por cima, a regra é refeita e a licença é devolvida', async () => {
+    const t = montar({ vencimentoB: '2026-12-01' });
+    const l = (await t.gerar({ plano: 'basico', dias: 30 })).corpo.licenca; // mesmo plano da conta no começo
+    const original = t.banco.from.bind(t.banco);
+    t.banco.from = ((tabela: string) => {
+      const q = original(tabela) as unknown as { update: (...a: unknown[]) => unknown };
+      if (tabela !== 'accounts') return q;
+      const update = q.update.bind(q);
+      // o administrador troca o plano no instante em que a renovação vai gravar
+      q.update = (...a: unknown[]) => ((t.contaDe(B.conta).plan_id = 'premium'), update(...a));
+      return q;
+    }) as unknown as typeof t.banco.from;
+    const r = await t.resgatar(B, l);
+    expect(r.status).toBe(409);
+    expect((await json(r)).erro).toBe('Você ainda tem o plano Premium ativo até 01/12. Use esta licença depois dessa data.');
+    expect(t.contaDe(B.conta)).toMatchObject({ plan_id: 'premium', plan_expires_on: '2026-12-01' });
+    intacta(t);
+  });
+
+  it('duas licenças de planos diferentes ao mesmo tempo numa conta vencida: uma vale, a outra é recusada e continua disponível', async () => {
+    for (let i = 0; i < 5; i++) {
+      const t = montar({ vencimentoB: '2026-11-10' });
+      const a = (await t.gerar({ plano: 'premium', dias: 30 })).corpo.licenca;
+      const b = (await t.gerar({ plano: 'profissional', dias: 30 })).corpo.licenca;
+      const [r1, r2] = await Promise.all([t.resgatar(B, a), t.resgatar(B, b)]);
+      expect([r1.status, r2.status].sort()).toEqual([200, 409]);
+      const usadas = t.licencas().filter((l) => l.redeemed_at);
+      expect(usadas).toHaveLength(1); // a recusada NÃO ficou usada
+      const vencedor = usadas[0]!;
+      expect(t.contaDe(B.conta)).toMatchObject({ plan_id: vencedor.plan_id, plan_expires_on: '2026-12-16' });
+    }
+  });
+
+  it('resgate duplo simultâneo da MESMA licença de outro plano (conta vencida): um só vencedor, uma só renovação', async () => {
+    for (let i = 0; i < 5; i++) {
+      const t = montar({ vencimentoB: '2026-11-10' });
+      const l = (await t.gerar({ plano: 'premium', dias: 30 })).corpo.licenca;
+      const [r1, r2] = await Promise.all([t.resgatar(B, l), t.resgatar(B, l)]);
+      expect([r1.status, r2.status].sort()).toEqual([200, 400]);
+      expect(t.contaDe(B.conta)).toMatchObject({ plan_id: 'premium', plan_expires_on: '2026-12-16' });
     }
   });
 });
@@ -528,7 +697,9 @@ describe('R3b caminhos de falha: a licença não vaza no log e o cliente não pe
     t.banco.tabelas.accounts = t.banco.linhas('accounts').filter((a) => a.id !== B.conta);
     const r = await t.resgatar(B, l);
     expect(r.status).toBe(503);
-    expect(t.licencas()[0]).toMatchObject({ redeemed_at: null, redeemed_account_id: null });
+    // a conta nem foi lida: a licença nem foi tocada
+    expect(t.licencas()[0]!.redeemed_at ?? null).toBeNull();
+    expect(t.licencas()[0]!.redeemed_account_id ?? null).toBeNull();
   });
 });
 

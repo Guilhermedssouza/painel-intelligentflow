@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   FILTROS_PADRAO,
   grupoNovo,
+  soSaiAprovado,
   filtrosDoGrupo,
   padroesDeFiltroPorLojas,
   validarGrupo,
@@ -156,13 +157,27 @@ describe('validarGrupo (servidor e painel)', () => {
     expect(erros(valido({ marketplaces: ['mercadolivre', 'shopee'] }), c)).toEqual([]);
   });
 
-  it('ml_require_approval: padrão true (semi-automático), aceita false e recusa não-booleano', () => {
-    expect(grupoNovo().ml_require_approval).toBe(true);
-    const sem = validarGrupo(valido(), ctx());
-    expect(sem.ok && sem.dados.ml_require_approval).toBe(true);
+  it('ml_require_approval: grupo NOVO nasce automático (false); true explícito e false explícito valem; não-booleano é recusado', () => {
+    expect(grupoNovo().ml_require_approval).toBe(false);
+    const sem = validarGrupo(valido({ ml_require_approval: undefined }), ctx());
+    expect(sem.ok && sem.dados.ml_require_approval).toBe(false);
+    const on = validarGrupo(valido({ ml_require_approval: true }), ctx());
+    expect(on.ok && on.dados.ml_require_approval).toBe(true);
     const off = validarGrupo(valido({ ml_require_approval: false }), ctx());
     expect(off.ok && off.dados.ml_require_approval).toBe(false);
     expect(erros(valido({ ml_require_approval: 'nao' })).join(' ')).toMatch(/Mercado Livre: exigir aprovação inválido/);
+  });
+
+  it('o padrão novo não enfraquece a falha segura: coluna ausente ou nula continua EXIGINDO aprovação onde é lida', () => {
+    // O mesmo `!== false` do worker (rodada, avisos) e do core (soSaiAprovado).
+    const exige = (g: { ml_require_approval?: boolean | null }) => g.ml_require_approval !== false;
+    expect(exige({})).toBe(true);
+    expect(exige({ ml_require_approval: null })).toBe(true);
+    expect(exige({ ml_require_approval: true })).toBe(true);
+    expect(exige({ ml_require_approval: false })).toBe(false);
+    expect(soSaiAprovado({ ml_require_approval: null }, { marketplace: 'mercadolivre' })).toBe(true);
+    expect(soSaiAprovado({}, { marketplace: 'mercadolivre' })).toBe(true);
+    expect(soSaiAprovado({ ml_require_approval: false }, { marketplace: 'mercadolivre', ml_catalog: false })).toBe(false);
   });
 
   it('corpo que não é objeto', () => {

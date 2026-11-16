@@ -302,6 +302,9 @@ Aceite da Fase 4:
 - [ ] Desligar o WhatsApp gera aviso crítico em até 5 min. — código e teste com Evolution falsa prontos em 07/10/2026; falta o número de WhatsApp.
 
 ## Fase 5 — Produção, Disparar, Convite automático, card de imagem
+
+> **Card de imagem: fora do escopo, talvez no futuro (versão leve, sem Chromium).** Decisão do dono de 16/11/2026 (item 5a). A opção "Card IntelligentFlow" saiu do formulário do grupo, a linha de Playwright saiu da stack do `CLAUDE.md`, e nenhum plano ou tela promete card. As menções a card e Playwright nesta fase abaixo são histórico, não pendência.
+
 **Fase 5 reduzida — feita em 20/10/2026 (código e testes; telas só com build e typecheck, sem navegador contra o worker real):**
 - [x] **Disparar por URL (AliExpress e Shopee).** `POST /manual/lookup` e `POST /manual/queue` (`apps/worker/src/manual/rotas.ts`). `identificarProduto` (core, pura, testada) extrai loja e id **só de endereço completo** (AliExpress `/item/<id>.html`; Shopee `/product/<shop>/<item>` e `-i.<shop>.<item>`); link curto, página que não é de produto e lojas sem `buscarPorId` respondem "ainda não suportado; cole o endereço completo da página do produto" — **nenhum redirecionamento é seguido**. O servidor refaz a busca (`buscarPorId`) ao enfileirar: preço, título, imagem e link nunca vêm do navegador; só cupom e texto da mensagem são editáveis. Cria um item por grupo (`source = 'disparo_manual'`, já permitido pelo banco); "Disparar agora" envia pelo MESMO caminho do "Enviar agora" (`reivindicarItem` + `processarEnvio`, um envio manual por vez por conta, compartilhado com `/queue/:id/send`). Os filtros do grupo não se aplicam (quem cola escolheu o produto); o dedupe por destino do envio continua valendo (destino que já recebeu fica "pulado"). Só entram grupos que incluem a loja do produto.
 - [x] **Produção básica.** Uma coluna por grupo com os próximos 5 itens pendentes, cada um renderizado como vai sair (foto + texto, aba TG/WA), com editar texto (`/queue/:id/texto`), remover e **pular** (`POST /queue/:id/pular`: `pendente/aprovado → pulado`, "Voltar à fila" desfaz; usa o status `pulado` que já existia — **sem migration**). A automação só pega `pendente/aprovado`, então item pulado sai da vez sem ser apagado.
@@ -935,3 +938,93 @@ Não existe tela pedindo o aceite a quem já tem conta, nem novo aceite quando a
 - **Rótulo da licença é dado pessoal:** é o nome do cliente digitado pelo dono, fica em `license_keys` e `admin_log` e **sobrevive à exclusão da conta**. A Privacidade agora diz isso. Se o dono quiser que suma com a conta, muda o código e o texto.
 - **"Sem renovação automática"** vale até o item de cobrança (Mercado Pago, adiante) existir; o texto terá de mudar de novo.
 - Texto **não revisado por advogado**.
+
+## Item 5a: fora do produto (Meta Ads, Visão Business, IA, card de imagem), ML automático por padrão, licença de outro plano e reembolso — 16/11/2026
+
+Um PR, commits por letra (A a F). Migrations novas usam o próximo número livre: B = `0027`, D = `0028`, F = `0029` (a 0026 é a última aplicada).
+
+**O que contesto no pedido (antes de codar):**
+- **D: mudar o padrão da validação (core, ~linha 408) tem um efeito colateral.** `POST /groups/:id` é substituição completa e o validador usa o padrão quando o campo vem **ausente**. Com padrão `false`, uma edição que não mande `ml_require_approval` (cliente antigo, API) **tornaria automático um grupo existente que exige aprovação**, na direção insegura. O painel sempre manda o campo, mas "NÃO altere grupos existentes" exige travar isso: na edição, o worker preenche o campo ausente com o valor que o grupo já tem. Teste no worker.
+- **E: plano diferente só depois do vencimento impede o "upgrade no meio do período"** (Básico com 20 dias → comprar Premium: a licença Premium só vale depois do vencimento). É consequência direta da regra pedida, que também fecha a brecha. Quem quiser subir antes fala com o dono, que ajusta à mão na Administração. Decisão do dono, registrada aqui.
+- **E: conta sem vencimento e que não é owner/cortesia** (teste gratuito e contas pagas ainda sem data): "o vencimento passou" nunca acontece. Se recusar plano diferente, o teste gratuito nunca poderia virar plano pago. **Decisão minha:** sem vencimento = nada a proteger, qualquer plano vale e conta a partir de hoje (como hoje). Data malformada conta como vencida (a conta já está bloqueada, a licença é a saída).
+- **F: "7 dias corridos a partir da COMPRA"**: o sistema **não registra a data da compra** (a licença só guarda quando foi gerada e quando foi resgatada). A conferência da data é do dono, pelo WhatsApp. Não há como o código provar o prazo.
+- **F: "passados os 7 dias, não há reembolso"** dito sem ressalva pode ser lido como exclusão de direitos que a lei garante de qualquer jeito (defeito do serviço, CDC arts. 18 e 20). Escrevo como pedido e **não** acrescento ressalva por conta própria; fica como risco para o dono (texto não revisado por advogado).
+- **C:** `image_mode` valia `foto`, `card` ou `nenhuma`. Só `foto` e `nenhuma` são aceitos hoje (o validador recusa `card`; o formulário já mapeia `card` para `foto`). Tirar a opção da tela não muda envio nenhum. O check do banco continua aceitando `card` (não mexo em coluna).
+- **B:** a tela de grupo ainda tem um interruptor desligado "IA para títulos e copies (Fase 8)". Isso também promete IA numa tela; tiro junto (o validador continua recusando `ai_copy: true`).
+
+**Critérios de aceite (escritos antes do código).**
+
+(A) Meta Ads e Visão Business
+- A1. Nenhum item do menu aponta para `/meta-ads` ou `/visao-business`. O menu continua com 17 itens (era 19).
+- A2. `/meta-ads` e `/visao-business` redirecionam para `/campanhas` (substituindo o histórico).
+- A3. Pixel da Meta da Página Ponte intocado. Tabelas `meta_ad_accounts` e `meta_ad_spend` intocadas (nenhuma migration as toca).
+
+(B) Planos
+- B1. A migration 0027 tira `ia`, `meta_ads` e `business` de `plans.features` de todos os planos, sem tocar nos outros recursos nem em outras colunas; roda duas vezes sem mudar nada. Não há check/constraint que liste recursos (confirmado): nada a ajustar nele.
+- B2. Teste SQL: depois das migrations, nenhum plano lista os três; `transmissao`, `monitoramento`, `links`, `paginas_ponte` e `campanhas` continuam onde estavam.
+- B3. `PlanFeature` e `PLANO_MINIMO` (core) perdem os três. A tela de Planos não cita IA, Meta Ads nem Business; as explicações (`explicacoes.ts`) e o formulário de grupo também não.
+- B4. Teste de texto no core varre `Planos.tsx`, `explicacoes.ts`, `menu.ts` e `SecaoTemplate.tsx` e falha se aparecer IA/Meta Ads/Visão Business/Business como promessa.
+
+(C) Card de imagem
+- C1. `SecaoTemplate.tsx` só oferece "Foto do produto" e "Sem imagem". Envio de foto (`image_mode === 'foto'` na fila e no pipeline) **não muda**; teste existente continua passando.
+- C2. Linha "Render de card de imagem | Playwright" sai da tabela de stack do `CLAUDE.md`; `docs/03-FASES.md` marca card como "fora do escopo, talvez no futuro (versão leve, sem Chromium)". Nenhum plano ou tela promete card.
+
+(D) ML automático por padrão
+- D1. `grupoNovo().ml_require_approval === false`; validação sem o campo, em **criação**, dá `false`; `true` explícito continua `true`.
+- D2. Migration 0028: `alter column ml_require_approval set default false`. **Não** roda `update`: grupos existentes ficam como estão (teste SQL: linha antiga com `true` continua `true`).
+- D3. Worker e core (`!== false`): intocados. `null`/ausente continua exigindo aprovação (teste).
+- D4. Edição sem o campo **mantém** o valor atual do grupo (teste no worker, com `true` e com `false`).
+- D5. O formulário mostra o interruptor como freio opcional; o aviso vira texto informativo curto ("o preço vem do marketplace e pode diferir da página"). Descarte de catálogo e intervalo de coleta do ML intocados.
+
+(E) Licença de plano diferente
+- E1. Core: `decidirRenovacao` puro. Mesmo plano: soma ao vencimento (ou a partir de hoje se já passou). Plano diferente: só se `vencimento < hoje` (o último dia de acesso é o próprio vencimento); no dia do vencimento **recusa**, no dia seguinte **aceita**. Sem vencimento: aceita, a partir de hoje. Data malformada: aceita. Conta owner/cortesia: segue recusando como hoje.
+- E2. Mensagem: "Você ainda tem o plano X ativo até DD/MM. Use esta licença depois dessa data." (X = nome do plano da conta).
+- E3. Worker: recusa **antes** de reivindicar (a licença nem é tocada) e responde 409 com a mensagem. Se a conta renovar em paralelo e mudar o quadro **depois** da reivindicação, a decisão é refeita dentro da gravação e a licença é **devolvida** (`redeemed_at` volta a nulo).
+- E4. Depois do vencimento (carência ou bloqueio), licença de qualquer plano vale, conta a partir de hoje, troca o plano. Cadastro por licença (conta nova) não muda.
+- E5. Resgate duplo simultâneo continua com um só vencedor (testes existentes de concorrência passam; novos para os dois caminhos).
+- E6. Mutações nos limites do dia (`<` por `<=`, nos dois lados) e em "mesmo plano" são acusadas.
+- E7. Texto da tela de colar licença: nada fala em troca de plano (conferido; hoje não fala).
+
+(F) Termos '2026-11-18'
+- F1. `VERSAO_TERMOS = '2026-11-18'`; migration 0029 recria `handle_new_user` com o corpo da 0026 e a lista `2026-11-14`, `2026-11-16`, `2026-11-17`, `2026-11-18`; `legal.test.ts` lê a 0029 como a mais nova; impressão digital dos textos atualizada.
+- F2. Reembolso (termos, contato, privacidade): 7 dias corridos a partir da **compra**, art. 49 do CDC, devolução do valor pago; passados, sem reembolso. Nenhuma frase fala em "a partir do resgate".
+- F3. Renovação (Termos, item 7): mesmo plano soma; outro plano só depois do vencimento, o sistema recusa antes sem gastar a licença; some a frase de plano menor.
+- F4. Testes exigem "7 dias corridos" e "compra" no reembolso e proíbem "rebaix" e "plano menor".
+- F5. Registro: o dono decidiu **não** publicar CPF/endereço (pessoa física, contato por WhatsApp); risco do Decreto 7.962/2013, art. 2º, informado. Textos **não** mudam por causa disso.
+- F6. SQL: cadastro com `2026-11-18` grava o aceite com a hora do servidor; versões antigas continuam; `2099-01-01` não grava.
+
+**Não dá para provar aqui (declarado antes):** nenhuma das três migrations no Supabase real (Postgres 17; o teste local é em 16); o que o PostgREST faz com o resgate; o painel publicado; que os textos estão juridicamente certos; que os dados reais de `plans` (que o dono pode ter editado) ficam como esperado depois da 0027 (a migration só tira três valores, mas não vi o banco).
+
+**Feito (16/11/2026; código e testes; nada conferido no Supabase real nem na VPS).**
+
+- [x] **(A)** Meta Ads e Visão Business fora do menu (17 itens); `/meta-ads` e `/visao-business` redirecionam para `/campanhas`; páginas e explicações apagadas. Pixel da Meta da Página Ponte e tabelas `meta_ad_*` intocados.
+- [x] **(B)** Migration `0027_planos_sem_ia_meta_business.sql`; `PlanFeature` e `PLANO_MINIMO` sem os três; Planos sem "IA de copies" e sem "Meta Ads/Business"; o interruptor desligado "IA para títulos e copies (Fase 8)" saiu do formulário do grupo. Não há `supabase/seed` (as sementes são as migrations 0001 e 0017, que continuam como foram aplicadas; a 0027 limpa depois). Admin não referenciava os recursos. `plans.ai_offers_month` fica (coluna sem uso; apagar é irreversível).
+- [x] **(C)** Só a opção "Card IntelligentFlow" saiu de `SecaoTemplate.tsx`; envio da foto (`image_mode = 'foto'`) não mudou. Linha de Playwright fora da stack do `CLAUDE.md`; card marcado "fora do escopo, talvez no futuro (versão leve, sem Chromium)" na Fase 5.
+- [x] **(D)** Migration `0028_ml_automatico_por_padrao.sql` (só o default, sem `update`); `grupoNovo` e a validação em `false`; **edição sem o campo mantém o valor do grupo** (worker); aviso do formulário virou "o preço vem do marketplace e pode diferir do que aparece na página do produto"; o artigo de ajuda do ML deixou de dizer que o semi-automático é o padrão. `!== false` do worker e do core: intocado.
+- [x] **(E)** `decidirRenovacao` (core, pura) + `lerLicencaDisponivel`, `lerPlanoDaConta` e `renovarConta` com a decisão refeita dentro da gravação (worker). Recusa de outro plano antes do vencimento: 409, mensagem do pedido, **a licença nem é reivindicada**. Texto da tela de colar licença: não falava em troca de plano (nada a mudar); `docs/ADMINISTRACAO.md` e a seção 16 do `DEPLOY-VPS.md` atualizados.
+- [x] **(F)** `VERSAO_TERMOS = '2026-11-18'` + migration `0029_termos_versao_2026_11_18.sql` (corpo da 0026, lista com as quatro datas). Reembolso a partir da **compra**; renovação de outro plano só depois do vencimento; sem frase de plano menor. Impressão digital e testes atualizados.
+
+**Decisão do dono registrada (F5): NÃO publicar CPF nem endereço.** O dono vende como pessoa física e o contato é por WhatsApp. O risco do Decreto 7.962/2013, art. 2º (identificação do fornecedor com CPF/CNPJ, endereço físico e eletrônico), **foi informado a ele**. Os textos **não** mudaram por causa disso e nada foi inventado. A pendência "que bloqueia a venda" do item 4b passa a ser **risco aceito pelo dono**, não mais "a preencher".
+
+**Provado.**
+- Core 712 testes (31 novos desde o início do dia: `escopo.test.ts`, `decidirRenovacao`, grupo/ML, textos); worker 984 (+1 pulado, o do pg-boss); typecheck dos quatro pacotes e build do painel passam.
+- SQL em Postgres 16 local, 29 migrations: `02_testes_rls.sql` termina em `RLS OK` (0027: nenhum plano com os três, outros recursos mantidos, `meta_ad_*` existem; 0028: default `false` e `not null`; 0029: cadastro com `2026-11-18` grava o aceite com a hora do servidor e as três versões antigas seguem valendo). A 0027, a 0028 e a 0029 rodam duas vezes. **0028 num banco que já tinha um grupo:** o grupo antigo continua `true`, o novo nasce `false`. `03_licenca_concorrencia.sh`: 40 resgates duplos, 1 com sessão travada e 40 de resgatar × revogar, sempre um vencedor (o SQL da reivindicação não mudou).
+- **Mutações (bug de propósito, o teste tem de falhar), todas acusadas:** `decidirRenovacao` com `>=`→`>` e `>=`→`>= hoje+1` (os dois lados do dia do vencimento), troca de plano sempre falsa, sem tratar data malformada (**esta sobreviveu até eu achar a lacuna e escrever o teste com `lixo`, `9999-99-99` e `2026-13-01`**), sem a recusa de owner/cortesia, soma errada; worker sem a recusa prévia (o teste conta os acessos à tabela de licenças: 1 = só leitura), sem devolver a licença na recusa, sem a decisão dentro da gravação, sem `plan_id` na gravação (achou uma lacuna: o primeiro teste da corrida não a pegava; reescrito para trocar o plano **no instante do `update`**), sem `redeemed_at is null` na reivindicação; D: `grupoNovo` em `true`, validação com padrão `true`, `ml_require_approval === true` no core, edição sem preencher o campo e sem o `?? true`; F: texto do reembolso de volta para "resgate", sem "Passados os 7 dias", sem "sem gastar a licença", de volta a "plano menor"; B/C: "Meta Ads" de volta em Planos, card de volta no formulário; SQL: premium com `ia` e 0029 sem a data nova. **Uma mutação sobrevive e é equivalente:** trocar a licença "inexistente" por um padrão na leitura prévia não muda nada, porque a reivindicação seguinte recusa do mesmo jeito.
+- Chromium (390 e 1366 px, Supabase simulado, worker real com banco em memória): menu sem Meta Ads/Visão Business, as duas rotas caem em `/campanhas`, Planos sem IA/Meta/Business, formulário de grupo com **duas** opções de imagem, sem erro de JavaScript; e o roteiro de telas de licença do item 4a segue passando inteiro.
+
+**NÃO provado.**
+- **As migrations 0027, 0028 e 0029 no Supabase real** (Postgres 17; o teste foi em 16). Não vi a tabela `plans` de produção: se o dono editou os recursos à mão, a 0027 só tira os três nomes, mas não sei o que sobra.
+- **O que o PostgREST faz** com a gravação condicional da renovação (`update … eq(plan_id) eq(plan_expires_on)`): provei com o banco em memória e a lógica equivalente em SQL; o HTTP real não.
+- **Grupo novo criado pelo painel publicado nasce automático**, e o aviso novo do formulário do ML: não abri no navegador (o interruptor só aparece com o ML conectado, e o Supabase simulado não conecta lojas).
+- A corrida da renovação foi provada com um gancho no banco em memória, que força o intervalo entre leitura e gravação; **não** com duas requisições HTTP de verdade contra o Postgres.
+- Os textos legais publicados (`/termos`, `/privacidade`, `/contato`) no navegador; que o texto está **juridicamente** certo (não revisado por advogado).
+- Cadastro real pelo Auth gravando `2026-11-18`.
+
+**Ordem do deploy:** 0027 → 0028 → 0029 → worker → painel. O painel novo sem a 0029 manda `2026-11-18` e o cadastro fica **sem aceite gravado, em silêncio**. Rodar `02_testes_rls.sql` no fim (tem de terminar em `RLS OK`).
+
+**O que contesto (para o dono decidir):**
+- **Não existe mais "subir de plano" por licença no meio do período.** Quem tem Básico com 20 dias e compra Premium só consegue usar a licença depois do vencimento. Se o dono quiser permitir o upgrade, a regra tem de ser outra (por exemplo, converter os dias que sobram), não esta.
+- **O reembolso por data de compra não é conferível pelo sistema.** A licença guarda quando foi gerada e quando foi resgatada, não quando foi vendida. A conferência é da conversa de WhatsApp. Se isso virar disputa, o prazo fica sem prova no sistema; vale gravar a data da venda ao gerar a licença.
+- **"Passados os 7 dias, não há reembolso"** sem ressalva pode ser lido como exclusão de direitos que a lei garante de qualquer jeito (defeito do serviço, CDC arts. 18 e 20). Escrito como pedido, sem ressalva.
+- **Privacidade:** a linha do registro da licença dizia que o registro serve para "conferir o prazo de 7 dias a partir do resgate". Com a compra como marco, o registro do resgate não confere o prazo; troquei por "identificar qual licença foi usada e por qual conta" e apontei o prazo para o Contato.
+- A tela de Planos ainda diz "Teste grátis por 7 dias. Cancele quando quiser." e tem o botão "Assinar (em breve)". O primeiro texto promete um teste que o cadastro por licença não oferece. Não mexi (fora do pedido).

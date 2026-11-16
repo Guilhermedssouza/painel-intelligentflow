@@ -4,11 +4,11 @@
 /**
  * Versão dos documentos = data da última mudança ('AAAA-MM-DD'). É o valor gravado em terms_acceptances.terms_version.
  * Mudou o texto de qualquer um dos três documentos? Troque esta data E crie uma migration nova recriando
- * handle_new_user com a data na lista `versoes_conhecidas` (a mais recente: supabase/migrations/0026_termos_versao_2026_11_17.sql).
+ * handle_new_user com a data na lista `versoes_conhecidas` (a mais recente: supabase/migrations/0029_termos_versao_2026_11_18.sql).
  * Sem a migration o banco não conhece a versão e o cadastro fica sem aceite gravado; o teste legal.test.ts acusa,
  * inclusive quando o texto muda e a data não (impressão digital dos três textos presa à versão).
  */
-export const VERSAO_TERMOS = '2026-11-17';
+export const VERSAO_TERMOS = '2026-11-18';
 
 export interface DocumentoLegal {
   slug: 'termos' | 'privacidade' | 'contato';

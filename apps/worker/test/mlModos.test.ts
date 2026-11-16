@@ -65,9 +65,9 @@ async function montar(ofertasShopee: ReturnType<typeof oferta>[] = []) {
 }
 
 describe('modos do ML por grupo: o que a rodada reserva', () => {
-  it('semi-automático (padrão): ML pendente NÃO sai, ML aprovado sai; Shopee pendente sai', async () => {
+  it('semi-automático (ml_require_approval: true): ML pendente NÃO sai, ML aprovado sai; Shopee pendente sai', async () => {
     const t = await montar();
-    const g = await t.grupo();
+    const g = await t.grupo({ ml_require_approval: true });
     expect(t.banco.linhas('dispatch_groups').find((x) => x.id === g)!.ml_require_approval).toBe(true);
     const mlPend = t.item(g, 'mercadolivre', 'pendente');
     const mlOk = t.item(g, 'mercadolivre', 'aprovado');
@@ -136,7 +136,7 @@ describe('catálogo do ML (7A.6): nunca sai sem conferência', () => {
 
   it('semi-automático não muda: anúncio pendente e catálogo pendente ficam; aprovados saem', async () => {
     const t = await montar();
-    const g = await t.grupo();
+    const g = await t.grupo({ ml_require_approval: true });
     const catPend = t.item(g, 'mercadolivre', 'pendente', 1, true);
     const anuncioPend = t.item(g, 'mercadolivre', 'pendente', 1, false);
     const catOk = t.item(g, 'mercadolivre', 'aprovado', 1, true);
@@ -301,7 +301,7 @@ describe('ML velho e ML garantido na rodada (30/10/2026)', () => {
     await t.rodar(await t.automacao(g, 3));
     expect(t.linha(cat).status).toBe('pendente');
     const t2 = await montar();
-    const g2 = await t2.grupo(); // padrão: ML só aprovado
+    const g2 = await t2.grupo({ ml_require_approval: true }); // ML só aprovado
     for (let i = 0; i < 5; i++) t2.item(g2, 'shopee', 'pendente', 10 - i);
     const mlPend = t2.item(g2, 'mercadolivre', 'pendente', 0.5, false);
     await t2.rodar(await t2.automacao(g2, 3));

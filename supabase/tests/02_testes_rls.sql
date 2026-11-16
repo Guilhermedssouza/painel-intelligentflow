@@ -8,7 +8,7 @@ begin;
 -- Duas contas de teste (o gatilho handle_new_user cria conta, membro e perfil).
 -- 0020: A se cadastra pelo painel (manda a versão dos termos e tenta forjar a data); B é conta criada pela
 -- Administração (sem versão); C manda uma versão que não é data; D e E mandam datas válidas que não são versões
--- publicadas (futura e antiga); F manda a versão de 16/11/2026 (migration 0023); G manda a de 17/11/2026 (migration 0026).
+-- publicadas (futura e antiga); F manda a versão de 16/11/2026 (migration 0023); G manda a de 17/11/2026 (migration 0026); H manda a de 18/11/2026 (migration 0029).
 insert into auth.users (id, email, raw_user_meta_data) values
   ('00000000-0000-4000-a000-00000000000a', 'teste-a@exemplo.invalid', '{"terms_version":"2026-11-14","accepted_at":"2001-01-01T00:00:00Z"}'),
   ('00000000-0000-4000-a000-00000000000b', 'teste-b@exemplo.invalid', '{}'),
@@ -18,7 +18,9 @@ insert into auth.users (id, email, raw_user_meta_data) values
   -- 0023: F aceita a versão publicada em 16/11/2026 (A aceitou a anterior, que continua valendo para quem a leu).
   ('00000000-0000-4000-a000-00000000000f', 'teste-f@exemplo.invalid', '{"terms_version":"2026-11-16"}'),
   -- 0026: G aceita a versão de 17/11/2026 (termos com licença, vencimento, carência e reembolso), tentando forjar a data.
-  ('00000000-0000-4000-a000-000000000010', 'teste-g@exemplo.invalid', '{"terms_version":"2026-11-17","accepted_at":"2001-01-01T00:00:00Z"}');
+  ('00000000-0000-4000-a000-000000000010', 'teste-g@exemplo.invalid', '{"terms_version":"2026-11-17","accepted_at":"2001-01-01T00:00:00Z"}'),
+  -- 0029: H aceita a versão de 18/11/2026 (reembolso a partir da compra; renovação de outro plano só depois do vencimento).
+  ('00000000-0000-4000-a000-000000000011', 'teste-h@exemplo.invalid', '{"terms_version":"2026-11-18","accepted_at":"2001-01-01T00:00:00Z"}');
 
 create temp table t_contas on commit drop as
   select user_id, account_id from account_members
@@ -49,6 +51,9 @@ begin
   if (select count(*) from terms_acceptances where user_id = '00000000-0000-4000-a000-000000000010' and terms_version = '2026-11-17' and accepted_at = now()) <> 1 then raise exception 'FALHOU: cadastro com a versão 2026-11-17 dos termos não gravou o aceite com a hora do servidor (falta a data na lista do gatilho da 0026)'; end if;
   if (select count(*) from terms_acceptances where user_id in ('00000000-0000-4000-a000-00000000000f', '00000000-0000-4000-a000-00000000000a')) <> 2 then raise exception 'FALHOU: a 0026 tirou uma versão antiga da lista (2026-11-14 ou 2026-11-16)'; end if;
   if (select count(*) from account_members where user_id = '00000000-0000-4000-a000-000000000010') <> 1 then raise exception 'FALHOU: o cadastro com a versão 2026-11-17 não criou a conta'; end if;
+  if (select count(*) from terms_acceptances where user_id = '00000000-0000-4000-a000-000000000011' and terms_version = '2026-11-18' and accepted_at = now()) <> 1 then raise exception 'FALHOU: cadastro com a versão 2026-11-18 dos termos não gravou o aceite com a hora do servidor (falta a data na lista do gatilho da 0029)'; end if;
+  if (select count(*) from terms_acceptances where user_id in ('00000000-0000-4000-a000-00000000000f', '00000000-0000-4000-a000-00000000000a', '00000000-0000-4000-a000-000000000010')) <> 3 then raise exception 'FALHOU: a 0029 tirou uma versão antiga da lista (2026-11-14, 2026-11-16 ou 2026-11-17)'; end if;
+  if (select count(*) from account_members where user_id = '00000000-0000-4000-a000-000000000011') <> 1 then raise exception 'FALHOU: o cadastro com a versão 2026-11-18 não criou a conta'; end if;
   if has_function_privilege('anon', 'public.handle_new_user()', 'execute') or has_function_privilege('authenticated', 'public.handle_new_user()', 'execute') then raise exception 'FALHOU: recriar handle_new_user devolveu execute ao navegador'; end if;
   if not (select relrowsecurity from pg_class where oid = 'public.terms_acceptances'::regclass) then raise exception 'FALHOU: terms_acceptances sem RLS'; end if;
   begin
@@ -605,6 +610,40 @@ do $$ begin
   if not found then raise exception 'FALHOU: service_role não grava license_keys'; end if;
 end $$;
 reset role;
+
+-- ===== 0027: planos sem 'ia', 'meta_ads' e 'business' (item 5a) =====
+-- As migrations 0001 e 0017 semeiam esses três nos planos premium, owner e cortesia; depois da 0027 nenhum plano os lista.
+-- Os outros recursos continuam onde estavam.
+reset role;
+do $$ begin
+  if exists (select 1 from plans where features && array['ia','meta_ads','business']::text[]) then
+    raise exception 'FALHOU: algum plano ainda lista ia, meta_ads ou business: %', (select string_agg(id, ',') from plans where features && array['ia','meta_ads','business']::text[]);
+  end if;
+  if not (select features @> array['transmissao','monitoramento','links','paginas_ponte','campanhas']::text[] from plans where id = 'premium') then
+    raise exception 'FALHOU: o plano premium perdeu um recurso que devia manter';
+  end if;
+  if not (select features @> array['transmissao','monitoramento','links','paginas_ponte','campanhas']::text[] from plans where id = 'owner') then
+    raise exception 'FALHOU: o plano owner perdeu um recurso que devia manter';
+  end if;
+  if (select features from plans where id = 'basico') <> '{}' then raise exception 'FALHOU: o plano basico ganhou recurso'; end if;
+  -- as tabelas do Meta não foram apagadas
+  if to_regclass('public.meta_ad_accounts') is null or to_regclass('public.meta_ad_spend') is null then
+    raise exception 'FALHOU: tabela meta_ad_* foi apagada';
+  end if;
+end $$;
+
+-- ===== 0028: ML automático por padrão em grupo NOVO (item 5a, D) =====
+-- Só o default da coluna muda. A coluna segue not null. (Que um grupo antigo com true continua true foi provado à parte,
+-- aplicando a 0028 num banco que já tinha o grupo: este script roda depois de todas as migrations e não vê o "antes".)
+reset role;
+do $$ begin
+  if (select column_default from information_schema.columns where table_schema = 'public' and table_name = 'dispatch_groups' and column_name = 'ml_require_approval') <> 'false' then
+    raise exception 'FALHOU: o default de ml_require_approval não é false';
+  end if;
+  if (select is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'dispatch_groups' and column_name = 'ml_require_approval') <> 'NO' then
+    raise exception 'FALHOU: ml_require_approval aceita nulo';
+  end if;
+end $$;
 
 -- ===== Deslogado (tela de login) =====
 reset role;

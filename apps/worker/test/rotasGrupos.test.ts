@@ -178,3 +178,58 @@ describe('ativar, duplicar e excluir', () => {
     expect(c.ligacoes(id)).toHaveLength(1);
   });
 });
+
+describe('Mercado Livre automático por padrão (item 5a, D)', () => {
+  const semCampo = (extra: Record<string, unknown> = {}) => {
+    const { ml_require_approval: _tirado, ...resto } = corpoGrupo('A', extra) as Record<string, unknown>;
+    return resto;
+  };
+  const gravado = (id: unknown) => c.grupos().find((g) => g.id === id)!;
+
+  it('grupo NOVO sem o campo nasce automático (false)', async () => {
+    const r = await c.pedir(A, 'POST', '/groups', semCampo());
+    expect(r.status).toBe(201);
+    expect(gravado((await corpo(r)).grupo!.id).ml_require_approval).toBe(false);
+  });
+
+  it('grupo novo com true explícito continua exigindo aprovação', async () => {
+    const r = await c.pedir(A, 'POST', '/groups', corpoGrupo('A', { ml_require_approval: true }));
+    expect(gravado((await corpo(r)).grupo!.id).ml_require_approval).toBe(true);
+  });
+
+  it('EDIÇÃO sem o campo mantém true: grupo existente NÃO vira automático', async () => {
+    const criado = await corpo(await c.pedir(A, 'POST', '/groups', corpoGrupo('A', { ml_require_approval: true })));
+    const id = criado.grupo!.id as string;
+    const r = await c.pedir(A, 'POST', `/groups/${id}`, semCampo({ name: 'Renomeado' }));
+    expect(r.status).toBe(200);
+    expect(gravado(id).name).toBe('Renomeado');
+    expect(gravado(id).ml_require_approval).toBe(true);
+  });
+
+  it('EDIÇÃO sem o campo mantém false', async () => {
+    const id = (await corpo(await c.pedir(A, 'POST', '/groups', corpoGrupo('A', { ml_require_approval: false })))).grupo!.id as string;
+    await c.pedir(A, 'POST', `/groups/${id}`, semCampo({ name: 'Outro' }));
+    expect(gravado(id).ml_require_approval).toBe(false);
+  });
+
+  it('EDIÇÃO sem o campo num grupo com valor nulo (coluna ausente) vira true: falha segura', async () => {
+    const id = (await corpo(await c.pedir(A, 'POST', '/groups', corpoGrupo('A', { ml_require_approval: false })))).grupo!.id as string;
+    gravado(id).ml_require_approval = null;
+    await c.pedir(A, 'POST', `/groups/${id}`, semCampo({ name: 'Nulo' }));
+    expect(gravado(id).ml_require_approval).toBe(true);
+  });
+
+  it('EDIÇÃO com o campo explícito vale (o dono ainda pode ligar e desligar o freio)', async () => {
+    const id = (await corpo(await c.pedir(A, 'POST', '/groups', corpoGrupo('A', { ml_require_approval: true })))).grupo!.id as string;
+    await c.pedir(A, 'POST', `/groups/${id}`, corpoGrupo('A', { ml_require_approval: false }));
+    expect(gravado(id).ml_require_approval).toBe(false);
+    await c.pedir(A, 'POST', `/groups/${id}`, corpoGrupo('A', { ml_require_approval: true }));
+    expect(gravado(id).ml_require_approval).toBe(true);
+  });
+
+  it('duplicar copia o valor do original (não usa o padrão novo)', async () => {
+    const id = (await corpo(await c.pedir(A, 'POST', '/groups', corpoGrupo('A', { ml_require_approval: true })))).grupo!.id as string;
+    const r = await c.pedir(A, 'POST', `/groups/${id}/duplicate`, {});
+    expect(gravado((await corpo(r)).grupo!.id).ml_require_approval).toBe(true);
+  });
+});

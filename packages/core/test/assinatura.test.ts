@@ -2,6 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   DIAS_CARENCIA,
+  decidirRenovacao,
+  MENSAGEM_CONTA_SEM_PRAZO,
   formatarDia,
   rotuloEstadoAssinatura,
   textoCarencia,
@@ -182,5 +184,85 @@ describe('textos da tela de assinatura', () => {
     expect(rotuloEstadoAssinatura('ativa', false)).toBe('Em dia');
     expect(rotuloEstadoAssinatura('carencia', false)).toBe('Em carência');
     expect(rotuloEstadoAssinatura('bloqueada', false)).toBe('Bloqueada');
+  });
+});
+
+describe('decidirRenovacao: licença de plano diferente só depois do vencimento (item 5a, E)', () => {
+  const hoje = '2026-11-16';
+  const conta = (vencimento: string | null, planId: string | null = 'premium') => ({ planId, nomePlano: 'Premium', vencimento });
+  const lic = (plano: string, dias = 30) => ({ plano, dias });
+
+  it('MESMO plano soma os dias ao vencimento que ainda não passou', () => {
+    expect(decidirRenovacao(conta('2026-12-01'), lic('premium'), hoje)).toEqual({ ok: true, vencimento: '2026-12-31', trocaPlano: false });
+  });
+
+  it('MESMO plano no último dia (vencimento = hoje): soma ao vencimento, não a partir de hoje + 1', () => {
+    expect(decidirRenovacao(conta('2026-11-16'), lic('premium'), hoje)).toEqual({ ok: true, vencimento: '2026-12-16', trocaPlano: false });
+  });
+
+  it('MESMO plano já vencido (carência ou bloqueio): conta a partir de hoje', () => {
+    expect(decidirRenovacao(conta('2026-11-15'), lic('premium'), hoje)).toEqual({ ok: true, vencimento: '2026-12-16', trocaPlano: false });
+    expect(decidirRenovacao(conta('2026-01-01'), lic('premium'), hoje)).toEqual({ ok: true, vencimento: '2026-12-16', trocaPlano: false });
+  });
+
+  it('plano DIFERENTE antes do vencimento: recusa, com o plano e o dia na mensagem', () => {
+    const r = decidirRenovacao(conta('2026-12-01'), lic('basico'), hoje);
+    expect(r).toEqual({ ok: false, erro: 'Você ainda tem o plano Premium ativo até 01/12. Use esta licença depois dessa data.' });
+  });
+
+  it('plano DIFERENTE (maior ou menor) recusa igual: não dá para subir nem descer no meio do período', () => {
+    expect(decidirRenovacao(conta('2026-12-01', 'basico'), lic('premium'), hoje).ok).toBe(false);
+    expect(decidirRenovacao(conta('2026-12-01', 'premium'), lic('basico'), hoje).ok).toBe(false);
+    expect(decidirRenovacao(conta('2026-12-01', 'profissional'), lic('premium'), hoje).ok).toBe(false);
+  });
+
+  it('LIMITE do dia: no dia do vencimento (último dia de acesso) recusa; no dia seguinte aceita', () => {
+    const noDia = decidirRenovacao(conta('2026-11-16'), lic('basico'), hoje);
+    expect(noDia).toEqual({ ok: false, erro: 'Você ainda tem o plano Premium ativo até 16/11. Use esta licença depois dessa data.' });
+    expect(decidirRenovacao(conta('2026-11-17'), lic('basico'), hoje).ok).toBe(false); // véspera do último dia
+    expect(decidirRenovacao(conta('2026-11-15'), lic('basico'), hoje)).toEqual({ ok: true, vencimento: '2026-12-16', trocaPlano: true });
+  });
+
+  it('plano DIFERENTE depois do vencimento (carência e bloqueio): vale, conta de hoje e troca o plano', () => {
+    for (const venc of ['2026-11-15', '2026-11-09', '2026-11-08', '2026-06-01']) {
+      expect(decidirRenovacao(conta(venc), lic('basico', 10), hoje)).toEqual({ ok: true, vencimento: '2026-11-26', trocaPlano: true });
+    }
+  });
+
+  it('o resultado não conta os dias que sobravam do plano antigo (nada de ganhar plano maior com dias do menor)', () => {
+    // 20 dias sobrando no Básico + licença Premium de 30: recusa; não vira Premium até 16/12 + 20.
+    expect(decidirRenovacao(conta('2026-12-06', 'basico'), lic('premium'), hoje).ok).toBe(false);
+  });
+
+  it('sem vencimento (teste gratuito ou conta paga ainda sem data): qualquer plano vale, a partir de hoje', () => {
+    expect(decidirRenovacao(conta(null, 'trial'), lic('basico'), hoje)).toEqual({ ok: true, vencimento: '2026-12-16', trocaPlano: true });
+    expect(decidirRenovacao(conta(null, 'premium'), lic('premium'), hoje)).toEqual({ ok: true, vencimento: '2026-12-16', trocaPlano: false });
+    expect(decidirRenovacao(conta(null, 'basico'), lic('premium'), hoje).ok).toBe(true);
+  });
+
+  it('data malformada (a conta já está bloqueada): aceita, a partir de hoje', () => {
+    expect(decidirRenovacao(conta('2026-02-30'), lic('basico'), hoje)).toEqual({ ok: true, vencimento: '2026-12-16', trocaPlano: true });
+    // texto que ordena DEPOIS de hoje não pode passar por vencimento futuro
+    for (const lixo of ['lixo', '9999-99-99', '2026-13-01']) expect(decidirRenovacao(conta(lixo), lic('basico'), hoje)).toEqual({ ok: true, vencimento: '2026-12-16', trocaPlano: true });
+  });
+
+  it('conta owner ou cortesia continua recusando, mesmo plano ou outro, com ou sem data', () => {
+    for (const planId of ['owner', 'cortesia']) {
+      for (const venc of [null, '2026-12-01', '2026-01-01']) {
+        for (const plano of ['basico', 'premium']) {
+          expect(decidirRenovacao(conta(venc, planId), lic(plano), hoje)).toEqual({ ok: false, erro: MENSAGEM_CONTA_SEM_PRAZO });
+        }
+      }
+    }
+  });
+
+  it('sem nome do plano usa o id; sem nenhum dos dois, "atual"', () => {
+    expect(decidirRenovacao({ planId: 'basico', vencimento: '2026-12-01' }, lic('premium'), hoje)).toEqual({ ok: false, erro: expect.stringContaining('plano basico ativo') });
+    expect(decidirRenovacao({ planId: null, vencimento: '2026-12-01' }, lic('premium'), hoje)).toEqual({ ok: false, erro: expect.stringContaining('plano atual ativo') });
+  });
+
+  it('virada de ano e dia 29/02: a data da mensagem e o novo vencimento seguem o calendário', () => {
+    expect(decidirRenovacao(conta('2027-01-05'), lic('basico'), '2026-12-31')).toEqual({ ok: false, erro: 'Você ainda tem o plano Premium ativo até 05/01. Use esta licença depois dessa data.' });
+    expect(decidirRenovacao(conta('2028-02-27'), lic('basico', 2), '2028-02-28')).toEqual({ ok: true, vencimento: '2028-03-01', trocaPlano: true });
   });
 });

@@ -102,7 +102,15 @@ export function rotasGrupos(deps: DepsGrupos): Hono<ComConta> {
     const atual = await grupoDaConta(deps.db, contaId, id);
     if (!atual) return c.json({ ok: false, erro: 'Grupo não encontrado.' }, 404);
     // Loja já ligada no grupo e depois desconectada continua aceita (só a que está sendo adicionada precisa estar conectada).
-    const r = await validar(contaId, await lerCorpo(c.req.raw), atual.marketplaces ?? []);
+    // Edição é substituição completa e o validador usa o padrão do grupo NOVO (ML automático) para campo ausente. Para
+    // não tornar automático, em silêncio, um grupo que exige aprovação, o campo ausente mantém o valor que o grupo já tem
+    // (coluna nula = exige, falha segura).
+    const corpo = await lerCorpo(c.req.raw);
+    const comAtual =
+      corpo && typeof corpo === 'object' && !Array.isArray(corpo) && (corpo as Record<string, unknown>).ml_require_approval === undefined
+        ? { ...(corpo as Record<string, unknown>), ml_require_approval: atual.ml_require_approval ?? true }
+        : corpo;
+    const r = await validar(contaId, comAtual, atual.marketplaces ?? []);
     if (!r.ok) return c.json({ ok: false, erro: r.erros[0], erros: r.erros }, 400);
     const grupo = await atualizarGrupo(deps.db, contaId, id, r.dados, r.destinos, iso());
     return grupo ? c.json({ ok: true, grupo }) : c.json({ ok: false, erro: 'Grupo não encontrado.' }, 404);

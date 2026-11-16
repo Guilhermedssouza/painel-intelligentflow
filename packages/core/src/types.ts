@@ -23,12 +23,9 @@ export type ChannelKind = 'whatsapp' | 'telegram';
 export type PlanFeature =
   | 'transmissao'
   | 'monitoramento'
-  | 'ia'
   | 'links'
   | 'paginas_ponte'
-  | 'meta_ads'
-  | 'campanhas'
-  | 'business';
+  | 'campanhas';
 
 /** Oferta normalizada. Preços sempre em centavos. */
 export interface Offer {

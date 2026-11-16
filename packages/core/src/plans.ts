@@ -4,12 +4,9 @@ import type { PlanFeature } from './types';
 export const PLANO_MINIMO: Record<PlanFeature, string> = {
   transmissao: 'Profissional',
   monitoramento: 'Profissional',
-  ia: 'Profissional',
   links: 'Premium',
   paginas_ponte: 'Premium',
-  meta_ads: 'Premium',
   campanhas: 'Premium',
-  business: 'Premium',
 };
 
 export function temRecurso(features: readonly string[] | null | undefined, recurso: PlanFeature): boolean {

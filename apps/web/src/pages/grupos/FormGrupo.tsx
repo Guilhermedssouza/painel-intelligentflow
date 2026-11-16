@@ -248,7 +248,7 @@ export function FormGrupo({
           )}
         </Secao>
 
-        {/* 7 e 8. Template, imagem e IA */}
+        {/* 7. Template e imagem */}
         <Secao>
           <SecaoTemplate f={f} set={set} />
         </Secao>

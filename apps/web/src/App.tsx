@@ -1,4 +1,4 @@
-import { createBrowserRouter, RouterProvider } from 'react-router';
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router';
 import { AuthProvider } from '@/auth/AuthProvider';
 import { RequireAuth, SomenteDeslogado } from '@/auth/RequireAuth';
 import { AppLayout } from '@/layout/AppLayout';
@@ -17,7 +17,6 @@ import { Historico } from '@/pages/Historico';
 import { PaginaLegal } from '@/pages/Legal';
 import { LinksInteligentes } from '@/pages/LinksInteligentes';
 import { Marketplaces } from '@/pages/Marketplaces';
-import { MetaAds } from '@/pages/MetaAds';
 import { Monitoramento } from '@/pages/Monitoramento';
 import { NaoEncontrada } from '@/pages/NaoEncontrada';
 import { PaginasPonte } from '@/pages/PaginasPonte';
@@ -25,7 +24,6 @@ import { Planos } from '@/pages/Planos';
 import { Producao } from '@/pages/Producao';
 import { Produtos } from '@/pages/Produtos';
 import { Transmissao } from '@/pages/Transmissao';
-import { VisaoBusiness } from '@/pages/VisaoBusiness';
 import { Avisos } from '@/pages/Avisos';
 import { Cadastro } from '@/pages/auth/Cadastro';
 import { Login } from '@/pages/auth/Login';
@@ -63,10 +61,11 @@ const router = createBrowserRouter([
           { path: '/convite-automatico', element: <ConviteAutomatico /> },
           { path: '/disparar', element: <Disparar /> },
           { path: '/transmissao', element: <Transmissao /> },
-          { path: '/visao-business', element: <VisaoBusiness /> },
+          // Telas tiradas do produto (item 5a): quem tinha o endereço salvo cai em Campanhas.
+          { path: '/visao-business', element: <Navigate to="/campanhas" replace /> },
           { path: '/links-inteligentes', element: <LinksInteligentes /> },
           { path: '/paginas-ponte', element: <PaginasPonte /> },
-          { path: '/meta-ads', element: <MetaAds /> },
+          { path: '/meta-ads', element: <Navigate to="/campanhas" replace /> },
           { path: '/campanhas', element: <Campanhas /> },
           { path: '/monitoramento', element: <Monitoramento /> },
           { path: '/historico', element: <Historico /> },
