@@ -32,5 +32,72 @@ do $$ begin
 end $$;
 reset role;
 
+-- ===== H (0031): bônus por chave =====
+do $$
+declare hoje date := (now() at time zone 'America/Sao_Paulo')::date; conta uuid := (select account_id from t4 where user_id = '00000000-0000-4000-a000-0000000000a1');
+begin
+  -- licença: bônus válido (Premium dentro de uma licença Básico) e no limite (bônus = dias)
+  insert into license_keys (key_hash, plan_id, days, label, redeemable_until, bonus_plan_id, bonus_days) values (repeat('5', 64), 'basico', 90, 'com bônus', hoje + 30, 'premium', 30);
+  insert into license_keys (key_hash, plan_id, days, label, redeemable_until, bonus_plan_id, bonus_days) values (repeat('6', 64), 'basico', 90, 'bônus inteiro', hoje + 30, 'profissional', 90);
+  begin insert into license_keys (key_hash, plan_id, days, label, redeemable_until, bonus_plan_id, bonus_days) values (repeat('7', 64), 'basico', 90, 'x', hoje + 30, 'premium', 91); raise exception 'FALHOU: bônus maior que o prazo';
+  exception when check_violation then null; end;
+  begin insert into license_keys (key_hash, plan_id, days, label, redeemable_until, bonus_plan_id, bonus_days) values (repeat('7', 64), 'basico', 90, 'x', hoje + 30, 'premium', 0); raise exception 'FALHOU: bônus de 0 dias';
+  exception when check_violation then null; end;
+  begin insert into license_keys (key_hash, plan_id, days, label, redeemable_until, bonus_plan_id) values (repeat('7', 64), 'basico', 90, 'x', hoje + 30, 'premium'); raise exception 'FALHOU: plano de bônus sem dias';
+  exception when check_violation then null; end;
+  begin insert into license_keys (key_hash, plan_id, days, label, redeemable_until, bonus_days) values (repeat('7', 64), 'basico', 90, 'x', hoje + 30, 10); raise exception 'FALHOU: dias de bônus sem plano';
+  exception when check_violation then null; end;
+  begin insert into license_keys (key_hash, plan_id, days, label, redeemable_until, bonus_plan_id, bonus_days) values (repeat('7', 64), 'basico', 90, 'x', hoje + 30, 'basico', 10); raise exception 'FALHOU: bônus do mesmo plano';
+  exception when check_violation then null; end;
+  begin insert into license_keys (key_hash, plan_id, days, label, redeemable_until, bonus_plan_id, bonus_days) values (repeat('7', 64), 'premium', 90, 'x', hoje + 30, 'basico', 10); raise exception 'FALHOU: bônus de plano inferior';
+  exception when check_violation then null; end;
+  begin insert into license_keys (key_hash, plan_id, days, label, redeemable_until, bonus_plan_id, bonus_days) values (repeat('7', 64), 'premium', 90, 'x', hoje + 30, 'premium', 10); raise exception 'FALHOU: bônus premium sobre premium';
+  exception when check_violation then null; end;
+  begin insert into license_keys (key_hash, plan_id, days, label, redeemable_until, bonus_plan_id, bonus_days) values (repeat('7', 64), 'basico', 90, 'x', hoje + 30, 'cortesia', 10); raise exception 'FALHOU: bônus de plano cortesia';
+  exception when check_violation then null; end;
+  begin insert into license_keys (key_hash, plan_id, days, label, redeemable_until, bonus_plan_id, bonus_days) values (repeat('7', 64), 'basico', 90, 'x', hoje + 30, 'owner', 10); raise exception 'FALHOU: bônus de plano owner';
+  exception when check_violation then null; end;
+
+  -- conta: bônus coerente, e cada incoerência recusada
+  if (select count(*) from accounts where paid_plan_id is not null or bonus_ends_on is not null or bonus_used_at is not null) <> 0 then raise exception 'FALHOU: conta nasceu com bônus'; end if;
+  update accounts set plan_id = 'premium', paid_plan_id = 'basico', bonus_ends_on = hoje + 30, bonus_used_at = now() where id = conta;
+  begin update accounts set paid_plan_id = null where id = conta; raise exception 'FALHOU: aceitou fim do bônus sem plano pago';
+  exception when check_violation then null; end;
+  begin update accounts set bonus_ends_on = null where id = conta; raise exception 'FALHOU: aceitou plano pago sem fim do bônus';
+  exception when check_violation then null; end;
+  begin update accounts set bonus_used_at = null where id = conta; raise exception 'FALHOU: aceitou bônus ativo sem a marca de bônus usado';
+  exception when check_violation then null; end;
+  begin update accounts set plan_id = 'basico' where id = conta; raise exception 'FALHOU: plano do bônus igual ao pago';
+  exception when check_violation then null; end;
+  begin update accounts set plan_id = 'profissional', paid_plan_id = 'premium' where id = conta; raise exception 'FALHOU: bônus de plano inferior ao pago';
+  exception when check_violation then null; end;
+  begin update accounts set plan_id = 'owner' where id = conta; raise exception 'FALHOU: bônus em conta owner';
+  exception when check_violation then null; end;
+  begin update accounts set plan_id = 'cortesia' where id = conta; raise exception 'FALHOU: bônus em conta cortesia';
+  exception when check_violation then null; end;
+  begin update accounts set paid_plan_id = 'trial' where id = conta; raise exception 'FALHOU: plano pago trial em bônus';
+  exception when check_violation then null; end;
+  -- a devolução do plano (o que o job faz): plano pago volta, bônus some, a marca de bônus usado FICA
+  update accounts set plan_id = paid_plan_id, paid_plan_id = null, bonus_ends_on = null where id = conta;
+  if (select bonus_used_at from accounts where id = conta) is null then raise exception 'FALHOU: a devolução apagou a marca de bônus usado'; end if;
+  if (select plan_id from accounts where id = conta) <> 'basico' then raise exception 'FALHOU: a devolução não voltou ao plano pago'; end if;
+  -- trocar plano durante o bônus (o que o /admin faz): limpa os dois campos de uma vez
+  update accounts set plan_id = 'premium', paid_plan_id = 'basico', bonus_ends_on = hoje + 5 where id = conta;
+  update accounts set plan_id = 'profissional', paid_plan_id = null, bonus_ends_on = null where id = conta;
+end $$;
+
+set local role authenticated;
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"00000000-0000-4000-a000-0000000000a1"}', true);
+do $$ begin
+  -- o navegador lê a PRÓPRIA conta (inclui as colunas do bônus) mas não escreve nelas
+  if (select count(*) from accounts) <> 1 then raise exception 'FALHOU: authenticated deveria ver só a própria conta'; end if;
+  begin update accounts set paid_plan_id = 'basico'; raise exception 'FALHOU: authenticated escreve paid_plan_id'; exception when insufficient_privilege then null; end;
+  begin update accounts set bonus_ends_on = current_date; raise exception 'FALHOU: authenticated escreve bonus_ends_on'; exception when insufficient_privilege then null; end;
+  begin update accounts set bonus_used_at = null; raise exception 'FALHOU: authenticated apaga bonus_used_at'; exception when insufficient_privilege then null; end;
+  begin update accounts set plan_id = 'premium'; raise exception 'FALHOU: authenticated escreve plan_id'; exception when insufficient_privilege then null; end;
+  begin perform bonus_plan_id from license_keys; raise exception 'FALHOU: authenticated lê o bônus da licença'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+
 do $$ begin raise notice '4c OK — todos os testes passaram (nada foi gravado: rollback).'; end $$;
 rollback;

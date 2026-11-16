@@ -1,4 +1,4 @@
-import { diaBrasiliaDe, formatarDia, PLANOS_VENDAVEIS, somarDias } from '@intelligentflow/core';
+import { diaBrasiliaDe, formatarDia, planoSuperior, PLANOS_VENDAVEIS, somarDias } from '@intelligentflow/core';
 import { Check, Copy, KeyRound, Loader2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Confirmar } from '@/components/Confirmar';
@@ -24,10 +24,12 @@ export function AdminLicencas({ aoMudar }: { aoMudar: () => Promise<void> }) {
   const [plano, setPlano] = useState<string>('basico');
   const [dias, setDias] = useState('30');
   const [validaAte, setValidaAte] = useState(() => somarDias(diaBrasiliaDe(Date.now()), 30));
+  const [bonusPlano, setBonusPlano] = useState('');
+  const [bonusDias, setBonusDias] = useState('30');
   const [vendidaEm, setVendidaEm] = useState(() => diaBrasiliaDe(Date.now()));
   const [ocupado, setOcupado] = useState(false);
   const [falha, setFalha] = useState<string | null>(null);
-  const [gerada, setGerada] = useState<{ licenca: string; rotulo: string; plano: string; dias: number } | null>(null);
+  const [gerada, setGerada] = useState<{ licenca: string; rotulo: string; plano: string; dias: number; bonus: { plano: string; dias: number } | null } | null>(null);
   const [copiado, setCopiado] = useState(false);
   const [lista, setLista] = useState<LicencaAdmin[] | null>(null);
   const [erroLista, setErroLista] = useState<string | null>(null);
@@ -48,10 +50,18 @@ export function AdminLicencas({ aoMudar }: { aoMudar: () => Promise<void> }) {
     setGerada(null);
     setCopiado(false);
     setOcupado(true);
-    const r = await chamarWorker<{ licenca: string; rotulo: string; plano: string; dias: number }>('/admin/licencas', { rotulo, plano, dias: Number(dias), valida_ate: validaAte, vendida_em: vendidaEm });
+    const r = await chamarWorker<{ licenca: string; rotulo: string; plano: string; dias: number; bonus: { plano: string; dias: number } | null }>('/admin/licencas', {
+      rotulo,
+      plano,
+      dias: Number(dias),
+      valida_ate: validaAte,
+      vendida_em: vendidaEm,
+      ...(bonusPlano ? { bonus_plano: bonusPlano, bonus_dias: Number(bonusDias) } : {}),
+    });
     setOcupado(false);
     if (!r.ok) return setFalha(r.erro);
-    setGerada({ licenca: r.licenca, rotulo: r.rotulo, plano: r.plano, dias: r.dias });
+    setGerada({ licenca: r.licenca, rotulo: r.rotulo, plano: r.plano, dias: r.dias, bonus: r.bonus });
+    setBonusPlano('');
     setRotulo('');
     await carregar();
   }
@@ -116,6 +126,24 @@ export function AdminLicencas({ aoMudar }: { aoMudar: () => Promise<void> }) {
             <Input id="lic-venda" type="date" required max={diaBrasiliaDe(Date.now())} value={vendidaEm} onChange={(e) => setVendidaEm(e.target.value)} />
             <p className="text-xs text-muted-foreground">Conta o reembolso de 7 dias. Não pode ser futura.</p>
           </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="lic-bonus-plano">Bônus (opcional)</Label>
+            <Select id="lic-bonus-plano" value={bonusPlano} onChange={(e) => setBonusPlano(e.target.value)}>
+              <option value="">Sem bônus</option>
+              {PLANOS_VENDAVEIS.filter((p) => planoSuperior(p, plano)).map((p) => (
+                <option key={p} value={p}>
+                  {NOME_PLANO[p]} grátis
+                </option>
+              ))}
+            </Select>
+          </div>
+          {bonusPlano && (
+            <div className="space-y-1.5">
+              <Label htmlFor="lic-bonus-dias">Dias de bônus</Label>
+              <Input id="lic-bonus-dias" type="number" inputMode="numeric" required min={1} max={Number(dias) || 1} value={bonusDias} onChange={(e) => setBonusDias(e.target.value)} />
+              <p className="text-xs text-muted-foreground">Fica dentro dos {dias || 0} dias pagos (não soma). Depois a conta volta ao plano pago. Um bônus por conta.</p>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-3 sm:col-span-2 lg:col-span-4">
             <Button type="submit" disabled={ocupado}>
               {ocupado && <Loader2 className="animate-spin" />} Gerar licença
@@ -129,7 +157,8 @@ export function AdminLicencas({ aoMudar }: { aoMudar: () => Promise<void> }) {
             <p className="font-medium">Licença de {gerada.rotulo} gerada. Copie agora: ela não aparece de novo.</p>
             <p className="mt-2 break-all font-mono text-base">{gerada.licenca}</p>
             <p className="mt-1 text-muted-foreground">
-              {NOME_PLANO[gerada.plano] ?? gerada.plano}, {gerada.dias} dias.
+              {NOME_PLANO[gerada.plano] ?? gerada.plano}, {gerada.dias} dias
+              {gerada.bonus ? `, com ${NOME_PLANO[gerada.bonus.plano] ?? gerada.bonus.plano} grátis nos primeiros ${gerada.bonus.dias} dias.` : '.'}
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
               <Button
@@ -175,6 +204,7 @@ export function AdminLicencas({ aoMudar }: { aoMudar: () => Promise<void> }) {
                     <td className="py-2.5 pr-3 font-medium">{l.rotulo}</td>
                     <td className="py-2.5 pr-3">
                       {NOME_PLANO[l.plano] ?? l.plano} · {l.dias} dias
+                      {l.bonus && <p className="text-xs text-muted-foreground">+ {NOME_PLANO[l.bonus.plano] ?? l.bonus.plano} grátis por {l.bonus.dias} dias</p>}
                     </td>
                     <td className="py-2.5 pr-3 text-muted-foreground">
                       <p className="text-foreground">{l.vendida_em ? `Venda: ${formatarDia(l.vendida_em)}` : `Gerada: ${formatarDataHora(l.criada_em)}`}</p>

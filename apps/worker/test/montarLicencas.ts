@@ -26,6 +26,7 @@ export function montar(opcoes: { falha?: ResultadoCriarUsuario; semAceiteNoGatil
     { id: 'premium', name: 'Premium', active: true, max_groups: null, max_marketplaces: null, max_dispatches_day: null, min_interval_min: 15, features: ['transmissao', 'monitoramento', 'links', 'paginas_ponte', 'campanhas'] },
     { id: 'cortesia', name: 'Cortesia', active: true, max_groups: null, max_marketplaces: null, max_dispatches_day: null, min_interval_min: 15, features: [] },
   );
+  for (const p of c.banco.linhas('plans')) p.active = true; // todos os planos do cenário estão à venda
   const contaA = c.banco.linhas('accounts').find((l) => l.id === A.conta)!;
   Object.assign(contaA, { name: 'Guilherme', plan_id: 'owner' });
   const contaB = c.banco.linhas('accounts').find((l) => l.id === B.conta)!;

@@ -1,5 +1,5 @@
 import { confirmaExclusao, formatarDia, gerarSenha, MOTIVO_SUSPENSAO_MAX, rotuloEstadoAssinatura, validarAjusteVencimento } from '@intelligentflow/core';
-import { Ban, Check, Copy, Dices, Loader2, RotateCcw, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
+import { Ban, Check, Copy, Dices, Gift, Loader2, RotateCcw, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/auth/AuthProvider';
 import { Carregando } from '@/components/Carregando';
@@ -212,6 +212,7 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
   const [excluir, setExcluir] = useState<ContaAdmin | null>(null);
   const [digitado, setDigitado] = useState('');
   const [ajustar, setAjustar] = useState<ContaAdmin | null>(null);
+  const [darBonus, setDarBonus] = useState<ContaAdmin | null>(null);
   const nomePlano = (id: string) => planos.find((p) => p.id === id)?.name ?? id;
 
   async function alternarSuspensao(conta: ContaAdmin, suspenderAgora: boolean) {
@@ -296,6 +297,7 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
                     {c.administrador ? (
                       <Badge variant="secondary">{c.plano_nome}</Badge>
                     ) : (
+                      <>
                       <Select
                         aria-label={`Plano de ${c.nome ?? c.email ?? 'conta'}`}
                         className="w-44"
@@ -309,6 +311,15 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
                           </option>
                         ))}
                       </Select>
+                      {c.bonus && (
+                        <p className={`mt-1 text-xs ${c.bonus.sem_voltar ? 'text-destructive' : 'text-muted-foreground'}`}>
+                          {c.bonus.estado === 'ativo'
+                            ? `Bônus ${c.bonus.plano_nome} até ${formatarDia(c.bonus.ate)} · pago: ${c.plano_pago_nome}`
+                            : `Bônus ${c.bonus.plano_nome} terminou em ${formatarDia(c.bonus.ate)}${c.bonus.sem_voltar ? ': o plano ainda não voltou na tabela' : ''}`}
+                        </p>
+                      )}
+                      {!c.bonus && c.bonus_usado && <p className="mt-1 text-xs text-muted-foreground">Bônus já usado</p>}
+                      </>
                     )}
                   </td>
                   <td className="py-2.5 pr-3">
@@ -325,6 +336,11 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
                         {c.plano !== 'cortesia' && c.plano !== 'owner' && (
                           <Button variant="outline" size="sm" disabled={ocupado} onClick={() => setAjustar(c)}>
                             Vencimento
+                          </Button>
+                        )}
+                        {!c.bonus && !c.bonus_usado && c.plano !== 'cortesia' && c.plano !== 'owner' && (
+                          <Button variant="outline" size="sm" disabled={ocupado} onClick={() => setDarBonus(c)}>
+                            <Gift /> Bônus
                           </Button>
                         )}
                         {c.suspensa ? (
@@ -349,6 +365,7 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
         </div>
       </CardContent>
       <AjusteVencimento conta={ajustar} aoFechar={() => setAjustar(null)} aoSalvar={aoMudar} />
+      <ConcederBonus conta={darBonus} aoFechar={() => setDarBonus(null)} aoSalvar={aoMudar} />
       <Confirmar
         aberto={pendente !== null}
         titulo="Trocar o plano?"
@@ -357,6 +374,12 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
             <>
               A conta de <strong>{pendente.conta.email ?? pendente.conta.nome}</strong> vai de <strong>{pendente.conta.plano_nome}</strong> para{' '}
               <strong>{nomePlano(pendente.plano)}</strong>.
+              {pendente.conta.bonus && (
+                <>
+                  {' '}
+                  <strong>Isto encerra o bônus</strong> (que já conta como usado).
+                </>
+              )}
             </>
           )
         }
@@ -468,6 +491,59 @@ function AjusteVencimento({ conta, aoFechar, aoSalvar }: { conta: ContaAdmin | n
             </Button>
             <Button variant="brand" onClick={() => void salvar()} disabled={ocupado}>
               {ocupado && <Loader2 className="animate-spin" />} Salvar
+            </Button>
+          </div>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+/** Presente de dias de um plano maior (concessão manual). Conta como bônus usado; não prorroga o vencimento. */
+function ConcederBonus({ conta, aoFechar, aoSalvar }: { conta: ContaAdmin | null; aoFechar: () => void; aoSalvar: () => Promise<void> }) {
+  const [plano, setPlano] = useState('premium');
+  const [dias, setDias] = useState('15');
+  const [ocupado, setOcupado] = useState(false);
+  const [falha, setFalha] = useState<string | null>(null);
+  useEffect(() => setFalha(null), [conta]);
+
+  async function salvar() {
+    if (!conta) return;
+    setOcupado(true);
+    const r = await chamarWorker(`/admin/contas/${conta.id}/bonus`, { plano, dias: Number(dias) });
+    setOcupado(false);
+    if (!r.ok) return setFalha(r.erro);
+    aoFechar();
+    await aoSalvar();
+  }
+
+  return (
+    <Dialog aberto={conta !== null} aoFechar={aoFechar} titulo="Dar bônus de plano">
+      {conta && (
+        <div className="space-y-3 text-sm">
+          <p className="text-muted-foreground">
+            Conta de <strong className="text-foreground">{conta.email ?? conta.nome}</strong> (plano {conta.plano_nome}). O bônus começa hoje, vale como o único bônus da conta, <strong>não prorroga o vencimento</strong> e depois a conta volta ao plano atual.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <Label htmlFor="adm-bonus-plano">Plano do bônus</Label>
+              <Select id="adm-bonus-plano" value={plano} onChange={(e) => setPlano(e.target.value)}>
+                <option value="profissional">Profissional</option>
+                <option value="premium">Premium</option>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="adm-bonus-dias">Dias</Label>
+              <Input id="adm-bonus-dias" type="number" inputMode="numeric" min={1} max={730} value={dias} onChange={(e) => setDias(e.target.value)} />
+            </div>
+          </div>
+          {falha && <p className="text-destructive">{falha}</p>}
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={aoFechar} disabled={ocupado}>
+              Cancelar
+            </Button>
+            <Button variant="brand" onClick={() => void salvar()} disabled={ocupado}>
+              {ocupado && <Loader2 className="animate-spin" />} Dar bônus
             </Button>
           </div>
         </div>

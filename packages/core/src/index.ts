@@ -28,3 +28,4 @@ export * from './campanhas';
 export * from './licenca';
 export * from './assinatura';
 export * from './garantia';
+export * from './bonus';

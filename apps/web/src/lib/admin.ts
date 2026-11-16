@@ -39,6 +39,12 @@ export interface ContaAdmin {
   suspensa?: boolean;
   suspensa_em?: string | null;
   motivo_suspensao?: string | null;
+  /** Plano que a conta pagou (durante um bônus o `plano` é o do bônus). */
+  plano_pago?: string;
+  plano_pago_nome?: string;
+  /** Bônus gravado: ativo (até `ate`, inclusive) ou vencido (o plano pago já vale; só falta o job gravar). */
+  bonus?: { estado: 'ativo' | 'vencido'; plano: string; plano_nome: string; ate: string | null; sem_voltar: boolean } | null;
+  bonus_usado?: boolean;
 }
 export interface LicencaAdmin {
   id: string;
@@ -46,6 +52,7 @@ export interface LicencaAdmin {
   plano: string;
   dias: number;
   valida_ate: string;
+  bonus: { plano: string; dias: number } | null;
   vendida_em: string | null;
   base_reembolso: 'venda' | 'geracao' | null;
   reembolso_ate: string | null;

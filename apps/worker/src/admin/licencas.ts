@@ -5,7 +5,7 @@
 //   POST /admin/licencas/:id/revogar        revoga (só se não usada)
 //   POST /admin/contas/:id/vencimento       ajusta o vencimento à mão: { vencimento: 'AAAA-MM-DD' | null }
 
-import { PLANOS_SEM_PRAZO, validarAjusteVencimento, validarNovaLicenca } from '@intelligentflow/core';
+import { ajusteCortaBonus, diaBrasiliaDe, PLANOS_SEM_PRAZO, validarAjusteVencimento, validarNovaLicenca } from '@intelligentflow/core';
 import type { Hono } from 'hono';
 import type { ComConta } from '../conta';
 import { checar, UNICO_VIOLADO, type Db, ErroBanco } from '../db';
@@ -24,18 +24,18 @@ export function rotasAdminLicencas(app: Hono<ComConta>, deps: { db: Db; admin: (
     if (!deps.chaveLicenca) return c.json({ ok: false, erro: SEM_CHAVE }, 503);
     const v = validarNovaLicenca(await c.req.json().catch(() => null), deps.agora());
     if (!v.ok) return c.json({ ok: false, erro: v.erro }, 400);
-    const { plano, dias, validaAte, rotulo, vendidaEm } = v.valor;
+    const { plano, dias, validaAte, rotulo, vendidaEm, bonus } = v.valor;
 
     // 99 bits: colisão não acontece, mas o banco tem hash único e o laço trata o improvável sem repetir licença.
     for (let tentativa = 0; tentativa < 3; tentativa++) {
       const licenca = novaLicenca();
       try {
-        const { id } = await criarLicenca(deps.db, { hash: hashLicenca(deps.chaveLicenca, licenca), plano, dias, rotulo, validaAte, vendidaEm, criadaPor: c.get('userId') });
+        const { id } = await criarLicenca(deps.db, { hash: hashLicenca(deps.chaveLicenca, licenca), plano, dias, rotulo, validaAte, vendidaEm, bonus, criadaPor: c.get('userId') });
         // O log guarda o id e os dados comerciais; a licença NÃO entra (nem o hash).
-        await registrarLog(deps.db, { ator: c.get('userId'), acao: 'gerar_licenca', contaId: null, usuarioId: null, detalhe: { licenca_id: id, rotulo, plano, dias, valida_ate: validaAte, vendida_em: vendidaEm } }).catch((e: Error) =>
+        await registrarLog(deps.db, { ator: c.get('userId'), acao: 'gerar_licenca', contaId: null, usuarioId: null, detalhe: { licenca_id: id, rotulo, plano, dias, valida_ate: validaAte, vendida_em: vendidaEm, bonus } }).catch((e: Error) =>
           log.erro(`[admin] não gravei o log de gerar_licenca: ${e.message}`),
         );
-        return c.json({ ok: true, licenca, id, rotulo, plano, dias, valida_ate: validaAte, vendida_em: vendidaEm });
+        return c.json({ ok: true, licenca, id, rotulo, plano, dias, valida_ate: validaAte, vendida_em: vendidaEm, bonus });
       } catch (e) {
         if (e instanceof ErroBanco && e.codigo === UNICO_VIOLADO) continue;
         throw e;
@@ -94,6 +94,9 @@ export function rotasAdminLicencas(app: Hono<ComConta>, deps: { db: Db; admin: (
     }
     const v = validarAjusteVencimento(await c.req.json().catch(() => null), deps.agora());
     if (!v.ok) return c.json({ ok: false, erro: v.erro }, 400);
+    // Vencimento antes do último dia de um bônus ativo deixaria o bônus passar do prazo pago.
+    const corta = ajusteCortaBonus({ planId: conta.plan_id, paidPlanId: conta.paid_plan_id ?? null, bonusEndsOn: conta.bonus_ends_on ?? null }, v.valor.vencimento, diaBrasiliaDe(deps.agora()));
+    if (corta) return c.json({ ok: false, erro: corta }, 409);
     checar(await deps.db.from('accounts').update({ plan_expires_on: v.valor.vencimento }).eq('id', contaId));
     await registrarLog(deps.db, { ator: c.get('userId'), acao: 'ajustar_vencimento', contaId, usuarioId: null, detalhe: { de: conta.plan_expires_on ?? null, para: v.valor.vencimento } }).catch((e: Error) =>
       log.erro(`[admin] não gravei o log de ajustar_vencimento: ${e.message}`),

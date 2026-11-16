@@ -102,7 +102,7 @@ describe('E6 validação de gerar licença', () => {
   const agora = meioDia('2026-11-16');
   const ok = { plano: 'premium', dias: 30, valida_ate: '2026-12-16', rotulo: ' Maria ' };
   it('aceita o corpo certo e apara o rótulo', () => {
-    expect(validarNovaLicenca(ok, agora)).toEqual({ ok: true, valor: { plano: 'premium', dias: 30, validaAte: '2026-12-16', rotulo: 'Maria', vendidaEm: '2026-11-16' } });
+    expect(validarNovaLicenca(ok, agora)).toEqual({ ok: true, valor: { plano: 'premium', dias: 30, validaAte: '2026-12-16', rotulo: 'Maria', vendidaEm: '2026-11-16', bonus: null } });
   });
   it('só planos vendáveis', () => {
     for (const p of ['trial', 'cortesia', 'owner', 'x', undefined]) expect(validarNovaLicenca({ ...ok, plano: p }, agora).ok).toBe(false);

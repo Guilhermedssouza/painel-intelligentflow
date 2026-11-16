@@ -53,6 +53,8 @@ export interface DepsAgendador {
   convites?: () => Promise<unknown>;
   /** Monitoramento: foto do nº de participantes dos grupos (no máximo 1 por conta por hora). Ausente = não faz. */
   monitoramento?: () => Promise<unknown>;
+  /** Devolução do plano pago depois do bônus (de hora em hora; a própria função decide se já é hora). Ausente = não faz. */
+  bonus?: () => Promise<unknown>;
 }
 
 export const CODIGO_ALERTA_WA = 'wa_desconectado';
@@ -97,6 +99,7 @@ export async function tick(deps: DepsAgendador): Promise<{ enfileiradas: PedidoR
   await deps.transmissoes?.().catch((e) => log.erro(`[agendador] transmissões agendadas: ${(e as Error).message}`));
   await deps.convites?.().catch((e) => log.erro(`[agendador] convites: ${(e as Error).message}`));
   await deps.monitoramento?.().catch((e) => log.erro(`[agendador] monitoramento: ${(e as Error).message}`));
+  await deps.bonus?.().catch((e) => log.erro(`[agendador] devolução do plano depois do bônus: ${(e as Error).message}`));
   return { enfileiradas };
 }
 

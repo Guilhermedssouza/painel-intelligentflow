@@ -8,13 +8,26 @@
 // no admin_log; (3) o plano Dono não pode ser atribuído; (4) conta de administrador não muda de plano, não é suspensa
 // nem excluída por aqui.
 
-import { confirmaExclusao, ehPlanoAtribuivel, situacaoAssinatura, validarNovoUsuario, validarSuspensao } from '@intelligentflow/core';
+import {
+  bonusVencidoSemVoltar,
+  confirmaExclusao,
+  diaBrasiliaDe,
+  ehPlanoAtribuivel,
+  estadoBonus,
+  planoEfetivo,
+  planoPago,
+  situacaoAssinatura,
+  validarConcessaoBonus,
+  validarNovoUsuario,
+  validarSuspensao,
+} from '@intelligentflow/core';
 import { Hono } from 'hono';
 import type { ComConta } from '../conta';
 import { contaDoUsuario, type Db } from '../db';
 import type { ApiEvolution } from '../whatsapp/evolution';
 import type { AdminAuth } from './auth';
 import {
+  concederBonus,
   contaPorId,
   contasDaPlataforma,
   excluirConta,
@@ -61,12 +74,23 @@ export function rotasAdmin(deps: { db: Db; admin?: AdminAuth; evolution?: ApiEvo
       const doGrupo = membros.filter((m) => m.account_id === conta.id);
       const dono = doGrupo.find((m) => m.role === 'owner') ?? doGrupo[0];
       const u = dono ? porUsuario.get(dono.user_id) : undefined;
+      const hoje = diaBrasiliaDe(agora());
+      const bonusConta = { planId: conta.plan_id, paidPlanId: conta.paid_plan_id ?? null, bonusEndsOn: conta.bonus_ends_on ?? null, bonusUsedAt: conta.bonus_used_at ?? null };
+      const efetivo = planoEfetivo(bonusConta, hoje) ?? conta.plan_id;
+      const pago = planoPago(bonusConta, hoje) ?? conta.plan_id;
+      const nomeDe = (id: string) => nomePlano.get(id) ?? (id === 'owner' ? 'Dono' : id);
+      const estBonus = estadoBonus(bonusConta, hoje);
       return {
         id: conta.id,
         nome: conta.name,
         email: u?.email ?? null,
-        plano: conta.plan_id,
-        plano_nome: nomePlano.get(conta.plan_id) ?? (conta.plan_id === 'owner' ? 'Dono' : conta.plan_id),
+        // O plano que vale AGORA (no bônus, o do bônus; depois do último dia, o pago, mesmo que o job não tenha rodado).
+        plano: efetivo,
+        plano_nome: nomeDe(efetivo),
+        plano_pago: pago,
+        plano_pago_nome: nomeDe(pago),
+        bonus: estBonus === 'nenhum' ? null : { estado: estBonus, plano: conta.plan_id, plano_nome: nomeDe(conta.plan_id), ate: conta.bonus_ends_on ?? null, sem_voltar: bonusVencidoSemVoltar(bonusConta, agora()) },
+        bonus_usado: !!conta.bonus_used_at,
         criada_em: conta.created_at,
         ultimo_login: u?.ultimoLogin ?? null,
         // Conta de administrador: o painel não oferece troca de plano, suspensão nem exclusão nela.
@@ -78,7 +102,8 @@ export function rotasAdmin(deps: { db: Db; admin?: AdminAuth; evolution?: ApiEvo
         motivo_suspensao: conta.suspended_reason ?? null,
       };
     });
-    return c.json({ ok: true, contas: linhas, planos });
+    const alertas = { bonus_vencido_sem_voltar: linhas.filter((l) => l.bonus?.sem_voltar).length };
+    return c.json({ ok: true, contas: linhas, planos, alertas });
   });
 
   app.post('/admin/contas', async (c) => {
@@ -128,11 +153,41 @@ export function rotasAdmin(deps: { db: Db; admin?: AdminAuth; evolution?: ApiEvo
       return c.json({ ok: false, erro: 'Esta conta é de um administrador. O plano dela não é trocado por aqui.' }, 409);
     }
 
+    // Troca durante um bônus ENCERRA o bônus (trocarPlano zera `paid_plan_id` e `bonus_ends_on`); o log diz o que foi encerrado.
+    const bonusAntes = estadoBonus({ planId: conta.plan_id, paidPlanId: conta.paid_plan_id ?? null, bonusEndsOn: conta.bonus_ends_on ?? null }, diaBrasiliaDe(agora())) !== 'nenhum';
     await trocarPlano(deps.db, contaId, plano, agora());
-    await registrarLog(deps.db, { ator: c.get('userId'), acao: 'trocar_plano', contaId, usuarioId: null, detalhe: { de: conta.plan_id, para: plano } }).catch((e: Error) =>
+    await registrarLog(deps.db, {
+      ator: c.get('userId'),
+      acao: 'trocar_plano',
+      contaId,
+      usuarioId: null,
+      detalhe: { de: conta.plan_id, para: plano, ...(bonusAntes ? { bonus_encerrado: true, plano_pago_antes: conta.paid_plan_id ?? null, bonus_ate: conta.bonus_ends_on ?? null } : {}) },
+    }).catch((e: Error) =>
       console.error(`[admin] não gravei o log de trocar_plano: ${e.message}`),
     );
     return c.json({ ok: true, conta: { id: contaId, plano } });
+  });
+
+  // Concessão manual de bônus (ex.: presente de 15 dias de Premium). Conta como bônus usado e fica no log.
+  app.post('/admin/contas/:id/bonus', async (c) => {
+    const contaId = c.req.param('id');
+    if (!UUID.test(contaId)) return c.json({ ok: false, erro: 'Conta inválida.' }, 400);
+    const conta = await contaPorId(deps.db, contaId);
+    if (!conta) return c.json({ ok: false, erro: 'Conta não encontrada.' }, 404);
+    const admins = await idsDeAdmins(deps.db);
+    if ((await membrosDaConta(deps.db, contaId)).some((m) => admins.has(m.user_id))) {
+      return c.json({ ok: false, erro: 'Esta conta é de um administrador. Ela não recebe bônus.' }, 409);
+    }
+    const hoje = diaBrasiliaDe(agora());
+    const v = validarConcessaoBonus(await c.req.json().catch(() => null), { planId: conta.plan_id, paidPlanId: conta.paid_plan_id ?? null, bonusEndsOn: conta.bonus_ends_on ?? null, bonusUsedAt: conta.bonus_used_at ?? null, vencimento: conta.plan_expires_on ?? null }, hoje);
+    if (!v.ok) return c.json({ ok: false, erro: v.erro }, 409);
+    if (!(await concederBonus(deps.db, contaId, conta.plan_id, v.valor.plano, v.valor.ate, agora()))) {
+      return c.json({ ok: false, erro: 'A conta mudou enquanto eu gravava. Nada foi alterado: confira e tente de novo.' }, 409);
+    }
+    await registrarLog(deps.db, { ator: c.get('userId'), acao: 'conceder_bonus', contaId, usuarioId: null, detalhe: { plano_bonus: v.valor.plano, dias: v.valor.dias, ate: v.valor.ate, plano_pago: conta.plan_id, origem: 'manual' } }).catch((e: Error) =>
+      console.error(`[admin] não gravei o log de conceder_bonus: ${e.message}`),
+    );
+    return c.json({ ok: true, bonus: { plano: v.valor.plano, dias: v.valor.dias, ate: v.valor.ate } });
   });
 
   /** Conta-alvo de suspender/excluir: existe e não é de administrador. */
