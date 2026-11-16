@@ -14,6 +14,7 @@
 
 import { decidirTick, type ConfigAgenda } from '@intelligentflow/core';
 import { abrirAlerta, resolverAlerta } from '../alertas';
+import { motivoSemDisparo } from '../assinatura';
 import { whatsappPorConta, type Db } from '../db';
 import { avaliarAvisos } from './avisos';
 import { finalizarItem } from '../dbFila';
@@ -68,6 +69,7 @@ export async function tick(deps: DepsAgendador): Promise<{ enfileiradas: PedidoR
   const agora = deps.agora();
   const enfileiradas: PedidoRodada[] = [];
   const pausadas = new Map<string, boolean>();
+  const semDisparo = new Map<string, boolean>();
   const ligadas = await automacoesAtivasDoSistema(deps.db);
   for (const a of ligadas) {
     try {
@@ -79,6 +81,9 @@ export async function tick(deps: DepsAgendador): Promise<{ enfileiradas: PedidoR
       if (d.acao !== 'rodar') continue;
       if (!pausadas.has(a.account_id)) pausadas.set(a.account_id, (await configuracoes(deps.db, a.account_id)).paused_all);
       if (pausadas.get(a.account_id)) continue;
+      // Conta suspensa ou com a assinatura bloqueada: a agenda anda (como na pausa), mas nada é enfileirado.
+      if (!semDisparo.has(a.account_id)) semDisparo.set(a.account_id, (await motivoSemDisparo(deps.db, a.account_id, agora)) !== null);
+      if (semDisparo.get(a.account_id)) continue;
       const pedido = { contaId: a.account_id, automacaoId: a.id, programada: d.programada };
       await deps.enfileirarRodada(pedido);
       enfileiradas.push(pedido);

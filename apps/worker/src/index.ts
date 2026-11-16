@@ -42,11 +42,13 @@ const depsApp: Deps = {
   evolution: config.evolution ? criarApiEvolution(config.evolution) : undefined,
   urlWebhookWa: config.urlWebhookWa,
   linksHost: config.linksHost,
+  chaveLicenca: config.licencaChave,
   intervaloColetaMlMs: config.mlColetaIntervaloHoras * 3_600_000,
 };
 // Automações: o mesmo serviço atende as rotas (Rodar agora, Pausar todas) e o agendador.
 const automacoes = criarServicoDoApp(depsApp);
 const app = criarApp({ ...depsApp, automacoes, estadoAgendador: () => estadoAgendador });
+if (!config.licencaChave) console.warn('[worker] LICENSE_HMAC_KEY não definida: cadastro e renovação por licença desligados (as demais rotas seguem normais).');
 if (!config.evolution) console.warn('[worker] EVOLUTION_API_KEY não definida: WhatsApp desligado (Telegram segue normal).');
 
 // Item preso em 'enviando' (o worker caiu no meio do envio) vira 'falhou'.

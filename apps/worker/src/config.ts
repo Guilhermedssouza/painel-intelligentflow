@@ -17,7 +17,11 @@ export interface Config {
   linksHost?: string;
   /** Intervalo mínimo entre coletas do Mercado Livre por grupo, em horas (ML_COLETA_INTERVALO_HORAS, padrão 12). */
   mlColetaIntervaloHoras: number;
+  /** Chave do HMAC das licenças de acesso (LICENSE_HMAC_KEY, ≥ 32 caracteres). Sem ela as rotas de licença respondem 503. */
+  licencaChave?: string;
 }
+
+export const LICENCA_CHAVE_MIN = 32;
 
 /** Horas positivas (aceita fração); vazio ou inválido volta ao padrão. */
 function lerHoras(valor: string | undefined, padrao: number): number {
@@ -29,6 +33,10 @@ function lerHoras(valor: string | undefined, padrao: number): number {
 export function lerConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const faltando = ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'CREDENTIALS_KEY', 'PUBLIC_API_URL'].filter((k) => !env[k]);
   if (faltando.length) throw new Error(`variáveis faltando no .env: ${faltando.join(', ')}`);
+  const licencaChave = env.LICENSE_HMAC_KEY?.trim() || undefined;
+  if (licencaChave && licencaChave.length < LICENCA_CHAVE_MIN) {
+    throw new Error(`LICENSE_HMAC_KEY curta demais (mínimo ${LICENCA_CHAVE_MIN} caracteres). Gere uma com: openssl rand -hex 32`);
+  }
   return {
     porta: Number(env.PORT ?? 3000),
     versao: env.APP_VERSION ?? 'dev',
@@ -44,5 +52,6 @@ export function lerConfig(env: NodeJS.ProcessEnv = process.env): Config {
     databaseUrl: env.DATABASE_URL || undefined,
     linksHost: env.LINKS_HOST?.trim().toLowerCase() || undefined,
     mlColetaIntervaloHoras: lerHoras(env.ML_COLETA_INTERVALO_HORAS, 12),
+    licencaChave,
   };
 }

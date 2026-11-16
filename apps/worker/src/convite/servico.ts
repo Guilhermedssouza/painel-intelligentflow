@@ -3,6 +3,7 @@
 // O tick do agendador chama `iniciarConvitesDevidos` a cada minuto: na hora marcada (Brasília), cada conta envia UMA vez
 // por hora (a "vaga" AAAA-MM-DDTHH é reivindicada com troca condicional; dois ticks nunca enviam a mesma).
 
+import { motivoSemDisparo } from '../assinatura';
 import { linkConviteValido, montarMensagemConvite, vagaConvite, type ResultadoGrupoConvite } from '@intelligentflow/core';
 import { checar, whatsappPorConta, type Db, type Destino } from '../db';
 import { log } from '../log';
@@ -122,6 +123,8 @@ export async function iniciarConvitesDevidos(deps: DepsConvite): Promise<number>
   for (const cfg of ligados) {
     const vaga = vagaConvite(cfg.hours ?? [], agora);
     if (!vaga || cfg.last_slot === vaga) continue;
+    // Conta suspensa ou com a assinatura bloqueada: o convite não sai e a vaga não é gasta (sai se a conta voltar na mesma hora).
+    if ((await motivoSemDisparo(deps.db, cfg.account_id, agora).catch(() => 'bloqueada' as const)) !== null) continue;
     if (!(await reivindicarVaga(deps.db, cfg.account_id, vaga).catch(() => false))) continue;
     iniciados++;
     (deps.segundoPlano ?? ((p) => void p))(executarConvite(deps, cfg));

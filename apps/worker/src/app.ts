@@ -14,6 +14,7 @@ import { rotasHistorico } from './historico/rotas';
 import { rotasTransmissao } from './transmissao/rotas';
 import { rotasConvite } from './convite/rotas';
 import { rotasCampanhas } from './campanhas/rotas';
+import { criarLimitesLicenca, rotasAssinatura, rotasLicencaPublica } from './licencas/rotas';
 import { rotasMonitoramento } from './monitoramento/rotas';
 import { rotasLinks } from './links/rotas';
 import { rotasRedirect } from './links/redirect';
@@ -53,6 +54,8 @@ export interface Deps {
   versao: string;
   origens?: string[];
   agora?: () => number;
+  /** Chave do HMAC das licenças (LICENSE_HMAC_KEY). Sem ela as rotas de licença respondem 503. */
+  chaveLicenca?: string;
   /** Cliente da Evolution API. Sem ele, as rotas /wa respondem 503 e o Telegram segue normal. */
   evolution?: ApiEvolution;
   /** Base do webhook da Evolution na rede interna (padrão http://if-worker:3000). */
@@ -171,6 +174,10 @@ export function criarApp(deps: Deps): Hono {
   app.route('/', rotasWebhook({ db: deps.db }));
   app.route('/', rotasWebhookWa({ db: deps.db, chave: deps.chave, qrs, agora }));
 
+  // Cadastro por licença: público (a licença é a credencial), com CORS e limite de tentativas próprios.
+  const limitesLicenca = criarLimitesLicenca();
+  app.route('/', rotasLicencaPublica({ db: deps.db, admin: deps.admin, chaveLicenca: deps.chaveLicenca, agora, limites: limitesLicenca, origens: deps.origens ?? ORIGENS_PADRAO }));
+
   // Rotas do painel: CORS + JWT do Supabase + conta.
   const painel = new Hono<ComConta>();
   painel.use(
@@ -182,7 +189,7 @@ export function criarApp(deps: Deps): Hono {
       maxAge: 600,
     }),
   );
-  painel.use('*', exigirConta({ db: deps.db, validarToken: deps.validarToken }));
+  painel.use('*', exigirConta({ db: deps.db, validarToken: deps.validarToken, agora }));
   // Recursos de plano (Transmissão, Monitoramento, Links, Páginas Ponte) bloqueados na API, não só esmaecidos na tela.
   painel.use('*', exigirRecursoDoPlano(deps.db));
   painel.route(
@@ -231,7 +238,8 @@ export function criarApp(deps: Deps): Hono {
   painel.route('/', rotasPaginasPonte({ db: deps.db, agora }));
   painel.route('/', rotasMonitoramento({ db: deps.db, agora }));
   painel.route('/', rotasCampanhas({ db: deps.db, agora }));
-  painel.route('/', rotasAdmin({ db: deps.db, admin: deps.admin, evolution: deps.evolution, agora }));
+  painel.route('/', rotasAssinatura({ db: deps.db, chaveLicenca: deps.chaveLicenca, agora, limites: limitesLicenca }));
+  painel.route('/', rotasAdmin({ db: deps.db, admin: deps.admin, evolution: deps.evolution, agora, chaveLicenca: deps.chaveLicenca }));
   app.route('/', painel);
 
   app.notFound((c) => c.json({ ok: false, erro: 'rota não encontrada' }, 404));

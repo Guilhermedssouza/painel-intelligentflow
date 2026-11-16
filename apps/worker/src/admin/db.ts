@@ -16,6 +16,7 @@ export interface ContaAdmin {
   plan_id: string;
   created_at: string | null;
   trial_ends_at: string | null;
+  plan_expires_on?: string | null;
   suspended_at?: string | null;
   suspended_reason?: string | null;
 }
@@ -32,7 +33,7 @@ export interface PlanoAdmin {
 const LIMITE_CONTAS = 500;
 
 export async function contasDaPlataforma(db: Db): Promise<ContaAdmin[]> {
-  const r = await db.from('accounts').select('id,name,plan_id,created_at,trial_ends_at,suspended_at,suspended_reason').order('created_at', { ascending: true }).limit(LIMITE_CONTAS);
+  const r = await db.from('accounts').select('id,name,plan_id,created_at,trial_ends_at,plan_expires_on,suspended_at,suspended_reason').order('created_at', { ascending: true }).limit(LIMITE_CONTAS);
   return (checar(r) as ContaAdmin[]) ?? [];
 }
 
@@ -54,7 +55,7 @@ export async function planosAtribuiveis(db: Db): Promise<PlanoAdmin[]> {
 }
 
 export async function contaPorId(db: Db, contaId: string): Promise<ContaAdmin | null> {
-  const r = await db.from('accounts').select('id,name,plan_id,created_at,trial_ends_at,suspended_at,suspended_reason').eq('id', contaId).maybeSingle();
+  const r = await db.from('accounts').select('id,name,plan_id,created_at,trial_ends_at,plan_expires_on,suspended_at,suspended_reason').eq('id', contaId).maybeSingle();
   return (checar(r) as ContaAdmin | null) ?? null;
 }
 
@@ -68,12 +69,15 @@ const SETE_DIAS_MS = 7 * 24 * 3_600_000;
 /** Troca o plano. Plano com cobrança/cortesia fica sem "fim de teste"; voltar para o teste dá 7 dias novos. */
 export async function trocarPlano(db: Db, contaId: string, plano: PlanoAtribuivel, agoraMs: number): Promise<void> {
   const trialEndsAt = planoSemVencimento(plano) ? null : new Date(agoraMs + SETE_DIAS_MS).toISOString();
-  checar(await db.from('accounts').update({ plan_id: plano, trial_ends_at: trialEndsAt }).eq('id', contaId));
+  // Cortesia não tem prazo (o banco recusa data nela, migration 0025): trocar para cortesia limpa o vencimento.
+  const prazo = plano === 'cortesia' ? { plan_expires_on: null } : {};
+  checar(await db.from('accounts').update({ plan_id: plano, trial_ends_at: trialEndsAt, ...prazo }).eq('id', contaId));
 }
 
 export interface EntradaLog {
-  ator: string;
-  acao: 'criar_conta' | 'trocar_plano' | 'suspender_conta' | 'reativar_conta' | 'excluir_conta';
+  /** Quem fez. Nulo no resgate público de licença (ainda não há usuário logado). */
+  ator: string | null;
+  acao: 'criar_conta' | 'trocar_plano' | 'suspender_conta' | 'reativar_conta' | 'excluir_conta' | 'gerar_licenca' | 'revogar_licenca' | 'resgatar_licenca' | 'ajustar_vencimento';
   contaId: string | null;
   usuarioId: string | null;
   detalhe: Record<string, unknown>;

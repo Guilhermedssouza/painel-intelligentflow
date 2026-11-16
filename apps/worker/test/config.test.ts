@@ -29,3 +29,15 @@ describe('lerConfig — coleta do Mercado Livre', () => {
     for (const ruim of ['0', '-3', 'abc', '']) expect(lerConfig({ ...BASE, ML_COLETA_INTERVALO_HORAS: ruim }).mlColetaIntervaloHoras).toBe(12);
   });
 });
+
+describe('lerConfig — licenças de acesso (item 4a)', () => {
+  it('sem LICENSE_HMAC_KEY o worker sobe igual (licenças desligadas)', () => {
+    expect(lerConfig({ ...BASE }).licencaChave).toBeUndefined();
+    expect(lerConfig({ ...BASE, LICENSE_HMAC_KEY: '   ' }).licencaChave).toBeUndefined();
+  });
+  it('chave de 32 caracteres ou mais é aceita; mais curta derruba o boot com a explicação', () => {
+    const boa = 'a'.repeat(32);
+    expect(lerConfig({ ...BASE, LICENSE_HMAC_KEY: boa }).licencaChave).toBe(boa);
+    expect(() => lerConfig({ ...BASE, LICENSE_HMAC_KEY: 'a'.repeat(31) })).toThrow(/LICENSE_HMAC_KEY curta demais/);
+  });
+});

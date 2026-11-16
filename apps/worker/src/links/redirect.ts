@@ -53,7 +53,7 @@ const PAGINA_404 = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8
 const naoEncontrado = () => new Response(PAGINA_404, { status: 404, headers: { ...CABECALHOS, 'content-type': 'text/html; charset=utf-8' } });
 
 /** IP só para o limite de taxa: o Nginx Proxy Manager manda X-Real-IP; sem ele, o último item do X-Forwarded-For (o que o proxy anexou). */
-function ipDoCliente(h: (n: string) => string | undefined): string {
+export function ipDoCliente(h: (n: string) => string | undefined): string {
   const real = h('x-real-ip')?.trim();
   if (real) return real;
   const xff = h('x-forwarded-for')?.split(',').map((s) => s.trim()).filter(Boolean);
