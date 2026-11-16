@@ -59,12 +59,6 @@ export const EXPLICACOES = {
     paraQueServe: 'Avisos, recados e cupons que não são uma oferta de produto.',
     exemplo: '"⚡ Cupom FRETEGRATIS válido até as 23h!" para o Telegram e o WhatsApp de uma vez, às 20h.',
   },
-  visaoBusiness: {
-    oQueE: 'O painel que junta o gasto com anúncios e as entradas reais nos grupos para mostrar quanto custa cada membro novo.',
-    paraQueServe: 'Saber se o anúncio está valendo a pena e qual campanha traz gente mais barata.',
-    exemplo: 'Gastou R$ 100 no Instagram e entraram 200 pessoas no grupo: R$ 0,50 por entrada.',
-    aviso: 'Ainda não disponível: depende da conexão com o Meta Ads.',
-  },
   links: {
     oQueE: 'Um link curto seu (go.intelligentflow.app.br/seu-nome) que leva para o seu grupo ou canal e conta os cliques.',
     paraQueServe: 'Divulgar um endereço fácil e bonito, saber de onde vêm as pessoas e trocar o destino sem mudar o link divulgado.',
@@ -74,12 +68,6 @@ export const EXPLICACOES = {
     oQueE: 'Uma página que aparece antes de a pessoa entrar no grupo, com título, texto, imagem e um botão "Entrar no grupo".',
     paraQueServe: 'Convencer melhor quem vem de anúncio e medir as visitas com o pixel do Meta ou o Google Analytics.',
     exemplo: 'O anúncio leva para uma página "Grupo VIP de ofertas: promoções todo dia" com a foto do grupo. Quem clica no botão entra no WhatsApp.',
-  },
-  metaAds: {
-    oQueE: 'A conexão com a sua conta de anúncios do Facebook e Instagram.',
-    paraQueServe: 'Trazer o gasto diário dos anúncios para o painel e comparar com as entradas reais nos grupos.',
-    exemplo: 'Você conecta a conta e o painel mostra quanto cada campanha gastou por dia.',
-    aviso: 'Ainda não disponível: precisa de um app aprovado pela Meta.',
   },
   campanhas: {
     oQueE: 'Um jeito de juntar, num período, o gasto com anúncio que você digita, as visitas de um link inteligente e as entradas dos grupos de WhatsApp.',
