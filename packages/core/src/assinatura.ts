@@ -126,3 +126,22 @@ export function validarCadastroComLicenca(corpo: unknown): Ok<{ licenca: unknown
   if (b.aceitouTermos !== true) return { ok: false, erro: 'Para criar a conta, marque que leu e aceita os Termos de uso e a Política de Privacidade.' };
   return { ok: true, valor: { licenca: b.licenca, email, senha, nome } };
 }
+
+/** 'AAAA-MM-DD' → 'DD/MM/AAAA'. Só troca a ordem: nada de Date, então nenhum fuso desloca o dia. Data que não existe → '—'. */
+export function formatarDia(dia: string | null | undefined): string {
+  if (!dia || !ehDia(dia)) return '—';
+  return `${dia.slice(8, 10)}/${dia.slice(5, 7)}/${dia.slice(0, 4)}`;
+}
+
+/** Frase da faixa de carência: quanto falta para o bloqueio (0 = último dia). */
+export function textoCarencia(diasRestantes: number): string {
+  if (diasRestantes <= 0) return 'Hoje é o último dia: amanhã o painel e os envios ficam bloqueados.';
+  if (diasRestantes === 1) return 'Falta 1 dia para o painel e os envios ficarem bloqueados.';
+  return `Faltam ${diasRestantes} dias para o painel e os envios ficarem bloqueados.`;
+}
+
+/** Rótulo curto do estado, para a lista de contas da Administração. */
+export function rotuloEstadoAssinatura(estado: EstadoAssinatura, semPrazo: boolean): string {
+  if (semPrazo) return 'Sem prazo';
+  return estado === 'ativa' ? 'Em dia' : estado === 'carencia' ? 'Em carência' : 'Bloqueada';
+}

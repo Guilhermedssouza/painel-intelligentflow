@@ -2,6 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   DIAS_CARENCIA,
+  formatarDia,
+  rotuloEstadoAssinatura,
+  textoCarencia,
   novoVencimento,
   situacaoAssinatura,
   statusDaLicenca,
@@ -160,5 +163,24 @@ describe('R1 cadastro com licença', () => {
   });
   it('a licença mal formada passa por aqui (a resposta genérica é do worker)', () => {
     expect(validarCadastroComLicenca({ ...ok, licenca: 'lixo' }).ok).toBe(true);
+  });
+});
+
+describe('textos da tela de assinatura', () => {
+  it('formatarDia troca a ordem sem fuso; data inexistente vira traço', () => {
+    expect(formatarDia('2026-12-01')).toBe('01/12/2026');
+    expect(formatarDia('2028-02-29')).toBe('29/02/2028');
+    for (const ruim of ['2026-02-30', 'x', '', null, undefined]) expect(formatarDia(ruim)).toBe('—');
+  });
+  it('textoCarencia: último dia, 1 dia e vários', () => {
+    expect(textoCarencia(0)).toMatch(/último dia/);
+    expect(textoCarencia(1)).toBe('Falta 1 dia para o painel e os envios ficarem bloqueados.');
+    expect(textoCarencia(6)).toBe('Faltam 6 dias para o painel e os envios ficarem bloqueados.');
+  });
+  it('rotuloEstadoAssinatura', () => {
+    expect(rotuloEstadoAssinatura('ativa', true)).toBe('Sem prazo');
+    expect(rotuloEstadoAssinatura('ativa', false)).toBe('Em dia');
+    expect(rotuloEstadoAssinatura('carencia', false)).toBe('Em carência');
+    expect(rotuloEstadoAssinatura('bloqueada', false)).toBe('Bloqueada');
   });
 });
