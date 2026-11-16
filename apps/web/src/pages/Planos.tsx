@@ -52,7 +52,7 @@ export function Planos() {
     <>
       <PageHeader
         titulo="Planos"
-        subtitulo="Teste grátis por 7 dias. Cancele quando quiser."
+        subtitulo="Garantia de 7 dias: se não gostar, devolvemos o valor pago."
         acoes={
           <div className="flex gap-1 rounded-lg bg-muted p-1 text-sm">
             <button
