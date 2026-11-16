@@ -24,6 +24,7 @@ export function AdminLicencas({ aoMudar }: { aoMudar: () => Promise<void> }) {
   const [plano, setPlano] = useState<string>('basico');
   const [dias, setDias] = useState('30');
   const [validaAte, setValidaAte] = useState(() => somarDias(diaBrasiliaDe(Date.now()), 30));
+  const [vendidaEm, setVendidaEm] = useState(() => diaBrasiliaDe(Date.now()));
   const [ocupado, setOcupado] = useState(false);
   const [falha, setFalha] = useState<string | null>(null);
   const [gerada, setGerada] = useState<{ licenca: string; rotulo: string; plano: string; dias: number } | null>(null);
@@ -47,7 +48,7 @@ export function AdminLicencas({ aoMudar }: { aoMudar: () => Promise<void> }) {
     setGerada(null);
     setCopiado(false);
     setOcupado(true);
-    const r = await chamarWorker<{ licenca: string; rotulo: string; plano: string; dias: number }>('/admin/licencas', { rotulo, plano, dias: Number(dias), valida_ate: validaAte });
+    const r = await chamarWorker<{ licenca: string; rotulo: string; plano: string; dias: number }>('/admin/licencas', { rotulo, plano, dias: Number(dias), valida_ate: validaAte, vendida_em: vendidaEm });
     setOcupado(false);
     if (!r.ok) return setFalha(r.erro);
     setGerada({ licenca: r.licenca, rotulo: r.rotulo, plano: r.plano, dias: r.dias });
@@ -106,9 +107,14 @@ export function AdminLicencas({ aoMudar }: { aoMudar: () => Promise<void> }) {
             <Label htmlFor="lic-dias">Dias de acesso</Label>
             <Input id="lic-dias" type="number" inputMode="numeric" required min={1} max={730} value={dias} onChange={(e) => setDias(e.target.value)} />
           </div>
-          <div className="space-y-1.5 sm:col-span-2">
+          <div className="space-y-1.5">
             <Label htmlFor="lic-valida">Pode ser resgatada até</Label>
             <Input id="lic-valida" type="date" required value={validaAte} onChange={(e) => setValidaAte(e.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="lic-venda">Data da venda</Label>
+            <Input id="lic-venda" type="date" required max={diaBrasiliaDe(Date.now())} value={vendidaEm} onChange={(e) => setVendidaEm(e.target.value)} />
+            <p className="text-xs text-muted-foreground">Conta o reembolso de 7 dias. Não pode ser futura.</p>
           </div>
           <div className="flex flex-wrap items-center gap-3 sm:col-span-2 lg:col-span-4">
             <Button type="submit" disabled={ocupado}>
@@ -144,11 +150,12 @@ export function AdminLicencas({ aoMudar }: { aoMudar: () => Promise<void> }) {
         {erroLista && <p className="text-sm text-destructive">{erroLista}</p>}
         {lista && (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-sm">
+            <table className="w-full min-w-[860px] text-left text-sm">
               <thead className="text-xs text-muted-foreground uppercase">
                 <tr>
                   <th className="py-2 pr-3 font-medium">Cliente</th>
                   <th className="py-2 pr-3 font-medium">Plano</th>
+                  <th className="py-2 pr-3 font-medium">Venda e reembolso</th>
                   <th className="py-2 pr-3 font-medium">Resgatável até</th>
                   <th className="py-2 pr-3 font-medium">Situação</th>
                   <th className="py-2 pr-3 font-medium">Usada por</th>
@@ -158,7 +165,7 @@ export function AdminLicencas({ aoMudar }: { aoMudar: () => Promise<void> }) {
               <tbody className="divide-y">
                 {lista.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="py-4 text-muted-foreground">
+                    <td colSpan={7} className="py-4 text-muted-foreground">
                       Nenhuma licença gerada ainda.
                     </td>
                   </tr>
@@ -168,6 +175,10 @@ export function AdminLicencas({ aoMudar }: { aoMudar: () => Promise<void> }) {
                     <td className="py-2.5 pr-3 font-medium">{l.rotulo}</td>
                     <td className="py-2.5 pr-3">
                       {NOME_PLANO[l.plano] ?? l.plano} · {l.dias} dias
+                    </td>
+                    <td className="py-2.5 pr-3 text-muted-foreground">
+                      <p className="text-foreground">{l.vendida_em ? `Venda: ${formatarDia(l.vendida_em)}` : `Gerada: ${formatarDataHora(l.criada_em)}`}</p>
+                      <p className="text-xs">Reembolso até {formatarDia(l.reembolso_ate)}{l.vendida_em ? '' : ' (licença antiga, sem data de venda)'}</p>
                     </td>
                     <td className="py-2.5 pr-3 text-muted-foreground">{formatarDia(l.valida_ate)}</td>
                     <td className="py-2.5 pr-3">

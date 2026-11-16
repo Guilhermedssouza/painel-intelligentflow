@@ -46,6 +46,9 @@ export interface LicencaAdmin {
   plano: string;
   dias: number;
   valida_ate: string;
+  vendida_em: string | null;
+  base_reembolso: 'venda' | 'geracao' | null;
+  reembolso_ate: string | null;
   status: 'disponivel' | 'usada' | 'revogada' | 'expirada';
   criada_em: string;
   usada_em: string | null;

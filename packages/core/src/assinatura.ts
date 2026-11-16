@@ -1,6 +1,7 @@
 // Vencimento do plano e regras de licença (item 4a). Puro; "hoje" é sempre o dia de Brasília.
 import { validarNovoUsuario } from './admin';
 import { diaBrasiliaDe, diasEntre, ehDia, somarDias } from './campanhas';
+import { validarDataDaVenda } from './garantia';
 
 /** Dias depois do vencimento em que tudo ainda funciona (a faixa avisa). */
 export const DIAS_CARENCIA = 7;
@@ -105,9 +106,11 @@ export interface DadosNovaLicenca {
   dias: number;
   validaAte: string;
   rotulo: string;
+  /** Dia da venda ('AAAA-MM-DD', Brasília): base do prazo de reembolso. Padrão: hoje. */
+  vendidaEm: string;
 }
 
-/** Corpo de "gerar licença": { plano, dias, valida_ate, rotulo }. */
+/** Corpo de "gerar licença": { plano, dias, valida_ate, rotulo, vendida_em? }. */
 export function validarNovaLicenca(corpo: unknown, agoraMs: number): Ok<DadosNovaLicenca> | Erro {
   const b = (corpo && typeof corpo === 'object' ? corpo : {}) as Record<string, unknown>;
   if (!ehPlanoVendavel(b.plano)) return { ok: false, erro: 'Escolha um plano: Básico, Profissional ou Premium.' };
@@ -122,7 +125,9 @@ export function validarNovaLicenca(corpo: unknown, agoraMs: number): Ok<DadosNov
   if (validaAte > somarDias(hoje, MAX_DIAS_PARA_RESGATAR)) return { ok: false, erro: `A validade do resgate pode ir no máximo ${MAX_DIAS_PARA_RESGATAR} dias à frente.` };
   const rotulo = typeof b.rotulo === 'string' ? b.rotulo.trim() : '';
   if (!rotulo || rotulo.length > MAX_ROTULO_LICENCA) return { ok: false, erro: `Dê um nome ao cliente (de 1 a ${MAX_ROTULO_LICENCA} caracteres).` };
-  return { ok: true, valor: { plano: b.plano, dias, validaAte, rotulo } };
+  const venda = validarDataDaVenda(b.vendida_em, agoraMs);
+  if (!venda.ok) return venda;
+  return { ok: true, valor: { plano: b.plano, dias, validaAte, rotulo, vendidaEm: venda.valor } };
 }
 
 /** Corpo de "ajustar vencimento": { vencimento: 'AAAA-MM-DD' | null }. */

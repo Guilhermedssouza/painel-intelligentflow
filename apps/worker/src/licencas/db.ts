@@ -1,7 +1,7 @@
 // Banco das licenças (service_role; a tabela license_keys não tem acesso do navegador). Nenhuma função daqui devolve o
 // hash nem recebe o texto da licença: o hash entra só nas funções que reivindicam e criam.
 
-import { decidirRenovacao, diaBrasiliaDe, novoVencimento, statusDaLicenca, type PlanoVendavel, type StatusLicenca } from '@intelligentflow/core';
+import { decidirRenovacao, diaBrasiliaDe, novoVencimento, prazoReembolso, statusDaLicenca, type OrigemPrazo, type PlanoVendavel, type StatusLicenca } from '@intelligentflow/core';
 import { checar, type Db } from '../db';
 
 export interface LicencaReivindicada {
@@ -11,11 +11,11 @@ export interface LicencaReivindicada {
   label: string;
 }
 
-export async function criarLicenca(db: Db, p: { hash: string; plano: PlanoVendavel; dias: number; rotulo: string; validaAte: string; criadaPor: string }): Promise<{ id: string }> {
+export async function criarLicenca(db: Db, p: { hash: string; plano: PlanoVendavel; dias: number; rotulo: string; validaAte: string; vendidaEm: string; criadaPor: string }): Promise<{ id: string }> {
   const r = checar(
     await db
       .from('license_keys')
-      .insert({ key_hash: p.hash, plan_id: p.plano, days: p.dias, label: p.rotulo, redeemable_until: p.validaAte, created_by: p.criadaPor })
+      .insert({ key_hash: p.hash, plan_id: p.plano, days: p.dias, label: p.rotulo, redeemable_until: p.validaAte, sold_on: p.vendidaEm, created_by: p.criadaPor })
       .select('id')
       .single(),
   ) as { id: string };
@@ -131,6 +131,12 @@ export interface LicencaListada {
   plano: string;
   dias: number;
   valida_ate: string;
+  /** Dia da venda; nulo em licença antiga (o prazo de reembolso usa o dia de geração). */
+  vendida_em: string | null;
+  /** De onde vem a data do prazo de reembolso: a venda ou, na licença antiga, a geração. */
+  base_reembolso: OrigemPrazo | null;
+  /** Último dia do reembolso por arrependimento (inclusive). */
+  reembolso_ate: string | null;
   status: StatusLicenca;
   criada_em: string;
   usada_em: string | null;
@@ -146,7 +152,7 @@ export async function listarLicencas(db: Db, agoraMs: number): Promise<LicencaLi
   const linhas = checar(
     await db
       .from('license_keys')
-      .select('id, label, plan_id, days, redeemable_until, created_at, redeemed_at, redeemed_account_id, revoked_at')
+      .select('id, label, plan_id, days, redeemable_until, sold_on, created_at, redeemed_at, redeemed_account_id, revoked_at')
       .order('created_at', { ascending: false })
       .limit(LIMITE_LISTA),
   ) as {
@@ -155,6 +161,7 @@ export async function listarLicencas(db: Db, agoraMs: number): Promise<LicencaLi
     plan_id: string;
     days: number;
     redeemable_until: string;
+    sold_on: string | null;
     created_at: string;
     redeemed_at: string | null;
     redeemed_account_id: string | null;
@@ -164,16 +171,22 @@ export async function listarLicencas(db: Db, agoraMs: number): Promise<LicencaLi
   const contas = ids.length ? (checar(await db.from('accounts').select('id, name').in('id', ids)) as { id: string; name: string | null }[]) : [];
   const nome = new Map(contas.map((c) => [c.id, c.name]));
   const hoje = diaBrasiliaDe(agoraMs);
-  return linhas.map((l) => ({
+  return linhas.map((l) => {
+    const prazo = prazoReembolso(l, agoraMs);
+    return {
     id: l.id,
     rotulo: l.label,
     plano: l.plan_id,
     dias: l.days,
     valida_ate: l.redeemable_until,
+    vendida_em: l.sold_on,
+    base_reembolso: prazo.origem,
+    reembolso_ate: prazo.ate,
     status: statusDaLicenca(l, hoje),
     criada_em: l.created_at,
     usada_em: l.redeemed_at,
     revogada_em: l.revoked_at,
     conta: l.redeemed_account_id && nome.has(l.redeemed_account_id) ? { id: l.redeemed_account_id, nome: nome.get(l.redeemed_account_id) ?? null } : null,
-  }));
+    };
+  });
 }

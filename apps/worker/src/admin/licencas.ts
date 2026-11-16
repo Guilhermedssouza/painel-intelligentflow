@@ -24,18 +24,18 @@ export function rotasAdminLicencas(app: Hono<ComConta>, deps: { db: Db; admin: (
     if (!deps.chaveLicenca) return c.json({ ok: false, erro: SEM_CHAVE }, 503);
     const v = validarNovaLicenca(await c.req.json().catch(() => null), deps.agora());
     if (!v.ok) return c.json({ ok: false, erro: v.erro }, 400);
-    const { plano, dias, validaAte, rotulo } = v.valor;
+    const { plano, dias, validaAte, rotulo, vendidaEm } = v.valor;
 
     // 99 bits: colisão não acontece, mas o banco tem hash único e o laço trata o improvável sem repetir licença.
     for (let tentativa = 0; tentativa < 3; tentativa++) {
       const licenca = novaLicenca();
       try {
-        const { id } = await criarLicenca(deps.db, { hash: hashLicenca(deps.chaveLicenca, licenca), plano, dias, rotulo, validaAte, criadaPor: c.get('userId') });
+        const { id } = await criarLicenca(deps.db, { hash: hashLicenca(deps.chaveLicenca, licenca), plano, dias, rotulo, validaAte, vendidaEm, criadaPor: c.get('userId') });
         // O log guarda o id e os dados comerciais; a licença NÃO entra (nem o hash).
-        await registrarLog(deps.db, { ator: c.get('userId'), acao: 'gerar_licenca', contaId: null, usuarioId: null, detalhe: { licenca_id: id, rotulo, plano, dias, valida_ate: validaAte } }).catch((e: Error) =>
+        await registrarLog(deps.db, { ator: c.get('userId'), acao: 'gerar_licenca', contaId: null, usuarioId: null, detalhe: { licenca_id: id, rotulo, plano, dias, valida_ate: validaAte, vendida_em: vendidaEm } }).catch((e: Error) =>
           log.erro(`[admin] não gravei o log de gerar_licenca: ${e.message}`),
         );
-        return c.json({ ok: true, licenca, id, rotulo, plano, dias, valida_ate: validaAte });
+        return c.json({ ok: true, licenca, id, rotulo, plano, dias, valida_ate: validaAte, vendida_em: vendidaEm });
       } catch (e) {
         if (e instanceof ErroBanco && e.codigo === UNICO_VIOLADO) continue;
         throw e;
