@@ -33,6 +33,16 @@ export class BancoFalso {
     return new Consulta(this, tabela);
   }
 
+  /** Funções SQL (rpc) que o teste registra; cada chamada fica anotada para conferir quantas consultas a rota fez. */
+  funcoes: Record<string, (args: Record<string, unknown>, banco: BancoFalso) => unknown> = {};
+  rpcChamadas: { nome: string; args: Record<string, unknown> }[] = [];
+  async rpc(nome: string, args: Record<string, unknown> = {}): Promise<{ data: unknown; error: Erro }> {
+    this.rpcChamadas.push({ nome, args });
+    const f = this.funcoes[nome];
+    if (!f) return { data: null, error: { code: '42883', message: `function ${nome} does not exist` } };
+    return { data: f(args, this), error: null };
+  }
+
   /** Índices únicos PARCIAIS (where …), como automation_runs_uma_por_vez da 0007. */
   unicasParciais: Record<string, { cols: string[]; onde: (l: Linha) => boolean }[]> = {
     automation_runs: [{ cols: ['automation_id'], onde: (l) => l.status === 'rodando' }],

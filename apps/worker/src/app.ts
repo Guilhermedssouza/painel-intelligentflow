@@ -191,7 +191,7 @@ export function criarApp(deps: Deps): Hono {
   );
   painel.use('*', exigirConta({ db: deps.db, validarToken: deps.validarToken, agora }));
   // Recursos de plano (Transmissão, Monitoramento, Links, Páginas Ponte) bloqueados na API, não só esmaecidos na tela.
-  painel.use('*', exigirRecursoDoPlano(deps.db));
+  painel.use('*', exigirRecursoDoPlano(deps.db, deps.agora ?? Date.now));
   painel.route(
     '/',
     rotasTelegram({

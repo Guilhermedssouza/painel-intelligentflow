@@ -1,6 +1,8 @@
 // Vencimento do plano e regras de licença (item 4a). Puro; "hoje" é sempre o dia de Brasília.
 import { validarNovoUsuario } from './admin';
 import { diaBrasiliaDe, diasEntre, ehDia, somarDias } from './campanhas';
+import { validarDataDaVenda } from './garantia';
+import { validarBonusDaLicenca, type BonusDaLicenca } from './bonus';
 
 /** Dias depois do vencimento em que tudo ainda funciona (a faixa avisa). */
 export const DIAS_CARENCIA = 7;
@@ -105,9 +107,13 @@ export interface DadosNovaLicenca {
   dias: number;
   validaAte: string;
   rotulo: string;
+  /** Dia da venda ('AAAA-MM-DD', Brasília): base do prazo de reembolso. Padrão: hoje. */
+  vendidaEm: string;
+  /** Bônus de plano dentro do prazo pago (item 4c), ou null. */
+  bonus: BonusDaLicenca | null;
 }
 
-/** Corpo de "gerar licença": { plano, dias, valida_ate, rotulo }. */
+/** Corpo de "gerar licença": { plano, dias, valida_ate, rotulo, vendida_em?, bonus_plano?, bonus_dias? }. */
 export function validarNovaLicenca(corpo: unknown, agoraMs: number): Ok<DadosNovaLicenca> | Erro {
   const b = (corpo && typeof corpo === 'object' ? corpo : {}) as Record<string, unknown>;
   if (!ehPlanoVendavel(b.plano)) return { ok: false, erro: 'Escolha um plano: Básico, Profissional ou Premium.' };
@@ -122,7 +128,11 @@ export function validarNovaLicenca(corpo: unknown, agoraMs: number): Ok<DadosNov
   if (validaAte > somarDias(hoje, MAX_DIAS_PARA_RESGATAR)) return { ok: false, erro: `A validade do resgate pode ir no máximo ${MAX_DIAS_PARA_RESGATAR} dias à frente.` };
   const rotulo = typeof b.rotulo === 'string' ? b.rotulo.trim() : '';
   if (!rotulo || rotulo.length > MAX_ROTULO_LICENCA) return { ok: false, erro: `Dê um nome ao cliente (de 1 a ${MAX_ROTULO_LICENCA} caracteres).` };
-  return { ok: true, valor: { plano: b.plano, dias, validaAte, rotulo } };
+  const venda = validarDataDaVenda(b.vendida_em, agoraMs);
+  if (!venda.ok) return venda;
+  const bonus = validarBonusDaLicenca(b.plano, dias, b);
+  if (!bonus.ok) return bonus;
+  return { ok: true, valor: { plano: b.plano, dias, validaAte, rotulo, vendidaEm: venda.valor, bonus: bonus.valor } };
 }
 
 /** Corpo de "ajustar vencimento": { vencimento: 'AAAA-MM-DD' | null }. */
@@ -137,10 +147,11 @@ export function validarAjusteVencimento(corpo: unknown, agoraMs: number): Ok<{ v
   return { ok: true, valor: { vencimento: b.vencimento } };
 }
 
-export type StatusLicenca = 'disponivel' | 'usada' | 'revogada' | 'expirada';
+export type StatusLicenca = 'disponivel' | 'usada' | 'revogada' | 'expirada' | 'reembolsada';
 
 /** Status exibido na listagem. Revogada e usada nunca coincidem (check do banco). */
-export function statusDaLicenca(l: { revoked_at: string | null; redeemed_at: string | null; redeemable_until: string }, hoje: string): StatusLicenca {
+export function statusDaLicenca(l: { revoked_at: string | null; redeemed_at: string | null; redeemable_until: string; refunded_at?: string | null }, hoje: string): StatusLicenca {
+  if (l.refunded_at) return 'reembolsada';
   if (l.revoked_at) return 'revogada';
   if (l.redeemed_at) return 'usada';
   return l.redeemable_until < hoje ? 'expirada' : 'disponivel';

@@ -23,11 +23,14 @@ export function CampoLicenca({ rotulo = 'Licença', className }: { rotulo?: stri
     setErro(null);
     setOk(null);
     setOcupado(true);
-    const r = await chamarWorker<{ assinatura: Assinatura }>('/assinatura/resgatar', { licenca });
+    const r = await chamarWorker<{ assinatura: Assinatura; aviso_bonus?: string }>('/assinatura/resgatar', { licenca });
     setOcupado(false);
     if (!r.ok) return setErro(r.erro);
     setLicenca('');
-    const msg = `Licença aplicada. Seu plano ${r.assinatura.plano ?? ''} vai até ${formatarDia(r.assinatura.vencimento)}.`;
+    // Com bônus, o plano atual é o promocional: a confirmação diz qual é o pago, até quando vai o bônus e que depois a conta volta.
+    const msg = r.aviso_bonus
+      ? `Licença aplicada. ${r.aviso_bonus} O plano pago vai até ${formatarDia(r.assinatura.vencimento)}.`
+      : `Licença aplicada. Seu plano ${r.assinatura.plano ?? ''} vai até ${formatarDia(r.assinatura.vencimento)}.`;
     setOk(msg);
     definirMensagemRenovacao(msg); // a faixa/tela some quando o estado muda: a confirmação continua na barra do painel
     await recarregarAssinatura();

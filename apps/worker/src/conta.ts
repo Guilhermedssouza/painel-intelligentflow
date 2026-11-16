@@ -53,11 +53,11 @@ export function contaDaRequisicao(c: Context<ComConta>): string {
 }
 
 /** Depois de exigirConta: a rota que usa um recurso de plano só passa se o plano da conta tiver o recurso (403 com o motivo). */
-export function exigirRecursoDoPlano(db: Db): MiddlewareHandler<ComConta> {
+export function exigirRecursoDoPlano(db: Db, agora: () => number = Date.now): MiddlewareHandler<ComConta> {
   return async (c, next) => {
     const recurso = recursoDaRota(c.req.method, c.req.path);
     if (recurso) {
-      const pode = podeUsarRecurso(await planoDaConta(db, contaDaRequisicao(c)), recurso);
+      const pode = podeUsarRecurso(await planoDaConta(db, contaDaRequisicao(c), agora()), recurso);
       if (!pode.ok) return c.json({ ok: false, erro: pode.erro }, 403);
     }
     await next();

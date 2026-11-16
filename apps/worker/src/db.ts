@@ -13,6 +13,8 @@ import { deBytea, paraBytea, type Cifrado } from './cripto';
 /** Subconjunto do SupabaseClient que o worker usa (o teste troca por um banco em memória). */
 export interface Db {
   from(tabela: string): any;
+  /** Chama uma função SQL (só a administração usa: `admin_uso_por_conta`). */
+  rpc(nome: string, args?: Record<string, unknown>): PromiseLike<{ data: any; error: { code?: string; message: string } | null }>;
 }
 
 interface Resposta<T> {

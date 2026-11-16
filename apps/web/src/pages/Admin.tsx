@@ -1,5 +1,5 @@
 import { confirmaExclusao, formatarDia, gerarSenha, MOTIVO_SUSPENSAO_MAX, rotuloEstadoAssinatura, validarAjusteVencimento } from '@intelligentflow/core';
-import { Ban, Check, Copy, Dices, Loader2, RotateCcw, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
+import { Ban, Check, Copy, Dices, Gift, Loader2, NotebookPen, RotateCcw, Search, ShieldCheck, Trash2, TriangleAlert, UserPlus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/auth/AuthProvider';
 import { Carregando } from '@/components/Carregando';
@@ -14,14 +14,20 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog } from '@/components/ui/dialog';
 import { Select } from '@/components/ui/select';
-import { type ContaAdmin, type PlanoAdmin, useEhAdmin } from '@/lib/admin';
+import { type AlertasAdmin, type ContaAdmin, type EntradaHistoricoAdmin, type ParamsLista, type PlanoAdmin, useEhAdmin } from '@/lib/admin';
 import { formatarDataHora } from '@/lib/datas';
 import { chamarWorker } from '@/lib/worker';
 
 interface Lista {
   contas: ContaAdmin[];
   planos: PlanoAdmin[];
+  alertas: AlertasAdmin;
+  total: number;
+  truncado: boolean;
+  aviso?: string;
 }
+
+const SEM_PARAMS: ParamsLista = { busca: '', plano: '', filtro: '', ordem: '' };
 
 function novaSenha(): string {
   return gerarSenha(crypto.getRandomValues(new Uint8Array(16)));
@@ -33,17 +39,20 @@ export function Admin() {
   const [lista, setLista] = useState<Lista | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
+  const [params, setParams] = useState<ParamsLista>(SEM_PARAMS);
 
   const carregar = useCallback(async () => {
-    const r = await chamarWorker<Lista>('/admin/contas', undefined, 'GET');
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v) qs.set(k, v);
+    const r = await chamarWorker<Lista>(`/admin/contas${qs.size ? `?${qs}` : ''}`, undefined, 'GET');
     if (r.ok) {
-      setLista({ contas: r.contas, planos: r.planos });
+      setLista({ contas: r.contas, planos: r.planos, alertas: r.alertas, total: r.total, truncado: r.truncado, aviso: r.aviso });
       setErro(null);
     } else {
       setErro(r.erro);
     }
     setCarregando(false);
-  }, []);
+  }, [params]);
 
   useEffect(() => {
     if (ehAdmin) void carregar();
@@ -65,7 +74,7 @@ export function Admin() {
         <div className="space-y-6">
           <NovaConta planos={lista.planos} aoCriar={carregar} />
           <AdminLicencas aoMudar={carregar} />
-          <Contas contas={lista.contas} planos={lista.planos} aoMudar={carregar} />
+          <Contas lista={lista} params={params} aoMudarParams={setParams} aoMudar={carregar} />
         </div>
       )}
     </>
@@ -202,7 +211,50 @@ function NovaConta({ planos, aoCriar }: { planos: PlanoAdmin[]; aoCriar: () => P
   );
 }
 
-function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: PlanoAdmin[]; aoMudar: () => Promise<void> }) {
+const NOME_FILTRO: Record<Exclude<ParamsLista['filtro'], ''>, string> = { vencendo_7d: 'Vencendo em 7 dias', suspensas: 'Suspensas', em_bonus: 'Em bônus', bloqueadas: 'Bloqueadas por vencimento' };
+
+/** Alertas do topo (sobre todas as contas). Clicar aplica o filtro correspondente. */
+function Alertas({ alertas, aoFiltrar }: { alertas: AlertasAdmin; aoFiltrar: (f: ParamsLista['filtro']) => void }) {
+  const itens: { chave: keyof AlertasAdmin; rotulo: string; filtro: ParamsLista['filtro']; grave?: boolean }[] = [
+    { chave: 'vencendo_7d', rotulo: 'Vencendo em 7 dias', filtro: 'vencendo_7d' },
+    { chave: 'bonus_terminando_3d', rotulo: 'Bônus terminando em 3 dias', filtro: 'em_bonus' },
+    { chave: 'bloqueadas', rotulo: 'Bloqueadas por vencimento', filtro: 'bloqueadas' },
+    { chave: 'bonus_vencido_sem_voltar', rotulo: 'Bônus vencido que não voltou', filtro: '', grave: true },
+  ];
+  return (
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Alertas">
+      {itens.map((i) => {
+        const n = alertas[i.chave];
+        const aceso = n > 0;
+        return (
+          <button
+            key={i.chave}
+            type="button"
+            disabled={!i.filtro}
+            onClick={() => i.filtro && aoFiltrar(i.filtro)}
+            className={`rounded-lg border p-3 text-left text-sm ${aceso ? (i.grave ? 'border-destructive/50 bg-destructive/10' : 'border-warning/50 bg-warning/10') : 'bg-card'}`}
+          >
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              {aceso && i.grave && <TriangleAlert className="size-3.5 text-destructive" aria-hidden />} {i.rotulo}
+            </p>
+            <p className="text-2xl font-semibold">{n}</p>
+            {i.grave && aceso && <p className="text-xs text-destructive">O job que devolve o plano parou: confira o worker. Os limites já voltaram ao plano pago.</p>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function Contas({ lista, params, aoMudarParams, aoMudar }: { lista: Lista; params: ParamsLista; aoMudarParams: (p: ParamsLista) => void; aoMudar: () => Promise<void> }) {
+  const { contas, planos } = lista;
+  const [busca, setBusca] = useState(params.busca);
+  useEffect(() => {
+    // Espera o fim da digitação antes de perguntar ao worker (a busca roda lá, sobre todas as contas).
+    const t = setTimeout(() => busca !== params.busca && aoMudarParams({ ...params, busca }), 350);
+    return () => clearTimeout(t);
+  }, [busca, params, aoMudarParams]);
+  const [ficha, setFicha] = useState<ContaAdmin | null>(null);
   const [pendente, setPendente] = useState<{ conta: ContaAdmin; plano: string } | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [falha, setFalha] = useState<string | null>(null);
@@ -212,6 +264,7 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
   const [excluir, setExcluir] = useState<ContaAdmin | null>(null);
   const [digitado, setDigitado] = useState('');
   const [ajustar, setAjustar] = useState<ContaAdmin | null>(null);
+  const [darBonus, setDarBonus] = useState<ContaAdmin | null>(null);
   const nomePlano = (id: string) => planos.find((p) => p.id === id)?.name ?? id;
 
   async function alternarSuspensao(conta: ContaAdmin, suspenderAgora: boolean) {
@@ -258,17 +311,62 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Contas ({contas.length})</CardTitle>
+        <CardTitle>
+          Contas ({contas.length}
+          {contas.length !== lista.total ? ` de ${lista.total}` : ''})
+        </CardTitle>
         <CardDescription>
           Trocar o plano e suspender valem na hora. Conta suspensa não usa o painel e as automações dela param; reativar devolve tudo. A conta do
           administrador não muda por aqui.
         </CardDescription>
       </CardHeader>
       <CardContent>
+        <div className="mb-4 space-y-3">
+          <Alertas alertas={lista.alertas} aoFiltrar={(filtro) => aoMudarParams({ ...params, filtro })} />
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_1fr_auto]">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" aria-hidden />
+              <Input aria-label="Buscar cliente" className="pl-8" placeholder="Buscar por nome, e-mail ou WhatsApp" value={busca} onChange={(e) => setBusca(e.target.value)} />
+            </div>
+            <Select aria-label="Filtrar por plano" value={params.plano} onChange={(e) => aoMudarParams({ ...params, plano: e.target.value })}>
+              <option value="">Todos os planos</option>
+              {planos.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </Select>
+            <Select aria-label="Filtrar por situação" value={params.filtro} onChange={(e) => aoMudarParams({ ...params, filtro: e.target.value as ParamsLista['filtro'] })}>
+              <option value="">Todas as situações</option>
+              {(Object.keys(NOME_FILTRO) as (keyof typeof NOME_FILTRO)[]).map((f) => (
+                <option key={f} value={f}>
+                  {NOME_FILTRO[f]}
+                </option>
+              ))}
+            </Select>
+            <Select aria-label="Ordenar" value={params.ordem} onChange={(e) => aoMudarParams({ ...params, ordem: e.target.value as ParamsLista['ordem'] })}>
+              <option value="">Ordem: mais antigas</option>
+              <option value="vencimento">Vencimento (mais perto)</option>
+              <option value="criada_em">Criada em (mais nova)</option>
+              <option value="ultimo_acesso">Último acesso</option>
+            </Select>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setBusca('');
+                aoMudarParams(SEM_PARAMS);
+              }}
+            >
+              Limpar
+            </Button>
+          </div>
+          {lista.truncado && <p className="text-sm text-warning">A lista mostra só as primeiras {lista.total} contas: há mais do que isto no banco. Use a busca.</p>}
+          {lista.aviso && <p className="text-sm text-warning">{lista.aviso}</p>}
+        </div>
         {falha && <p className="mb-3 text-sm text-destructive">{falha}</p>}
         {aviso && <p className="mb-3 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning">{aviso}</p>}
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[960px] text-left text-sm">
+          <table className="w-full min-w-[1100px] text-left text-sm">
             <thead className="text-xs text-muted-foreground uppercase">
               <tr>
                 <th className="py-2 pr-3 font-medium">Conta</th>
@@ -276,6 +374,7 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
                 <th className="py-2 pr-3 font-medium">Último acesso</th>
                 <th className="py-2 pr-3 font-medium">Plano</th>
                 <th className="py-2 pr-3 font-medium">Vencimento</th>
+                <th className="py-2 pr-3 font-medium">Uso</th>
                 <th className="py-2 font-medium">Ações</th>
               </tr>
             </thead>
@@ -289,6 +388,11 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
                     </p>
                     {c.suspensa && c.motivo_suspensao && <p className="text-xs text-destructive">Motivo: {c.motivo_suspensao}</p>}
                     <p className="text-xs text-muted-foreground">{c.email ?? 'e-mail não encontrado'}</p>
+                    {c.ficha && (c.ficha.nome || c.ficha.whatsapp) && (
+                      <p className="text-xs text-muted-foreground">
+                        {[c.ficha.nome, c.ficha.whatsapp].filter(Boolean).join(' · ')}
+                      </p>
+                    )}
                   </td>
                   <td className="py-2.5 pr-3 text-muted-foreground">{formatarDataHora(c.criada_em)}</td>
                   <td className="py-2.5 pr-3 text-muted-foreground">{c.ultimo_login ? formatarDataHora(c.ultimo_login) : 'nunca entrou'}</td>
@@ -296,6 +400,7 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
                     {c.administrador ? (
                       <Badge variant="secondary">{c.plano_nome}</Badge>
                     ) : (
+                      <>
                       <Select
                         aria-label={`Plano de ${c.nome ?? c.email ?? 'conta'}`}
                         className="w-44"
@@ -309,6 +414,15 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
                           </option>
                         ))}
                       </Select>
+                      {c.bonus && (
+                        <p className={`mt-1 text-xs ${c.bonus.sem_voltar ? 'text-destructive' : 'text-muted-foreground'}`}>
+                          {c.bonus.estado === 'ativo'
+                            ? `Bônus ${c.bonus.plano_nome} até ${formatarDia(c.bonus.ate)} · pago: ${c.plano_pago_nome}`
+                            : `Bônus ${c.bonus.plano_nome} terminou em ${formatarDia(c.bonus.ate)}${c.bonus.sem_voltar ? ': o plano ainda não voltou na tabela' : ''}`}
+                        </p>
+                      )}
+                      {!c.bonus && c.bonus_usado && <p className="mt-1 text-xs text-muted-foreground">Bônus já usado</p>}
+                      </>
                     )}
                   </td>
                   <td className="py-2.5 pr-3">
@@ -319,12 +433,34 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
                       </>
                     )}
                   </td>
+                  <td className="min-w-44 py-2.5 pr-3 text-xs text-muted-foreground">
+                    {c.uso ? (
+                      <>
+                        <p>
+                          {c.uso.grupos} {c.uso.grupos === 1 ? 'grupo' : 'grupos'} · {c.uso.disparos_30d} posts em 30 dias
+                        </p>
+                        <p>WhatsApp {c.uso.whatsapp_conectado ? 'conectado' : 'não conectado'}</p>
+                      </>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
                   <td className="py-2.5">
+                    <div className="mb-1.5">
+                      <Button variant="outline" size="sm" onClick={() => setFicha(c)}>
+                        <NotebookPen /> Ficha
+                      </Button>
+                    </div>
                     {!c.administrador && (
                       <div className="flex gap-1.5">
                         {c.plano !== 'cortesia' && c.plano !== 'owner' && (
                           <Button variant="outline" size="sm" disabled={ocupado} onClick={() => setAjustar(c)}>
                             Vencimento
+                          </Button>
+                        )}
+                        {!c.bonus && !c.bonus_usado && c.plano !== 'cortesia' && c.plano !== 'owner' && (
+                          <Button variant="outline" size="sm" disabled={ocupado} onClick={() => setDarBonus(c)}>
+                            <Gift /> Bônus
                           </Button>
                         )}
                         {c.suspensa ? (
@@ -349,6 +485,8 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
         </div>
       </CardContent>
       <AjusteVencimento conta={ajustar} aoFechar={() => setAjustar(null)} aoSalvar={aoMudar} />
+      <FichaCliente conta={ficha} aoFechar={() => setFicha(null)} aoSalvar={aoMudar} />
+      <ConcederBonus conta={darBonus} aoFechar={() => setDarBonus(null)} aoSalvar={aoMudar} />
       <Confirmar
         aberto={pendente !== null}
         titulo="Trocar o plano?"
@@ -357,6 +495,12 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
             <>
               A conta de <strong>{pendente.conta.email ?? pendente.conta.nome}</strong> vai de <strong>{pendente.conta.plano_nome}</strong> para{' '}
               <strong>{nomePlano(pendente.plano)}</strong>.
+              {pendente.conta.bonus && (
+                <>
+                  {' '}
+                  <strong>Isto encerra o bônus</strong> (que já conta como usado).
+                </>
+              )}
             </>
           )
         }
@@ -469,6 +613,174 @@ function AjusteVencimento({ conta, aoFechar, aoSalvar }: { conta: ContaAdmin | n
             <Button variant="brand" onClick={() => void salvar()} disabled={ocupado}>
               {ocupado && <Loader2 className="animate-spin" />} Salvar
             </Button>
+          </div>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+/** Presente de dias de um plano maior (concessão manual). Conta como bônus usado; não prorroga o vencimento. */
+function ConcederBonus({ conta, aoFechar, aoSalvar }: { conta: ContaAdmin | null; aoFechar: () => void; aoSalvar: () => Promise<void> }) {
+  const [plano, setPlano] = useState('premium');
+  const [dias, setDias] = useState('15');
+  const [ocupado, setOcupado] = useState(false);
+  const [falha, setFalha] = useState<string | null>(null);
+  useEffect(() => setFalha(null), [conta]);
+
+  async function salvar() {
+    if (!conta) return;
+    setOcupado(true);
+    const r = await chamarWorker(`/admin/contas/${conta.id}/bonus`, { plano, dias: Number(dias) });
+    setOcupado(false);
+    if (!r.ok) return setFalha(r.erro);
+    aoFechar();
+    await aoSalvar();
+  }
+
+  return (
+    <Dialog aberto={conta !== null} aoFechar={aoFechar} titulo="Dar bônus de plano">
+      {conta && (
+        <div className="space-y-3 text-sm">
+          <p className="text-muted-foreground">
+            Conta de <strong className="text-foreground">{conta.email ?? conta.nome}</strong> (plano {conta.plano_nome}). O bônus começa hoje, vale como o único bônus da conta, <strong>não prorroga o vencimento</strong> e depois a conta volta ao plano atual.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <Label htmlFor="adm-bonus-plano">Plano do bônus</Label>
+              <Select id="adm-bonus-plano" value={plano} onChange={(e) => setPlano(e.target.value)}>
+                <option value="profissional">Profissional</option>
+                <option value="premium">Premium</option>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="adm-bonus-dias">Dias</Label>
+              <Input id="adm-bonus-dias" type="number" inputMode="numeric" min={1} max={730} value={dias} onChange={(e) => setDias(e.target.value)} />
+            </div>
+          </div>
+          {falha && <p className="text-destructive">{falha}</p>}
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={aoFechar} disabled={ocupado}>
+              Cancelar
+            </Button>
+            <Button variant="brand" onClick={() => void salvar()} disabled={ocupado}>
+              {ocupado && <Loader2 className="animate-spin" />} Dar bônus
+            </Button>
+          </div>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+const TITULO_TIPO: Record<string, string> = { licenca: 'Licença', plano: 'Plano', suspensao: 'Suspensão', bonus: 'Bônus', reembolso: 'Reembolso', vencimento: 'Vencimento', ficha: 'Ficha', conta: 'Conta', outro: 'Outro' };
+
+/**
+ * Ficha do cliente e histórico. A ficha (nome, WhatsApp, e-mail de contato, origem, observações) é dado pessoal e só existe
+ * aqui: o cliente nunca a vê. O histórico vem do registro de administração desta conta.
+ */
+function FichaCliente({ conta, aoFechar, aoSalvar }: { conta: ContaAdmin | null; aoFechar: () => void; aoSalvar: () => Promise<void> }) {
+  const [form, setForm] = useState({ nome: '', whatsapp: '', email_contato: '', origem: '', notas: '' });
+  const [historico, setHistorico] = useState<EntradaHistoricoAdmin[] | null>(null);
+  const [carregando, setCarregando] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
+  const [falha, setFalha] = useState<string | null>(null);
+  const [salvo, setSalvo] = useState(false);
+
+  useEffect(() => {
+    setFalha(null);
+    setSalvo(false);
+    setHistorico(null);
+    if (!conta) return;
+    let vivo = true;
+    setCarregando(true);
+    void chamarWorker<{ ficha: ContaAdmin['ficha']; historico: EntradaHistoricoAdmin[] }>(`/admin/contas/${conta.id}`, undefined, 'GET').then((r) => {
+      if (!vivo) return;
+      setCarregando(false);
+      if (!r.ok) return setFalha(r.erro);
+      setForm({ nome: r.ficha?.nome ?? '', whatsapp: r.ficha?.whatsapp ?? '', email_contato: r.ficha?.email_contato ?? '', origem: r.ficha?.origem ?? '', notas: r.ficha?.notas ?? '' });
+      setHistorico(r.historico);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [conta]);
+
+  async function salvar() {
+    if (!conta) return;
+    setOcupado(true);
+    setFalha(null);
+    setSalvo(false);
+    const r = await chamarWorker(`/admin/contas/${conta.id}/ficha`, form);
+    setOcupado(false);
+    if (!r.ok) return setFalha(r.erro);
+    setSalvo(true);
+    await aoSalvar();
+  }
+
+  const campo = (id: keyof typeof form, rotulo: string, extra?: { max?: number; placeholder?: string }) => (
+    <div className="space-y-1">
+      <Label htmlFor={`ficha-${id}`}>{rotulo}</Label>
+      <Input id={`ficha-${id}`} value={form[id]} maxLength={extra?.max} placeholder={extra?.placeholder} autoComplete="off" onChange={(e) => setForm({ ...form, [id]: e.target.value })} />
+    </div>
+  );
+
+  return (
+    <Dialog aberto={conta !== null} aoFechar={aoFechar} titulo="Ficha do cliente">
+      {conta && (
+        <div className="space-y-4 text-sm">
+          <p className="text-muted-foreground">
+            Conta de <strong className="text-foreground">{conta.email ?? conta.nome}</strong>. A ficha é <strong>só sua</strong>: o cliente nunca a vê. São dados pessoais (finalidade: controle de acesso, suporte e reembolso).
+          </p>
+          {carregando && <Loader2 className="animate-spin" aria-label="Carregando" />}
+          <div className="grid gap-3 sm:grid-cols-2">
+            {campo('nome', 'Nome', { max: 120 })}
+            {campo('whatsapp', 'WhatsApp', { placeholder: '(24) 99999-9999' })}
+            {campo('email_contato', 'E-mail de contato (opcional)', { max: 254 })}
+            {campo('origem', 'Origem da venda', { max: 80, placeholder: 'Ex.: indicação, anúncio' })}
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="ficha-notas">Observações</Label>
+            <textarea
+              id="ficha-notas"
+              className="min-h-24 w-full rounded-md border bg-background px-3 py-2 text-sm"
+              value={form.notas}
+              maxLength={2000}
+              onChange={(e) => setForm({ ...form, notas: e.target.value })}
+            />
+          </div>
+          {falha && <p className="text-destructive">{falha}</p>}
+          {salvo && (
+            <p role="status" className="text-success">
+              Ficha salva.
+            </p>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={aoFechar} disabled={ocupado}>
+              Fechar
+            </Button>
+            <Button variant="brand" onClick={() => void salvar()} disabled={ocupado || carregando}>
+              {ocupado && <Loader2 className="animate-spin" />} Salvar ficha
+            </Button>
+          </div>
+          <div>
+            <h3 className="mb-2 font-medium">Histórico</h3>
+            {historico === null ? null : historico.length === 0 ? (
+              <p className="text-muted-foreground">Nada registrado ainda para esta conta.</p>
+            ) : (
+              <ul className="max-h-64 space-y-2 overflow-y-auto pr-1">
+                {historico.map((h, i) => (
+                  <li key={`${h.quando}-${i}`} className="rounded-md border px-3 py-2">
+                    <p className="flex flex-wrap items-center gap-2">
+                      <Badge variant="secondary">{TITULO_TIPO[h.tipo] ?? h.tipo}</Badge>
+                      <span className="font-medium">{h.titulo}</span>
+                      <span className="text-xs text-muted-foreground">{formatarDataHora(h.quando)}</span>
+                    </p>
+                    {h.detalhe && <p className="mt-0.5 text-muted-foreground">{h.detalhe}</p>}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </div>
       )}

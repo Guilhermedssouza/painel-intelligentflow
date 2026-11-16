@@ -27,3 +27,7 @@ export * from './legal';
 export * from './campanhas';
 export * from './licenca';
 export * from './assinatura';
+export * from './garantia';
+export * from './bonus';
+export * from './bonusTextos';
+export * from './clientes';

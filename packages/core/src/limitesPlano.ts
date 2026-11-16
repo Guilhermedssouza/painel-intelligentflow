@@ -15,7 +15,8 @@ export interface LimitesPlano {
 
 /** Plano usado quando a conta não tem plano válido (dado quebrado): o mais restrito, nunca o ilimitado. */
 export const PLANO_RESTRITO: LimitesPlano = {
-  nome: 'Teste Gratuito',
+  // Aparece em mensagens ao cliente quando o plano da conta não é encontrado: não pode prometer um teste que não existe.
+  nome: 'Restrito',
   max_groups: 1,
   max_marketplaces: 1,
   max_dispatches_day: 50,

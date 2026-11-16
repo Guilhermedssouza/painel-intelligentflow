@@ -19,6 +19,9 @@ export interface ContaAdmin {
   plan_expires_on?: string | null;
   suspended_at?: string | null;
   suspended_reason?: string | null;
+  paid_plan_id?: string | null;
+  bonus_ends_on?: string | null;
+  bonus_used_at?: string | null;
 }
 export interface MembroAdmin {
   account_id: string;
@@ -30,10 +33,11 @@ export interface PlanoAdmin {
   name: string;
 }
 
-const LIMITE_CONTAS = 500;
+/** Quantas contas a lista da administração lê (acima disso corta; a rota avisa `truncado`). */
+export const LIMITE_CONTAS = 500;
 
 export async function contasDaPlataforma(db: Db): Promise<ContaAdmin[]> {
-  const r = await db.from('accounts').select('id,name,plan_id,created_at,trial_ends_at,plan_expires_on,suspended_at,suspended_reason').order('created_at', { ascending: true }).limit(LIMITE_CONTAS);
+  const r = await db.from('accounts').select('id,name,plan_id,created_at,trial_ends_at,plan_expires_on,suspended_at,suspended_reason,paid_plan_id,bonus_ends_on,bonus_used_at').order('created_at', { ascending: true }).limit(LIMITE_CONTAS);
   return (checar(r) as ContaAdmin[]) ?? [];
 }
 
@@ -55,7 +59,7 @@ export async function planosAtribuiveis(db: Db): Promise<PlanoAdmin[]> {
 }
 
 export async function contaPorId(db: Db, contaId: string): Promise<ContaAdmin | null> {
-  const r = await db.from('accounts').select('id,name,plan_id,created_at,trial_ends_at,plan_expires_on,suspended_at,suspended_reason').eq('id', contaId).maybeSingle();
+  const r = await db.from('accounts').select('id,name,plan_id,created_at,trial_ends_at,plan_expires_on,suspended_at,suspended_reason,paid_plan_id,bonus_ends_on,bonus_used_at').eq('id', contaId).maybeSingle();
   return (checar(r) as ContaAdmin | null) ?? null;
 }
 
@@ -71,13 +75,14 @@ export async function trocarPlano(db: Db, contaId: string, plano: PlanoAtribuive
   const trialEndsAt = planoSemVencimento(plano) ? null : new Date(agoraMs + SETE_DIAS_MS).toISOString();
   // Cortesia não tem prazo (o banco recusa data nela, migration 0025): trocar para cortesia limpa o vencimento.
   const prazo = plano === 'cortesia' ? { plan_expires_on: null } : {};
-  checar(await db.from('accounts').update({ plan_id: plano, trial_ends_at: trialEndsAt, ...prazo }).eq('id', contaId));
+  // Trocar o plano ENCERRA o bônus (item 4c): sem deixar `paid_plan_id` velho. `bonus_used_at` fica: o bônus já foi usado.
+  checar(await db.from('accounts').update({ plan_id: plano, trial_ends_at: trialEndsAt, paid_plan_id: null, bonus_ends_on: null, ...prazo }).eq('id', contaId));
 }
 
 export interface EntradaLog {
   /** Quem fez. Nulo no resgate público de licença (ainda não há usuário logado). */
   ator: string | null;
-  acao: 'criar_conta' | 'trocar_plano' | 'suspender_conta' | 'reativar_conta' | 'excluir_conta' | 'gerar_licenca' | 'revogar_licenca' | 'resgatar_licenca' | 'ajustar_vencimento';
+  acao: 'criar_conta' | 'trocar_plano' | 'suspender_conta' | 'reativar_conta' | 'excluir_conta' | 'gerar_licenca' | 'revogar_licenca' | 'resgatar_licenca' | 'ajustar_vencimento' | 'conceder_bonus' | 'encerrar_bonus' | 'reembolsar_licenca' | 'editar_ficha';
   contaId: string | null;
   usuarioId: string | null;
   detalhe: Record<string, unknown>;
@@ -116,4 +121,22 @@ export async function instanciaWhatsappDaConta(db: Db, contaId: string): Promise
   if (canal?.instance_name) return canal.instance_name;
   const conta = checar(await db.from('accounts').select('whatsapp_instance').eq('id', contaId).maybeSingle()) as { whatsapp_instance?: string | null } | null;
   return conta?.whatsapp_instance || null;
+}
+
+/**
+ * Concessão manual de bônus: a conta passa para o plano do bônus, guardando o plano pago. Só grava se a conta continua como
+ * foi lida (mesmo plano, sem bônus e sem marca de bônus usado): dois cliques ao mesmo tempo dão um só bônus. false = perdeu a corrida.
+ */
+export async function concederBonus(db: Db, contaId: string, planoPago: string, planoBonus: string, ate: string, agoraMs: number): Promise<boolean> {
+  const gravou = checar(
+    await db
+      .from('accounts')
+      .update({ plan_id: planoBonus, paid_plan_id: planoPago, bonus_ends_on: ate, bonus_used_at: new Date(agoraMs).toISOString() })
+      .eq('id', contaId)
+      .eq('plan_id', planoPago)
+      .is('paid_plan_id', null)
+      .is('bonus_used_at', null)
+      .select('id'),
+  ) as unknown[];
+  return gravou.length === 1;
 }
