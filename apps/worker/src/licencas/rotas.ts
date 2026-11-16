@@ -7,7 +7,9 @@
 // digitada e, logado, por conta (em memória, um processo só).
 
 import {
+  decidirRenovacao,
   diaBrasiliaDe,
+  MENSAGEM_CONTA_SEM_PRAZO,
   MENSAGEM_LICENCA_INVALIDA,
   normalizarLicenca,
   PLANOS_SEM_PRAZO,
@@ -23,7 +25,7 @@ import { contaDaRequisicao, type ComConta } from '../conta';
 import { checar, contaDoUsuario, type Db } from '../db';
 import { LimiteTaxa, ipDoCliente } from '../links/redirect';
 import { log } from '../log';
-import { aplicarLicencaEmContaNova, garantirAceite, liberarLicenca, reivindicarLicenca, renovarConta, vincularContaNaLicenca } from './db';
+import { aplicarLicencaEmContaNova, garantirAceite, lerLicencaDisponivel, lerPlanoDaConta, liberarLicenca, reivindicarLicenca, renovarConta, vincularContaNaLicenca } from './db';
 import { hashLicenca } from './hash';
 
 export const JANELA_TENTATIVAS_MS = 15 * 60_000;
@@ -154,18 +156,30 @@ export function rotasAssinatura(deps: DepsLicenca): Hono<ComConta> {
     // Conta do dono/cortesia não tem prazo: recusa SEM consumir a licença.
     const antes = await lerAssinatura(deps.db, contaId, agora);
     if (antes.planId && PLANOS_SEM_PRAZO.includes(antes.planId)) {
-      return c.json({ ok: false, erro: 'Esta conta não tem prazo de assinatura. A licença não foi usada.' }, 409);
+      return c.json({ ok: false, erro: MENSAGEM_CONTA_SEM_PRAZO }, 409);
     }
 
-    const lic = await reivindicarLicenca(deps.db, hash, diaBrasiliaDe(agora), new Date(agora).toISOString(), contaId);
+    // Licença de OUTRO plano antes do vencimento: recusa lendo a licença, SEM reivindicá-la (nada é gasto).
+    const hoje = diaBrasiliaDe(agora);
+    const disponivel = await lerLicencaDisponivel(deps.db, hash, hoje);
+    if (!disponivel) return genericaInvalida(c);
+    const conta = await lerPlanoDaConta(deps.db, contaId);
+    if (!conta) return c.json({ ok: false, erro: 'Não consegui ler a sua conta agora. A licença não foi usada: tente de novo em instantes.' }, 503);
+    const previa = decidirRenovacao(conta, disponivel, hoje);
+    if (!previa.ok) return c.json({ ok: false, erro: previa.erro }, 409);
+
+    const lic = await reivindicarLicenca(deps.db, hash, hoje, new Date(agora).toISOString(), contaId);
     if (!lic) return genericaInvalida(c);
 
-    const r = await renovarConta(deps.db, contaId, lic.plan_id, lic.days, agora).catch((e: Error) => {
+    // A decisão é refeita dentro da gravação: a conta pode ter mudado entre a leitura de cima e agora (outra licença
+    // resgatada ao mesmo tempo). Se a regra agora recusa, a licença é DEVOLVIDA.
+    const r = await renovarConta(deps.db, contaId, { plano: lic.plan_id, dias: lic.days }, agora).catch((e: Error): { tipo: 'falhou' } => {
       log.erro(`[licenca] renovação falhou na conta ${contaId} (licença ${lic.id}): ${e.message}`);
-      return null;
+      return { tipo: 'falhou' };
     });
-    if (!r) {
+    if (r.tipo !== 'ok') {
       await liberarLicenca(deps.db, lic.id).catch((e: Error) => log.erro(`[licenca] não consegui devolver a licença ${lic.id}: ${e.message}`));
+      if (r.tipo === 'recusada') return c.json({ ok: false, erro: r.erro }, 409);
       return c.json({ ok: false, erro: 'Não consegui aplicar a licença agora. Ela continua disponível: tente de novo em instantes.' }, 503);
     }
     await registrarLog(deps.db, { ator: c.get('userId'), acao: 'resgatar_licenca', contaId, usuarioId: null, detalhe: { licenca_id: lic.id, rotulo: lic.label, plano: lic.plan_id, dias: lic.days, de: r.de, para: r.para, origem: 'renovacao' } }).catch((e: Error) =>

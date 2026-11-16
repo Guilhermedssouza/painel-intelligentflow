@@ -64,6 +64,39 @@ export function novoVencimento(vencimento: string | null, dias: number, hoje: st
   return somarDias(base, dias);
 }
 
+export const MENSAGEM_CONTA_SEM_PRAZO = 'Esta conta não tem prazo de assinatura. A licença não foi usada.';
+
+/** Mensagem de licença de OUTRO plano usada antes de o plano atual vencer. `vencimento` é o último dia de acesso. */
+export function mensagemPlanoAindaAtivo(nomePlano: string, vencimento: string): string {
+  return `Você ainda tem o plano ${nomePlano} ativo até ${formatarDia(vencimento).slice(0, 5)}. Use esta licença depois dessa data.`;
+}
+
+export type DecisaoRenovacao = { ok: true; vencimento: string; trocaPlano: boolean } | { ok: false; erro: string };
+
+/**
+ * Renovação por licença (item 5a, E). `hoje` e `vencimento` são 'AAAA-MM-DD' (dia de Brasília).
+ *   - conta sem prazo (owner/cortesia): recusa, a licença não vale;
+ *   - MESMO plano: soma os dias ao vencimento (ou a partir de hoje, se já passou);
+ *   - plano DIFERENTE: só depois que o vencimento passou (o último dia de acesso é o próprio vencimento, então no dia
+ *     do vencimento ainda recusa e no dia seguinte aceita); aí conta a partir de hoje e troca o plano;
+ *   - sem vencimento (teste gratuito ou conta paga ainda sem data) ou data malformada (a conta já está bloqueada):
+ *     não há plano pago ativo a proteger, qualquer plano vale, a partir de hoje.
+ * Quem chama decide se grava; esta função não toca em nada e não sabe de concorrência: o worker a chama de novo dentro da
+ * gravação, com o que acabou de ler.
+ */
+export function decidirRenovacao(
+  conta: { planId: string | null; nomePlano?: string | null; vencimento: string | null },
+  licenca: { plano: string; dias: number },
+  hoje: string,
+): DecisaoRenovacao {
+  if (conta.planId && PLANOS_SEM_PRAZO.includes(conta.planId)) return { ok: false, erro: MENSAGEM_CONTA_SEM_PRAZO };
+  const trocaPlano = conta.planId !== licenca.plano;
+  if (trocaPlano && conta.vencimento && ehDia(conta.vencimento) && conta.vencimento >= hoje) {
+    return { ok: false, erro: mensagemPlanoAindaAtivo(conta.nomePlano || conta.planId || 'atual', conta.vencimento) };
+  }
+  return { ok: true, vencimento: novoVencimento(conta.vencimento, licenca.dias, hoje), trocaPlano };
+}
+
 type Ok<T> = { ok: true; valor: T };
 type Erro = { ok: false; erro: string };
 

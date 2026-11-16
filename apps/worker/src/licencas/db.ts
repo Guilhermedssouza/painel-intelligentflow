@@ -1,7 +1,7 @@
 // Banco das licenças (service_role; a tabela license_keys não tem acesso do navegador). Nenhuma função daqui devolve o
 // hash nem recebe o texto da licença: o hash entra só nas funções que reivindicam e criam.
 
-import { diaBrasiliaDe, novoVencimento, statusDaLicenca, type PlanoVendavel, type StatusLicenca } from '@intelligentflow/core';
+import { decidirRenovacao, diaBrasiliaDe, novoVencimento, statusDaLicenca, type PlanoVendavel, type StatusLicenca } from '@intelligentflow/core';
 import { checar, type Db } from '../db';
 
 export interface LicencaReivindicada {
@@ -60,21 +60,47 @@ export async function aplicarLicencaEmContaNova(db: Db, contaId: string, plano: 
 const TENTATIVAS_RENOVACAO = 5;
 
 /**
- * Renovação: soma os dias ao vencimento (ou a hoje, se já passou) e troca o plano para o da licença. Duas licenças
- * resgatadas ao mesmo tempo na mesma conta não perdem dias: a gravação só vale se o vencimento ainda é o que foi lido
- * (`plan_expires_on` igual ao lido); senão lê de novo e refaz. `null` = não conseguiu depois de várias tentativas.
+ * Plano e dias da licença SEM gastá-la (só leitura, com as mesmas condições da reivindicação). Serve para recusar uma licença
+ * de outro plano antes do vencimento sem tocar nela. `null` = inexistente, usada, revogada ou expirada.
  */
-export async function renovarConta(db: Db, contaId: string, plano: PlanoVendavel, dias: number, agoraMs: number): Promise<{ de: string | null; para: string } | null> {
+export async function lerLicencaDisponivel(db: Db, hash: string, hoje: string): Promise<{ plano: PlanoVendavel; dias: number } | null> {
+  const l = checar(
+    await db.from('license_keys').select('plan_id, days').eq('key_hash', hash).is('redeemed_at', null).is('revoked_at', null).gte('redeemable_until', hoje).limit(1).maybeSingle(),
+  ) as { plan_id: PlanoVendavel; days: number } | null;
+  return l ? { plano: l.plan_id, dias: l.days } : null;
+}
+
+/** Plano (id e nome) e vencimento da conta, como estão gravados (sem interpretar a data). */
+export async function lerPlanoDaConta(db: Db, contaId: string): Promise<{ planId: string | null; nomePlano: string | null; vencimento: string | null } | null> {
+  const c = checar(await db.from('accounts').select('plan_id, plan_expires_on').eq('id', contaId).maybeSingle()) as { plan_id?: string | null; plan_expires_on?: string | null } | null;
+  if (!c) return null;
+  const planId = c.plan_id ?? null;
+  // Poucos planos: lê todos e escolhe aqui (o id do plano é texto; mesmo padrão de `situacaoParaTela`).
+  const planos = planId ? (checar(await db.from('plans').select('id, name')) as { id: string; name: string | null }[]) : [];
+  return { planId, nomePlano: planos.find((p) => p.id === planId)?.name ?? null, vencimento: c.plan_expires_on ?? null };
+}
+
+export type ResultadoRenovacao = { tipo: 'ok'; de: string | null; para: string } | { tipo: 'recusada'; erro: string } | { tipo: 'falhou' };
+
+/**
+ * Renovação (regra em `decidirRenovacao`, no core): mesmo plano soma os dias; plano diferente só depois do vencimento.
+ * A decisão é refeita A CADA leitura, e a gravação só vale se plano e vencimento ainda são os que foram lidos
+ * (`plan_id` e `plan_expires_on` iguais aos lidos); senão lê de novo e refaz. Assim duas licenças resgatadas ao mesmo
+ * tempo na mesma conta não perdem dias, e uma licença de outro plano não passa por cima de uma renovação que acabou de
+ * acontecer. `recusada` = a regra não deixa (quem chama DEVOLVE a licença); `falhou` = não conseguiu depois de várias tentativas.
+ */
+export async function renovarConta(db: Db, contaId: string, licenca: { plano: PlanoVendavel; dias: number }, agoraMs: number): Promise<ResultadoRenovacao> {
   for (let i = 0; i < TENTATIVAS_RENOVACAO; i++) {
-    const conta = checar(await db.from('accounts').select('plan_expires_on').eq('id', contaId).maybeSingle()) as { plan_expires_on?: string | null } | null;
-    if (!conta) return null;
-    const de = conta.plan_expires_on ?? null;
-    const para = novoVencimento(de, dias, diaBrasiliaDe(agoraMs));
-    const q = db.from('accounts').update({ plan_id: plano, plan_expires_on: para, trial_ends_at: null }).eq('id', contaId);
-    const gravou = checar(await (de === null ? q.is('plan_expires_on', null) : q.eq('plan_expires_on', de)).select('id')) as unknown[];
-    if (gravou.length === 1) return { de, para };
+    const conta = await lerPlanoDaConta(db, contaId);
+    if (!conta) return { tipo: 'falhou' };
+    const decisao = decidirRenovacao(conta, licenca, diaBrasiliaDe(agoraMs));
+    if (!decisao.ok) return { tipo: 'recusada', erro: decisao.erro };
+    const q = db.from('accounts').update({ plan_id: licenca.plano, plan_expires_on: decisao.vencimento, trial_ends_at: null }).eq('id', contaId);
+    const comPlano = conta.planId === null ? q.is('plan_id', null) : q.eq('plan_id', conta.planId);
+    const gravou = checar(await (conta.vencimento === null ? comPlano.is('plan_expires_on', null) : comPlano.eq('plan_expires_on', conta.vencimento)).select('id')) as unknown[];
+    if (gravou.length === 1) return { tipo: 'ok', de: conta.vencimento, para: decisao.vencimento };
   }
-  return null;
+  return { tipo: 'falhou' };
 }
 
 /** Conta tem aceite dos termos gravado pelo gatilho? Se não, grava (hora do servidor, que é o default da coluna). */
