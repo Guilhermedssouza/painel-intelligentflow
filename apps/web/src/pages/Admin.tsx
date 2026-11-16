@@ -1,8 +1,9 @@
-import { confirmaExclusao, gerarSenha, MOTIVO_SUSPENSAO_MAX } from '@intelligentflow/core';
+import { confirmaExclusao, formatarDia, gerarSenha, MOTIVO_SUSPENSAO_MAX, rotuloEstadoAssinatura, validarAjusteVencimento } from '@intelligentflow/core';
 import { Ban, Check, Copy, Dices, Loader2, RotateCcw, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/auth/AuthProvider';
 import { Carregando } from '@/components/Carregando';
+import { AdminLicencas } from '@/components/AdminLicencas';
 import { Confirmar } from '@/components/Confirmar';
 import { EmptyState } from '@/components/EmptyState';
 import { PageHeader } from '@/components/PageHeader';
@@ -11,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Dialog } from '@/components/ui/dialog';
 import { Select } from '@/components/ui/select';
 import { type ContaAdmin, type PlanoAdmin, useEhAdmin } from '@/lib/admin';
 import { formatarDataHora } from '@/lib/datas';
@@ -62,6 +64,7 @@ export function Admin() {
       {lista && (
         <div className="space-y-6">
           <NovaConta planos={lista.planos} aoCriar={carregar} />
+          <AdminLicencas aoMudar={carregar} />
           <Contas contas={lista.contas} planos={lista.planos} aoMudar={carregar} />
         </div>
       )}
@@ -208,6 +211,7 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
   const [motivo, setMotivo] = useState('');
   const [excluir, setExcluir] = useState<ContaAdmin | null>(null);
   const [digitado, setDigitado] = useState('');
+  const [ajustar, setAjustar] = useState<ContaAdmin | null>(null);
   const nomePlano = (id: string) => planos.find((p) => p.id === id)?.name ?? id;
 
   async function alternarSuspensao(conta: ContaAdmin, suspenderAgora: boolean) {
@@ -264,13 +268,14 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
         {falha && <p className="mb-3 text-sm text-destructive">{falha}</p>}
         {aviso && <p className="mb-3 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning">{aviso}</p>}
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[820px] text-left text-sm">
+          <table className="w-full min-w-[960px] text-left text-sm">
             <thead className="text-xs text-muted-foreground uppercase">
               <tr>
                 <th className="py-2 pr-3 font-medium">Conta</th>
                 <th className="py-2 pr-3 font-medium">Criada em</th>
                 <th className="py-2 pr-3 font-medium">Último acesso</th>
                 <th className="py-2 pr-3 font-medium">Plano</th>
+                <th className="py-2 pr-3 font-medium">Vencimento</th>
                 <th className="py-2 font-medium">Ações</th>
               </tr>
             </thead>
@@ -306,9 +311,22 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
                       </Select>
                     )}
                   </td>
+                  <td className="py-2.5 pr-3">
+                    {c.assinatura && (
+                      <>
+                        <p>{c.assinatura.sem_prazo ? '—' : formatarDia(c.vencimento)}</p>
+                        <Badge variant={c.assinatura.estado === 'ativa' ? 'secondary' : 'destructive'}>{rotuloEstadoAssinatura(c.assinatura.estado, c.assinatura.sem_prazo)}</Badge>
+                      </>
+                    )}
+                  </td>
                   <td className="py-2.5">
                     {!c.administrador && (
                       <div className="flex gap-1.5">
+                        {c.plano !== 'cortesia' && c.plano !== 'owner' && (
+                          <Button variant="outline" size="sm" disabled={ocupado} onClick={() => setAjustar(c)}>
+                            Vencimento
+                          </Button>
+                        )}
                         {c.suspensa ? (
                           <Button variant="outline" size="sm" disabled={ocupado} onClick={() => void alternarSuspensao(c, false)}>
                             <RotateCcw /> Reativar
@@ -330,6 +348,7 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
           </table>
         </div>
       </CardContent>
+      <AjusteVencimento conta={ajustar} aoFechar={() => setAjustar(null)} aoSalvar={aoMudar} />
       <Confirmar
         aberto={pendente !== null}
         titulo="Trocar o plano?"
@@ -404,5 +423,55 @@ function Contas({ contas, planos, aoMudar }: { contas: ContaAdmin[]; planos: Pla
         }}
       />
     </Card>
+  );
+}
+
+/** Ajustar o vencimento à mão (conta que pagou por fora, cortesia de dias, correção). Vazio = sem prazo. */
+function AjusteVencimento({ conta, aoFechar, aoSalvar }: { conta: ContaAdmin | null; aoFechar: () => void; aoSalvar: () => Promise<void> }) {
+  const [data, setData] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+  const [falha, setFalha] = useState<string | null>(null);
+  useEffect(() => {
+    setData(conta?.vencimento ?? '');
+    setFalha(null);
+  }, [conta]);
+
+  async function salvar() {
+    if (!conta) return;
+    const vencimento = data.trim() === '' ? null : data.trim();
+    // Mesma conferência do servidor (core); o servidor confere de novo.
+    const v = validarAjusteVencimento({ vencimento }, Date.now());
+    if (!v.ok) return setFalha(v.erro);
+    setOcupado(true);
+    const r = await chamarWorker(`/admin/contas/${conta.id}/vencimento`, { vencimento: v.valor.vencimento });
+    setOcupado(false);
+    if (!r.ok) return setFalha(r.erro);
+    aoFechar();
+    await aoSalvar();
+  }
+
+  return (
+    <Dialog aberto={conta !== null} aoFechar={aoFechar} titulo="Ajustar o vencimento">
+      {conta && (
+        <div className="space-y-3 text-sm">
+          <p className="text-muted-foreground">
+            Conta de <strong className="text-foreground">{conta.email ?? conta.nome}</strong>. Hoje: {conta.assinatura?.sem_prazo ? 'sem prazo' : formatarDia(conta.vencimento)}. Depois da data há 7 dias de carência e então o bloqueio.
+          </p>
+          <div className="space-y-1">
+            <Label htmlFor="adm-venc">Último dia do plano (deixe vazio para tirar o prazo)</Label>
+            <Input id="adm-venc" type="date" value={data} onChange={(e) => setData(e.target.value)} />
+          </div>
+          {falha && <p className="text-destructive">{falha}</p>}
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={aoFechar} disabled={ocupado}>
+              Cancelar
+            </Button>
+            <Button variant="brand" onClick={() => void salvar()} disabled={ocupado}>
+              {ocupado && <Loader2 className="animate-spin" />} Salvar
+            </Button>
+          </div>
+        </div>
+      )}
+    </Dialog>
   );
 }
