@@ -623,3 +623,34 @@ Decisões do dono (14/11): Meta Ads, Visão Business, parte Meta de Campanhas e 
   - Texto não revisado por advogado.
   - Produção roda Postgres 17; o teste local rodou em Postgres 16.
 
+
+## Item 2: limitações do #41 (16/11/2026)
+
+**Critérios de aceite (escritos antes do código).**
+
+(a) Conta suspensa não lê nem escreve pelo navegador
+- A1. Usuário logado de conta suspensa lê **0 linhas** em toda tabela/view protegida por `private.is_member`: `accounts`, `destinations`, `dispatch_groups`, `dispatch_group_destinations`, `queue_items`, `automations`, `automation_groups`, `automation_settings`, `automation_runs`, `channel_whatsapp`, `marketplace_status`, `terms_acceptances`, `smart_links`, `link_clicks`.
+- A2. Não escreve: `update accounts set name` altera 0 linhas.
+- A3. Reativar (`suspended_at = null`) devolve a leitura, sem outro passo.
+- A4. A suspensão de uma conta não muda nada para outra conta.
+- A5. `/admin` continua: administrador lê a própria linha de `platform_admins` e os próprios dados com outra conta suspensa; `service_role` (worker) lê e reativa a conta suspensa.
+- A6. `private.is_member` mantém schema, dono e privilégios (0008): `authenticated` executa, `anon` não.
+- A7. Painel: quem tem vínculo mas não enxerga a conta vê a tela "Conta suspensa" (mensagem, contato e Sair), não o painel vazio com erro genérico. Regra pura no core.
+
+(b) Excluir conta apaga a instância na Evolution
+- B1. Com o e-mail confirmado, o worker faz logout e `DELETE /instance/delete/<instância DA conta>` antes de apagar a conta; `admin_log.detail.whatsapp = { instancia, resultado: 'apagada' }`.
+- B2. Instância que nunca existiu na Evolution (404): `resultado: 'nao_existia'`, sem aviso.
+- B3. Evolution falha (5xx ou fora do ar): a conta é excluída mesmo assim; `admin_log` guarda `resultado: 'falhou'`, o nome da instância e o código do erro; a resposta traz aviso com o nome da instância.
+- B4. Worker sem Evolution configurada: `resultado: 'sem_evolution'`, com aviso.
+- B5. Recusa (e-mail errado, conta de administrador) não chama a Evolution; a instância de outra conta nunca é tocada.
+- B6. Privacidade §8 reescrito; `VERSAO_TERMOS = '2026-11-16'`; migration nova recria `handle_new_user` com `['2026-11-14','2026-11-16']`; o teste do core lê a migration nova; no SQL, cadastro com `2026-11-16` grava aceite e `2099-01-01` continua não gravando.
+
+(c) Clique do botão da Página Ponte
+- C1. `link_clicks.kind` (`'visita'` | `'botao'`, `not null default 'visita'`): linhas antigas viram visita; navegador continua sem escrever.
+- C2. `GET /<slug>/entrar` de link **com** página grava 1 linha `kind = 'botao'`. Não grava: HEAD, link sem página. Robô grava como `device = 'bot'` e fica fora das contagens.
+- C3. Visita grava `kind = 'visita'`.
+- C4. **Todas** as contagens atuais (lista: hoje / 7 dias / total; estatística: total, série, por origem, por dispositivo) não mudam quando há cliques de botão.
+- C5. A estatística ganha `botao` (cliques no botão em 7 dias, sem robôs) e a tela mostra.
+- C6. Falha ao gravar o clique do botão não derruba nem atrasa o redirect.
+
+Prova exigida: teste automatizado para cada critério e mutação (bug de propósito, teste falhando).
