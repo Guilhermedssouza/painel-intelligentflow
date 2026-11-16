@@ -30,3 +30,4 @@ export * from './assinatura';
 export * from './garantia';
 export * from './bonus';
 export * from './bonusTextos';
+export * from './clientes';

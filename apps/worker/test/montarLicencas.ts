@@ -27,6 +27,16 @@ export function montar(opcoes: { falha?: ResultadoCriarUsuario; semAceiteNoGatil
     { id: 'cortesia', name: 'Cortesia', active: true, max_groups: null, max_marketplaces: null, max_dispatches_day: null, min_interval_min: 15, features: [] },
   );
   for (const p of c.banco.linhas('plans')) p.active = true; // todos os planos do cenário estão à venda
+  // Função SQL da migration 0033 (o SQL de verdade é provado em supabase/tests/04_testes_item4c.sql): por conta, grupos, posts enviados e WhatsApp.
+  c.banco.funcoes.admin_uso_por_conta = (args, banco) => {
+    const desde = String(args.p_desde);
+    return banco.linhas('accounts').map((a) => ({
+      account_id: a.id,
+      grupos: banco.linhas('dispatch_groups').filter((g) => g.account_id === a.id).length,
+      disparos: banco.linhas('dispatches').filter((d) => d.account_id === a.id && d.status === 'enviado' && String(d.created_at) >= desde).length,
+      whatsapp_conectado: banco.linhas('channel_whatsapp').some((w) => w.account_id === a.id && w.status === 'conectado'),
+    }));
+  };
   const contaA = c.banco.linhas('accounts').find((l) => l.id === A.conta)!;
   Object.assign(contaA, { name: 'Guilherme', plan_id: 'owner' });
   const contaB = c.banco.linhas('accounts').find((l) => l.id === B.conta)!;

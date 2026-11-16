@@ -10,14 +10,22 @@
 
 import {
   bonusVencidoSemVoltar,
+  calcularAlertas,
+  camposAlterados,
   confirmaExclusao,
   diaBrasiliaDe,
+  ehFiltroCliente,
+  ehOrdemCliente,
   ehPlanoAtribuivel,
   estadoBonus,
+  filtrarClientes,
+  ordenarClientes,
   planoEfetivo,
   planoPago,
   situacaoAssinatura,
+  type LinhaCliente,
   validarConcessaoBonus,
+  validarFicha,
   validarNovoUsuario,
   validarSuspensao,
 } from '@intelligentflow/core';
@@ -34,6 +42,7 @@ import {
   ehAdminDaPlataforma,
   idsDeAdmins,
   instanciaWhatsappDaConta,
+  LIMITE_CONTAS,
   membrosDaConta,
   membrosDaPlataforma,
   planosAtribuiveis,
@@ -41,7 +50,9 @@ import {
   suspenderConta,
   trocarPlano,
 } from './db';
+import { fichaDaConta, fichasDaPlataforma, historicoDaConta, salvarFicha, usoDasContas } from './clientes';
 import { apagarInstanciaDaConta, avisoDaInstancia } from './instancia';
+import { log } from '../log';
 import { rotasAdminLicencas } from './licencas';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -59,6 +70,15 @@ export function rotasAdmin(deps: { db: Db; admin?: AdminAuth; evolution?: ApiEvo
     await next();
   });
 
+  /**
+   * Lista de clientes. Sem parâmetros devolve todas (como antes, com os campos novos). Parâmetros opcionais:
+   *   busca=…   nome, e-mail de login, nome da ficha, e-mail de contato, WhatsApp
+   *   plano=…   id do plano que vale agora
+   *   filtro=   vencendo_7d | suspensas | em_bonus | bloqueadas
+   *   ordem=    vencimento | criada_em | ultimo_acesso
+   * Desempenho: contas, membros, administradores, planos, fichas, uso (uma função SQL) e usuários do Auth são lidos UMA vez
+   * cada; nada é consultado por linha. Os alertas valem para TODAS as contas, não só as filtradas.
+   */
   app.get('/admin/contas', async (c) => {
     const admin = deps.admin!;
     const [contas, membros, admins, planos, usuarios] = await Promise.all([
@@ -68,18 +88,29 @@ export function rotasAdmin(deps: { db: Db; admin?: AdminAuth; evolution?: ApiEvo
       planosAtribuiveis(deps.db),
       admin.usuarios(),
     ]);
+    // Ficha e uso vêm da migration 0033: se ela ainda não foi aplicada, a lista continua funcionando, sem esses campos.
+    let fichas = new Map<string, Awaited<ReturnType<typeof fichaDaConta>>>();
+    let uso: Awaited<ReturnType<typeof usoDasContas>> | null = null;
+    let aviso: string | undefined;
+    try {
+      [fichas, uso] = await Promise.all([fichasDaPlataforma(deps.db), usoDasContas(deps.db, agora())]);
+    } catch (e) {
+      log.erro(`[admin] ficha e uso das contas indisponíveis: ${(e as Error).message}`);
+      aviso = 'Ficha e uso das contas indisponíveis agora. A migration 0033 foi aplicada?';
+    }
     const porUsuario = new Map(usuarios.map((u) => [u.id, u]));
     const nomePlano = new Map(planos.map((p) => [p.id, p.name]));
+    const hoje = diaBrasiliaDe(agora());
     const linhas = contas.map((conta) => {
       const doGrupo = membros.filter((m) => m.account_id === conta.id);
       const dono = doGrupo.find((m) => m.role === 'owner') ?? doGrupo[0];
       const u = dono ? porUsuario.get(dono.user_id) : undefined;
-      const hoje = diaBrasiliaDe(agora());
       const bonusConta = { planId: conta.plan_id, paidPlanId: conta.paid_plan_id ?? null, bonusEndsOn: conta.bonus_ends_on ?? null, bonusUsedAt: conta.bonus_used_at ?? null };
       const efetivo = planoEfetivo(bonusConta, hoje) ?? conta.plan_id;
       const pago = planoPago(bonusConta, hoje) ?? conta.plan_id;
       const nomeDe = (id: string) => nomePlano.get(id) ?? (id === 'owner' ? 'Dono' : id);
       const estBonus = estadoBonus(bonusConta, hoje);
+      const ficha = fichas.get(conta.id) ?? null;
       return {
         id: conta.id,
         nome: conta.name,
@@ -96,14 +127,48 @@ export function rotasAdmin(deps: { db: Db; admin?: AdminAuth; evolution?: ApiEvo
         // Conta de administrador: o painel não oferece troca de plano, suspensão nem exclusão nela.
         administrador: doGrupo.some((m) => admins.has(m.user_id)),
         vencimento: conta.plan_expires_on ?? null,
-        assinatura: (({ estado, diasRestantes, semPrazo }) => ({ estado, dias_restantes: diasRestantes, sem_prazo: semPrazo }))(situacaoAssinatura({ planId: conta.plan_id, vencimento: conta.plan_expires_on }, agora())),
+        assinatura: (({ estado, diasRestantes, semPrazo }) => ({ estado, dias_restantes: diasRestantes, sem_prazo: semPrazo }))(situacaoAssinatura({ planId: efetivo, vencimento: conta.plan_expires_on }, agora())),
         suspensa: !!conta.suspended_at,
         suspensa_em: conta.suspended_at ?? null,
         motivo_suspensao: conta.suspended_reason ?? null,
+        // A lista leva a ficha SEM as observações (podem ser longas); o detalhe da conta leva tudo.
+        ficha: ficha ? { ...ficha, notas: null } : null,
+        ficha_tem_notas: !!ficha?.notas,
+        uso: uso ? (uso.get(conta.id) ?? { grupos: 0, disparos_30d: 0, whatsapp_conectado: false }) : null,
       };
     });
-    const alertas = { bonus_vencido_sem_voltar: linhas.filter((l) => l.bonus?.sem_voltar).length };
-    return c.json({ ok: true, contas: linhas, planos, alertas });
+    const todas = linhas as LinhaCliente[];
+    const alertas = calcularAlertas(todas, agora());
+    const q = c.req.query();
+    const filtro = ehFiltroCliente(q.filtro) ? q.filtro : null;
+    let saida = filtrarClientes(linhas as LinhaCliente[], { busca: q.busca ?? '', plano: q.plano || null, filtro }, hoje) as typeof linhas;
+    if (ehOrdemCliente(q.ordem)) saida = ordenarClientes(saida as LinhaCliente[], q.ordem) as typeof linhas;
+    return c.json({ ok: true, contas: saida, planos, alertas, total: linhas.length, truncado: contas.length >= LIMITE_CONTAS, ...(aviso ? { aviso } : {}) });
+  });
+
+  /** Uma conta: a lista mais a ficha completa (com observações) e o histórico do log de administração. */
+  app.get('/admin/contas/:id', async (c) => {
+    const contaId = c.req.param('id');
+    if (!UUID.test(contaId)) return c.json({ ok: false, erro: 'Conta inválida.' }, 400);
+    if (!(await contaPorId(deps.db, contaId))) return c.json({ ok: false, erro: 'Conta não encontrada.' }, 404);
+    const [ficha, historico, uso] = await Promise.all([fichaDaConta(deps.db, contaId), historicoDaConta(deps.db, contaId), usoDasContas(deps.db, agora())]);
+    return c.json({ ok: true, ficha, historico, uso: uso.get(contaId) ?? { grupos: 0, disparos_30d: 0, whatsapp_conectado: false } });
+  });
+
+  /** Salva a ficha. Dado pessoal: o log registra só os NOMES dos campos que mudaram. */
+  app.post('/admin/contas/:id/ficha', async (c) => {
+    const contaId = c.req.param('id');
+    if (!UUID.test(contaId)) return c.json({ ok: false, erro: 'Conta inválida.' }, 400);
+    if (!(await contaPorId(deps.db, contaId))) return c.json({ ok: false, erro: 'Conta não encontrada.' }, 404);
+    const v = validarFicha(await c.req.json().catch(() => null));
+    if (!v.ok) return c.json({ ok: false, erro: v.erro }, 400);
+    const antes = await fichaDaConta(deps.db, contaId);
+    const mudou = camposAlterados(antes, v.valor);
+    await salvarFicha(deps.db, contaId, v.valor, c.get('userId'), new Date(agora()).toISOString());
+    if (mudou.length > 0) {
+      await registrarLog(deps.db, { ator: c.get('userId'), acao: 'editar_ficha', contaId, usuarioId: null, detalhe: { campos: mudou } }).catch((e: Error) => log.erro(`[admin] não gravei o log de editar_ficha: ${e.message}`));
+    }
+    return c.json({ ok: true, ficha: v.valor });
   });
 
   app.post('/admin/contas', async (c) => {

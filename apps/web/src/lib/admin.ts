@@ -45,6 +45,32 @@ export interface ContaAdmin {
   /** Bônus gravado: ativo (até `ate`, inclusive) ou vencido (o plano pago já vale; só falta o job gravar). */
   bonus?: { estado: 'ativo' | 'vencido'; plano: string; plano_nome: string; ate: string | null; sem_voltar: boolean } | null;
   bonus_usado?: boolean;
+  /** Ficha do cliente (só o administrador vê). As observações vêm só no detalhe. */
+  ficha?: { nome: string | null; whatsapp: string | null; email_contato: string | null; origem: string | null; notas: string | null } | null;
+  ficha_tem_notas?: boolean;
+  /** Uso: grupos, posts enviados nos últimos 30 dias e WhatsApp. null = a migration 0033 ainda não foi aplicada. */
+  uso?: { grupos: number; disparos_30d: number; whatsapp_conectado: boolean } | null;
+}
+
+export interface AlertasAdmin {
+  vencendo_7d: number;
+  bonus_vencido_sem_voltar: number;
+  bloqueadas: number;
+  bonus_terminando_3d: number;
+}
+
+export interface ParamsLista {
+  busca: string;
+  plano: string;
+  filtro: '' | 'vencendo_7d' | 'suspensas' | 'em_bonus' | 'bloqueadas';
+  ordem: '' | 'vencimento' | 'criada_em' | 'ultimo_acesso';
+}
+
+export interface EntradaHistoricoAdmin {
+  quando: string;
+  tipo: string;
+  titulo: string;
+  detalhe: string;
 }
 export interface LicencaAdmin {
   id: string;

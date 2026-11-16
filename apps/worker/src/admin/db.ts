@@ -33,7 +33,8 @@ export interface PlanoAdmin {
   name: string;
 }
 
-const LIMITE_CONTAS = 500;
+/** Quantas contas a lista da administração lê (acima disso corta; a rota avisa `truncado`). */
+export const LIMITE_CONTAS = 500;
 
 export async function contasDaPlataforma(db: Db): Promise<ContaAdmin[]> {
   const r = await db.from('accounts').select('id,name,plan_id,created_at,trial_ends_at,plan_expires_on,suspended_at,suspended_reason,paid_plan_id,bonus_ends_on,bonus_used_at').order('created_at', { ascending: true }).limit(LIMITE_CONTAS);
