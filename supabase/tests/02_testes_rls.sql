@@ -8,7 +8,7 @@ begin;
 -- Duas contas de teste (o gatilho handle_new_user cria conta, membro e perfil).
 -- 0020: A se cadastra pelo painel (manda a versão dos termos e tenta forjar a data); B é conta criada pela
 -- Administração (sem versão); C manda uma versão que não é data; D e E mandam datas válidas que não são versões
--- publicadas (futura e antiga); F manda a versão de 16/11/2026 (migration 0023).
+-- publicadas (futura e antiga); F manda a versão de 16/11/2026 (migration 0023); G manda a de 17/11/2026 (migration 0026).
 insert into auth.users (id, email, raw_user_meta_data) values
   ('00000000-0000-4000-a000-00000000000a', 'teste-a@exemplo.invalid', '{"terms_version":"2026-11-14","accepted_at":"2001-01-01T00:00:00Z"}'),
   ('00000000-0000-4000-a000-00000000000b', 'teste-b@exemplo.invalid', '{}'),
@@ -16,7 +16,9 @@ insert into auth.users (id, email, raw_user_meta_data) values
   ('00000000-0000-4000-a000-00000000000d', 'teste-d@exemplo.invalid', '{"terms_version":"2099-01-01"}'),
   ('00000000-0000-4000-a000-00000000000e', 'teste-e@exemplo.invalid', '{"terms_version":"1999-01-01"}'),
   -- 0023: F aceita a versão publicada em 16/11/2026 (A aceitou a anterior, que continua valendo para quem a leu).
-  ('00000000-0000-4000-a000-00000000000f', 'teste-f@exemplo.invalid', '{"terms_version":"2026-11-16"}');
+  ('00000000-0000-4000-a000-00000000000f', 'teste-f@exemplo.invalid', '{"terms_version":"2026-11-16"}'),
+  -- 0026: G aceita a versão de 17/11/2026 (termos com licença, vencimento, carência e reembolso), tentando forjar a data.
+  ('00000000-0000-4000-a000-000000000010', 'teste-g@exemplo.invalid', '{"terms_version":"2026-11-17","accepted_at":"2001-01-01T00:00:00Z"}');
 
 create temp table t_contas on commit drop as
   select user_id, account_id from account_members
@@ -44,6 +46,9 @@ begin
   if exists (select 1 from terms_acceptances where user_id = '00000000-0000-4000-a000-00000000000e') then raise exception 'FALHOU: aceite gravado para versão antiga que nunca existiu (1999-01-01)'; end if;
   if (select count(*) from account_members where user_id in ('00000000-0000-4000-a000-00000000000d', '00000000-0000-4000-a000-00000000000e')) <> 2 then raise exception 'FALHOU: versão desconhecida dos termos impediu o cadastro'; end if;
   if (select count(*) from terms_acceptances where user_id = '00000000-0000-4000-a000-00000000000f' and terms_version = '2026-11-16' and accepted_at = now()) <> 1 then raise exception 'FALHOU: cadastro com a versão 2026-11-16 dos termos não gravou o aceite (falta a data na lista do gatilho)'; end if;
+  if (select count(*) from terms_acceptances where user_id = '00000000-0000-4000-a000-000000000010' and terms_version = '2026-11-17' and accepted_at = now()) <> 1 then raise exception 'FALHOU: cadastro com a versão 2026-11-17 dos termos não gravou o aceite com a hora do servidor (falta a data na lista do gatilho da 0026)'; end if;
+  if (select count(*) from terms_acceptances where user_id in ('00000000-0000-4000-a000-00000000000f', '00000000-0000-4000-a000-00000000000a')) <> 2 then raise exception 'FALHOU: a 0026 tirou uma versão antiga da lista (2026-11-14 ou 2026-11-16)'; end if;
+  if (select count(*) from account_members where user_id = '00000000-0000-4000-a000-000000000010') <> 1 then raise exception 'FALHOU: o cadastro com a versão 2026-11-17 não criou a conta'; end if;
   if has_function_privilege('anon', 'public.handle_new_user()', 'execute') or has_function_privilege('authenticated', 'public.handle_new_user()', 'execute') then raise exception 'FALHOU: recriar handle_new_user devolveu execute ao navegador'; end if;
   if not (select relrowsecurity from pg_class where oid = 'public.terms_acceptances'::regclass) then raise exception 'FALHOU: terms_acceptances sem RLS'; end if;
   begin

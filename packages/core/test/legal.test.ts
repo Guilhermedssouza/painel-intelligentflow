@@ -1,16 +1,18 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import migrationAceiteAnterior from '../../../supabase/migrations/0020_aceite_termos.sql?raw';
-// A migration MAIS NOVA que recria handle_new_user. Texto novo = migration nova = troque este import.
-import migrationAceite from '../../../supabase/migrations/0023_termos_versao_2026_11_16.sql?raw';
+import migrationAceiteAnterior from '../../../supabase/migrations/0023_termos_versao_2026_11_16.sql?raw';
+// A migration MAIS NOVA que recria handle_new_user. Texto novo = migration nova = troque este import (e o de cima).
+import migrationAceite from '../../../supabase/migrations/0026_termos_versao_2026_11_17.sql?raw';
 import contato from '../../../apps/web/src/legal/contato.md?raw';
 import privacidade from '../../../apps/web/src/legal/privacidade.md?raw';
 import termos from '../../../apps/web/src/legal/termos.md?raw';
 import {
+  DIAS_CARENCIA,
   DOCUMENTOS_LEGAIS,
   dataPorExtenso,
   formatarNumeroSuporte,
   lerArtigoAjuda,
+  novoVencimento,
   pendenciasDoTexto,
   SUPORTE_WHATSAPP_PADRAO,
   validarCadastro,
@@ -94,7 +96,7 @@ describe('versão dos documentos', () => {
   it('os textos publicados são exatamente os desta versão (mudou o texto → nova data + nova migration)', () => {
     // Fim de linha normalizado: o checkout no Windows (CRLF) não muda a impressão.
     const impressao = createHash('sha256').update([termos, privacidade, contato].join('\n---\n').replace(/\r\n/g, '\n')).digest('hex');
-    expect({ versao: VERSAO_TERMOS, impressao }).toEqual({ versao: '2026-11-16', impressao: 'bd355763ce2098c3c0bc7bb733363cfa09e9e5dbce05246cef8bd429acd55dde' });
+    expect({ versao: VERSAO_TERMOS, impressao }).toEqual({ versao: '2026-11-17', impressao: '5f6318445f4af4011ebb52b8db460f451485b6fe82d8efdb8b476a1761d437b8' });
   });
 
   it('escreve a data por extenso e recusa data que não existe', () => {
@@ -176,6 +178,25 @@ describe('textos legais do painel', () => {
         expect(texto).toContain('Engenheiro Paulo de Frontin/RJ');
       });
 
+      it('cita os 7 dias de carência, os 7 dias corridos de reembolso e o WhatsApp (item 4b)', () => {
+        expect(DIAS_CARENCIA).toBe(7);
+        expect(texto).toContain(`${DIAS_CARENCIA} dias de carência`);
+        expect(texto).toMatch(/7 dias corridos a partir do resgate/);
+        expect(texto).toContain(formatarNumeroSuporte(SUPORTE_WHATSAPP_PADRAO));
+      });
+
+      it('não cita email de contato: sem endereço, sem mailto, e "email" só na negação ou como identificador da conta', () => {
+        expect(texto).not.toMatch(/mailto:/i);
+        const permitidos = [/Não há atendimento por email/g, /informando o email da conta/g, /pelo email da conta/g, /com o email e o plano/g, /nome, email e senha/g, /Informe um email/g];
+        let resto = texto;
+        for (const p of permitidos) resto = resto.replace(p, '');
+        expect(resto, 'menção a email fora dos usos permitidos').not.toMatch(/e-?mail/i);
+      });
+
+      it('não sobrou o texto de antes da licença: "hoje não há cobrança", teste gratuito ao criar a conta, regra a publicar', () => {
+        expect(texto).not.toMatch(/Hoje não há cobrança|nenhum plano pago|teste gratuito|será publicada|quando houver cobrança|planos pagos forem abertos/i);
+      });
+
       it('não promete o que foi tirado do produto (IA) nem cita cobrança que não existe', () => {
         expect(texto).not.toMatch(/intelig[êe]ncia artificial|\bIA\b/);
         expect(texto).not.toMatch(/Mercado Pago|Stripe|cart[ãa]o de cr[ée]dito|\bPix\b/i);
@@ -187,6 +208,42 @@ describe('textos legais do painel', () => {
     for (const trecho of ['AES-256-GCM', 'Não guardamos o endereço IP', 'Não guardamos o número nem o nome', 'Não guardamos as mensagens', 'São Paulo', 'art. 18']) {
       expect(privacidade, trecho).toContain(trecho);
     }
+  });
+
+  it('Termos: licença pessoal, de uso único e intransferível; sem compartilhar login nem revender; suspensão por abuso (item 4b)', () => {
+    for (const t of ['pessoal', 'uso único', 'intransferível', 'compartilhar o seu login', 'revender', 'uso abusivo']) expect(termos, t).toContain(t);
+    expect(termos).toMatch(/pode ser suspensa/);
+  });
+
+  it('Termos: prazo, vencimento, bloqueio e renovação como o código faz (item 4b)', () => {
+    expect(termos).toMatch(/dias do plano contratado, contados a partir do resgate/);
+    expect(termos).toMatch(/Sem renovação automática e sem cobrança recorrente/);
+    expect(termos).toMatch(/nenhum envio automático ou agendado é feito/);
+    expect(termos).toMatch(/só mostra a situação da assinatura e permite colar uma nova licença/);
+    expect(termos).toMatch(/só são excluídos a pedido do titular/);
+    expect(termos).toMatch(/somados ao vencimento atual/);
+    expect(termos).toMatch(/a partir de hoje/);
+    expect(termos).toMatch(/passa para o plano dessa licença/);
+  });
+
+  it('o exemplo do prazo no texto bate com a regra do código (30 dias de 16/11 vão até 16/12)', () => {
+    expect(novoVencimento(null, 30, '2026-11-16')).toBe('2026-12-16');
+    expect(termos).toContain('30 dias resgatada em 16/11 vale até 16/12, inclusive');
+  });
+
+  it('Privacidade: guarda o vencimento e o registro do resgate (sem o código) e diz que o registro fica depois da exclusão', () => {
+    expect(privacidade).toContain('data de vencimento do plano');
+    expect(privacidade).toMatch(/registro do resgate/);
+    expect(privacidade).toMatch(/só uma versão embaralhada do código da licença, nunca o código/);
+    expect(privacidade).toMatch(/Fica também o registro da licença/);
+    expect(privacidade).toMatch(/pelo WhatsApp/);
+  });
+
+  it('o aviso de banimento do WhatsApp e o de preço errado das lojas continuam UMA vez só (não foram duplicados)', () => {
+    const tudo = [termos, privacidade, contato].join('\n');
+    expect(tudo.match(/não é a API oficial do WhatsApp/g)).toHaveLength(1);
+    expect(tudo.match(/informação errada vinda das lojas/g)).toHaveLength(1);
+    expect(tudo.match(/não oferece API de afiliados/g)).toHaveLength(1);
   });
 
   it('Termos e Contato falam do arrependimento em 7 dias (CDC, art. 49)', () => {

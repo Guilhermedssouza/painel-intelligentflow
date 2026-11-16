@@ -867,3 +867,71 @@ Sem cobrança automática e sem cadastro público: o dono vende por fora (WhatsA
 - `validarCadastro` (core, com testes) ficou sem uso no painel: o cadastro agora usa `validarCadastroComLicenca`.
 - Produção roda Postgres 17; os testes SQL foram em 16.
 - Meta Ads / Visão Business: a decisão do item 3 continua pendente.
+
+
+## Item 4b: Termos, Privacidade e Contato com vencimento, carência e renovação — 16/11/2026
+
+Os textos legais passam a descrever a licença de acesso (item 4a). Nova `VERSAO_TERMOS` = `2026-11-17` (a `2026-11-16` já existe) e migration `0026`.
+
+**O que contesto no pedido (antes de escrever):**
+- **"Não duplicar" não basta: há trechos que o item 4a tornou falsos e precisam ser trocados, não só acrescentados.** Termos §7 diz "a conta nova começa no teste gratuito" e "hoje não há cobrança pelo painel" (hoje o cadastro é só por licença); Contato diz "nenhum plano pago está à venda, não existe valor a devolver" e que a regra de reembolso "será publicada antes da venda"; Termos §10 fala em "ficar sem pagamento quando houver cobrança"; Termos §3 já tem "não revenda nem empreste o acesso" (vira o item de licença pessoal, sem repetir). Deixar os dois textos lado a lado seria contrato contraditório.
+- **Reembolso "7 dias a partir do resgate":** o CDC (art. 49) conta da contratação **ou do recebimento do serviço**; resgate como início é defensável e mais favorável ao cliente, **mas licença comprada e nunca resgatada não tem prazo correndo** (a validade do resgate chega a 365 dias). O texto segue o pedido; o ponto fica registrado como risco.
+- **Reembolso não diz o que acontece com o acesso** (reembolsada = acesso encerrado?). Não vou inventar a regra no texto; fica pendência do dono.
+- **"Sem e-mail" × Decreto 7.962/2013, art. 2º:** o decreto pede também **endereço eletrônico**. Hoje o único contato é WhatsApp (decisão do dono, 14/11). Registrado na pendência do fornecedor.
+- **Bloqueado não é "tudo parado":** pelo item 4a, redirecionador de links, webhooks e Monitoramento seguem funcionando em conta bloqueada. O texto pedido diz "nenhum envio automático ou agendado" (verdade) e não menciona isso. Não vou acrescentar o que não foi pedido; fica registrado.
+
+**Critérios de aceite (escritos antes do código).**
+
+(V) Versão e migration
+- V1. `VERSAO_TERMOS = '2026-11-17'`, formato `AAAA-MM-DD`, data real.
+- V2. Migration `0026_termos_versao_2026_11_17.sql` recria `handle_new_user` **com o mesmo corpo da 0023** e a lista `versoes_conhecidas` = `2026-11-14`, `2026-11-16`, `2026-11-17` (nenhuma sai). `create or replace` mantém o `revoke execute` da 0004 (testado). Roda duas vezes.
+- V3. `legal.test.ts` passa a ler a 0026 como "migration mais nova", compara com a 0023 (nada sai da lista, a atual é a maior), e a impressão digital dos três textos é atualizada junto com a versão.
+- V4. SQL (`02_testes_rls.sql`): cadastro com `terms_version = '2026-11-17'` grava o aceite com a hora do servidor; as versões anteriores continuam gravando; `2099-01-01` continua sem gravar; `handle_new_user` segue sem `execute` para `anon` e `authenticated`.
+
+(T) Textos (três arquivos em `apps/web/src/legal/`)
+- T1. **Licença pessoal:** acesso pessoal, de uso único e intransferível; proibido compartilhar login ou revender o acesso; conta com uso abusivo ou que viole os termos pode ser suspensa. Sem repetir o aviso de banimento do WhatsApp nem o de preço errado (já existem; o teste conta 1 ocorrência de cada).
+- T2. **Prazo:** dias do plano contratado, contados do resgate; sem renovação automática e sem cobrança recorrente; o último dia vale até o fim do dia no horário de Brasília (como o código faz).
+- T3. **Vencimento:** 7 dias de carência (tudo funciona, painel mostra aviso); passada a carência, acesso bloqueado: nenhum envio automático ou agendado, painel só mostra a situação e aceita nova licença; dados preservados e excluídos só a pedido do titular.
+- T4. **Renovação:** nova licença soma os dias ao vencimento, ou conta a partir de hoje se já venceu; de outro plano, a conta passa para o plano dessa licença.
+- T5. **Reembolso:** 7 dias corridos a partir do resgate, art. 49 do CDC, devolução do valor pago; pedido pelo WhatsApp (24) 99951-2371.
+- T6. **Privacidade:** guarda a data de vencimento e o registro de resgate da licença (que licença, quando, por qual conta; **só uma versão embaralhada do código, nunca o código**), para controle de acesso; esse registro **fica depois da exclusão da conta** (a conta some do registro, o resto fica); atendimento ao titular pelo WhatsApp.
+- T7. **Sem contradição:** o texto antigo que a licença tornou falso é trocado (lista acima); nenhuma frase diz "hoje não há cobrança", "teste gratuito ao criar a conta" ou "regra será publicada".
+- T8. **Teste:** os três textos citam "7 dias de carência"/"carência de 7 dias", "7 dias" de reembolso e o WhatsApp `(24) 99951-2371`; nenhum tem endereço de e-mail (regex) nem `mailto`; todo "email" do Contato aparece só na negação "Não há atendimento por email"; nenhum `[PREENCHER]`; a frase do banimento do WhatsApp e a do preço errado aparecem **uma vez** em todo o conjunto. Os testes antigos (links internos, leitor de Markdown, só o telefone da empresa) continuam passando.
+
+(F) Fornecedor
+- F1. Os textos têm **nome completo e cidade/UF**. **Faltam CPF, endereço físico completo e endereço eletrônico.** Não invento. Registrado abaixo como pendência que **bloqueia a venda**.
+- F2. Aceite para contas antigas: **não implementado**, registrado como pendência.
+
+**Não dá para provar aqui (declarado antes):** a 0026 no Supabase real (Postgres 17; o teste local é em 16); cadastro real pelo Auth gravando `2026-11-17`; as telas `/termos`, `/privacidade`, `/contato` publicadas; que o texto está **juridicamente** correto (não revisado por advogado).
+
+**Feito (16/11/2026; texto e testes; nada conferido ao vivo).**
+
+- [x] **(V)** `VERSAO_TERMOS = '2026-11-17'`; migration `0026_termos_versao_2026_11_17.sql` (corpo da 0023, lista com as três versões; roda duas vezes); `legal.test.ts` lê a 0026 como a mais nova e a 0023 como a anterior; impressão digital dos três textos atualizada.
+- [x] **(T)** Termos (itens 3, 7, 8 e 10), Contato (Cancelamento e Reembolso, que perderam o "hoje não há cobrança") e Privacidade (itens 2 e 8) reescritos com licença pessoal, prazo, carência de 7 dias, bloqueio, renovação, reembolso de 7 dias corridos a partir do resgate e o registro da licença. Texto antigo que a licença tornou falso **foi trocado**, não só acrescentado (ver o topo desta seção).
+- [x] **Provas:** core 681 testes (14 novos); worker 964 (1 pulado) e typecheck dos quatro pacotes e build do painel passam; SQL em Postgres 16 local: `02_testes_rls.sql` termina em `RLS OK` com as 26 migrations, a 0026 roda duas vezes, e o cadastro com `2026-11-17` grava o aceite com a hora do servidor (mesmo forjando `accepted_at`) sem tirar as versões antigas. Mutações: 11 nos textos/versão/migration e 2 no SQL, todas acusadas.
+- Testado no texto: 7 dias de carência (preso a `DIAS_CARENCIA` do core), 7 dias corridos de reembolso e o WhatsApp nos **três** documentos; nenhum endereço de e-mail nem `mailto`; "email" só em usos listados no teste; nenhum `[PREENCHER]`; texto antigo sumiu; banimento do WhatsApp, API do Mercado Livre e informação errada das lojas aparecem **uma vez só**; o exemplo "30 dias de 16/11 vão até 16/12" é conferido contra `novoVencimento`.
+
+### PENDÊNCIA QUE BLOQUEIA A VENDA: identificação do fornecedor (Decreto 7.962/2013, art. 2º)
+
+Os três textos identificam o fornecedor só por **nome completo** (Guilherme de Souza Oliveira Soares), **pessoa física** e **cidade/UF** (Engenheiro Paulo de Frontin/RJ). **Falta, e não foi inventado:**
+1. **CPF** do fornecedor (ou CNPJ, se abrir empresa);
+2. **endereço físico completo** (rua, número, bairro, CEP) — cidade/UF não bastam;
+3. **endereço eletrônico**: o decreto pede também; hoje o único canal é o WhatsApp, por decisão do dono (14/11). Decidir se o WhatsApp basta (risco jurídico: o decreto fala em "endereço eletrônico" e a prática é e-mail) ou se entra um e-mail só para fins legais.
+
+Preencher muda os textos: **nova `VERSAO_TERMOS` + migration 0027** (regra da 0020). Fazer junto com a próxima mudança de texto, para não gastar duas versões.
+
+### Pendência: aceite para contas antigas (NÃO implementado, por pedido)
+
+Não existe tela pedindo o aceite a quem já tem conta, nem novo aceite quando a versão muda. Contas criadas até `2026-11-16` aceitaram um texto **sem** carência, bloqueio e renovação; a regra nova passa a valer para elas sem nenhum aceite gravado da versão `2026-11-17`. Quem se cadastra por licença grava `2026-11-17`. Resolver antes de aplicar o bloqueio por vencimento a contas que já pagam (é o que prende o "Ajustar vencimento" do item 4a).
+
+### O que contesto e fica registrado (decisões do dono pendentes)
+
+- **Reembolso "a partir do resgate":** licença comprada e **nunca resgatada** não tem prazo correndo (a validade do resgate vai até 365 dias). Mais favorável ao cliente que o CDC, que conta da contratação ou do recebimento.
+- **Reembolso e acesso:** o texto não diz que a licença reembolsada encerra o acesso. Hoje o sistema não tem a ação "reembolsar" (revogar licença usada é recusado; só suspender ou ajustar o vencimento). Regra a definir **e** botão, ou o dono faz à mão.
+- **Depois dos 7 dias:** nenhuma regra de reembolso foi escrita (a frase "será publicada" foi removida). Vale só o que a lei garante.
+- **Renovação com plano menor:** a regra pedida troca o plano mesmo para **menor** (Básico colado sobre Premium com dias sobrando rebaixa a conta e os dias restantes passam a valer no plano menor). O texto diz isso com todas as letras ("inclusive quando ele for menor"). Alternativa: recusar rebaixamento enquanto houver dias.
+- **Bloqueada não é tudo parado:** redirecionador de links, webhooks e **Monitoramento continuam registrando** cliques e entradas/saídas de grupo em conta bloqueada (decisão do 4a). O texto diz só que não há envio automático ou agendado, o que é verdade, mas não fala disso. Dados de terceiros continuam sendo coletados para quem não paga; decidir se para ou se o texto passa a dizer.
+- **Dados "só excluídos a pedido":** conta bloqueada para sempre guarda dados para sempre. Coerente com a Privacidade ("enquanto a conta existir"), mas a LGPD (art. 15/16) pede fim do tratamento quando a finalidade acaba; sem prazo máximo no texto.
+- **Rótulo da licença é dado pessoal:** é o nome do cliente digitado pelo dono, fica em `license_keys` e `admin_log` e **sobrevive à exclusão da conta**. A Privacidade agora diz isso. Se o dono quiser que suma com a conta, muda o código e o texto.
+- **"Sem renovação automática"** vale até o item de cobrança (Mercado Pago, adiante) existir; o texto terá de mudar de novo.
+- Texto **não revisado por advogado**.

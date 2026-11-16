@@ -10,17 +10,13 @@ Responsável pelo serviço: **Guilherme de Souza Oliveira Soares**, pessoa físi
 
 ## Cancelamento
 
-Você pode cancelar a qualquer momento, sem multa, pelo WhatsApp. Se pedir também a exclusão da conta, os dados são apagados como descrito na [Política de Privacidade](/privacidade).
+Não há renovação automática nem cobrança recorrente. Se você não colar uma nova licença, a assinatura vence, tem **7 dias de carência** e depois o acesso é bloqueado (regras no item 7 dos [Termos de uso](/termos)). Para encerrar antes, ou para pedir a exclusão da conta e dos dados, chame pelo WhatsApp: sem multa. Os dados só são excluídos a pedido seu.
 
 ## Reembolso
 
-> Hoje não há cobrança pelo painel: nenhum plano pago está à venda, então não existe valor a devolver.
-
-Quando os planos pagos forem abertos, vale o seguinte:
-
-- **Arrependimento em até 7 dias:** quem contrata pela internet pode desistir em até 7 dias a contar da contratação, sem precisar explicar o motivo, e recebe de volta todo o valor pago (Código de Defesa do Consumidor, art. 49).
+- **Prazo:** 7 dias corridos a partir do resgate da licença, sem precisar explicar o motivo (Código de Defesa do Consumidor, art. 49).
+- **O que você recebe:** a devolução do valor pago.
 - **Como pedir:** pelo WhatsApp, informando o email da conta.
-- **Depois dos 7 dias:** a regra será publicada nesta página antes de a venda começar.
 
 ## Dados pessoais
 
