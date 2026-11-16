@@ -17,11 +17,12 @@ O IntelligentFlow é um painel que:
 
 O IntelligentFlow **não** é parceiro oficial das lojas, do WhatsApp nem do Telegram, não participa dos programas de afiliado no seu lugar, não paga comissão e não garante vendas, comissões ou crescimento de grupo.
 
-## 3. Sua conta
+## 3. Sua conta e a licença de acesso
 
 - Você precisa ter 18 anos ou mais e informar dados verdadeiros.
 - A senha é sua. O que for feito com o seu login é de sua responsabilidade. Se suspeitar de uso indevido, troque a senha e avise pelo WhatsApp.
-- Cada conta é de um responsável. Não revenda nem empreste o acesso.
+- **O acesso é por licença, e a licença é pessoal.** Ela é de uso único (cada código só pode ser resgatado uma vez) e intransferível. É proibido compartilhar o seu login com outras pessoas e revender ou emprestar o acesso ou o código da licença.
+- Conta com uso abusivo ou que viole estes termos pode ser suspensa (veja o item 10).
 
 ## 4. Suas credenciais e as contas de terceiros
 
@@ -44,14 +45,18 @@ Você é responsável por cumprir as regras dos programas de afiliado, do WhatsA
 
 O painel trata dados de pessoas que não são clientes do IntelligentFlow: quem entra e sai dos seus grupos e quem clica nos seus links. Você decide usar esses recursos e é o responsável por esses dados perante essas pessoas; o IntelligentFlow trata os dados em seu nome, como descrito na [Política de Privacidade](/privacidade). Se você ligar o pixel da Meta ou o Google Analytics em uma página ponte, cabe a você informar os visitantes.
 
-## 7. Planos, teste e pagamento
+## 7. Planos, prazo e vencimento
 
-- A conta nova começa no teste gratuito. Cada plano tem limites (grupos, lojas, disparos por dia, intervalo mínimo e recursos), mostrados na tela Planos e aplicados pelo sistema.
-- **Hoje não há cobrança pelo painel.** Quando os planos pagos forem abertos, o preço, a forma de pagamento, a renovação e o cancelamento serão informados na tela Planos antes da contratação, e estes termos serão atualizados.
+- Cada plano tem limites (grupos, lojas, disparos por dia, intervalo mínimo e recursos), mostrados na tela Planos e aplicados pelo sistema.
+- A venda é combinada pelo WhatsApp **(24) 99951-2371**, fora do painel. O painel não processa pagamento.
+- **Prazo.** Cada licença dá acesso pelo número de dias do plano contratado, contados a partir do resgate. Exemplo: uma licença de 30 dias resgatada em 16/11 vale até 16/12, inclusive. O dia termina à meia-noite, no horário de Brasília, e o vencimento aparece no painel.
+- **Sem renovação automática e sem cobrança recorrente.** Nada é cobrado sozinho. Para continuar depois do vencimento, você pega uma nova licença e cola no painel.
+- **Vencimento e carência.** Depois do último dia há **7 dias de carência**: tudo continua funcionando e o painel mostra um aviso com os dias que faltam. Passada a carência, o acesso é **bloqueado**: nenhum envio automático ou agendado é feito, e o painel só mostra a situação da assinatura e permite colar uma nova licença. Os seus dados ficam guardados e só são excluídos a pedido do titular da conta.
+- **Renovação.** Ao colar uma nova licença, os dias dela são somados ao vencimento atual; se a assinatura já venceu, os dias contam a partir de hoje. Se a licença for de outro plano, a conta passa para o plano dessa licença, inclusive quando ele for menor que o atual.
 
 ## 8. Arrependimento e reembolso
 
-Em contratação feita pela internet, o Código de Defesa do Consumidor (art. 49) garante a desistência em até 7 dias, com devolução do valor pago. As regras completas estão em [Contato e reembolso](/contato).
+Em contratação feita pela internet, o Código de Defesa do Consumidor (art. 49) garante a desistência. Aqui você pode desistir em até **7 dias corridos a partir do resgate da licença**, com devolução do valor pago. Como pedir está em [Contato e reembolso](/contato).
 
 ## 9. Disponibilidade
 
@@ -60,7 +65,7 @@ O serviço depende de terceiros (lojas, WhatsApp, Telegram, hospedagem). Ele pod
 ## 10. Suspensão e encerramento
 
 - Você pode pedir o cancelamento e a exclusão da conta a qualquer momento pelo WhatsApp.
-- Podemos suspender ou encerrar a conta que descumprir estes termos, colocar o serviço ou terceiros em risco ou, quando houver cobrança, ficar sem pagamento. Na suspensão os dados ficam guardados, mas a conta fica sem acesso ao painel e as automações param até a reativação; na exclusão eles são apagados, como descrito na [Política de Privacidade](/privacidade).
+- Podemos suspender ou encerrar a conta que descumprir estes termos, fizer uso abusivo ou colocar o serviço ou terceiros em risco. Assinatura vencida não é suspensão: segue as regras do item 7. Na suspensão os dados ficam guardados, mas a conta fica sem acesso ao painel e as automações param até a reativação; na exclusão eles são apagados, como descrito na [Política de Privacidade](/privacidade).
 
 ## 11. Responsabilidade
 
