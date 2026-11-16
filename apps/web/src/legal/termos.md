@@ -52,11 +52,11 @@ O painel trata dados de pessoas que não são clientes do IntelligentFlow: quem 
 - **Prazo.** Cada licença dá acesso pelo número de dias do plano contratado, contados a partir do resgate. Exemplo: uma licença de 30 dias resgatada em 16/11 vale até 16/12, inclusive. O dia termina à meia-noite, no horário de Brasília, e o vencimento aparece no painel.
 - **Sem renovação automática e sem cobrança recorrente.** Nada é cobrado sozinho. Para continuar depois do vencimento, você pega uma nova licença e cola no painel.
 - **Vencimento e carência.** Depois do último dia há **7 dias de carência**: tudo continua funcionando e o painel mostra um aviso com os dias que faltam. Passada a carência, o acesso é **bloqueado**: nenhum envio automático ou agendado é feito, e o painel só mostra a situação da assinatura e permite colar uma nova licença. Os seus dados ficam guardados e só são excluídos a pedido do titular da conta.
-- **Renovação.** Ao colar uma nova licença, os dias dela são somados ao vencimento atual; se a assinatura já venceu, os dias contam a partir de hoje. Se a licença for de outro plano, a conta passa para o plano dessa licença, inclusive quando ele for menor que o atual.
+- **Renovação.** Ao colar uma nova licença **do mesmo plano**, os dias dela são somados ao vencimento atual; se a assinatura já venceu, os dias contam a partir de hoje. Uma licença **de outro plano** só pode ser usada depois que o plano atual vencer: antes disso o sistema a recusa, sem gastar a licença, e você a cola depois. Vencido o plano, a licença de outro plano vale, conta a partir de hoje e a conta passa para o plano dela.
 
 ## 8. Arrependimento e reembolso
 
-Em contratação feita pela internet, o Código de Defesa do Consumidor (art. 49) garante a desistência. Aqui você pode desistir em até **7 dias corridos a partir do resgate da licença**, com devolução do valor pago. Como pedir está em [Contato e reembolso](/contato).
+Em contratação feita pela internet, o Código de Defesa do Consumidor (art. 49) garante a desistência. Aqui você pode desistir em até **7 dias corridos a partir da compra da licença** (a data da compra, não a do resgate), com devolução do valor pago. Passados os 7 dias, não há reembolso. Como pedir está em [Contato e reembolso](/contato).
 
 ## 9. Disponibilidade
 

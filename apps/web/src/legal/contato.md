@@ -14,7 +14,7 @@ Não há renovação automática nem cobrança recorrente. Se você não colar u
 
 ## Reembolso
 
-- **Prazo:** 7 dias corridos a partir do resgate da licença, sem precisar explicar o motivo (Código de Defesa do Consumidor, art. 49).
+- **Prazo:** 7 dias corridos a partir da **compra** da licença (a data da compra, não a do resgate), sem precisar explicar o motivo (Código de Defesa do Consumidor, art. 49). Passados os 7 dias, não há reembolso.
 - **O que você recebe:** a devolução do valor pago.
 - **Como pedir:** pelo WhatsApp, informando o email da conta.
 

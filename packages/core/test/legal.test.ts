@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import migrationAceiteAnterior from '../../../supabase/migrations/0023_termos_versao_2026_11_16.sql?raw';
+import migrationAceiteAnterior from '../../../supabase/migrations/0026_termos_versao_2026_11_17.sql?raw';
 // A migration MAIS NOVA que recria handle_new_user. Texto novo = migration nova = troque este import (e o de cima).
-import migrationAceite from '../../../supabase/migrations/0026_termos_versao_2026_11_17.sql?raw';
+import migrationAceite from '../../../supabase/migrations/0029_termos_versao_2026_11_18.sql?raw';
 import contato from '../../../apps/web/src/legal/contato.md?raw';
 import privacidade from '../../../apps/web/src/legal/privacidade.md?raw';
 import termos from '../../../apps/web/src/legal/termos.md?raw';
@@ -96,7 +96,7 @@ describe('versão dos documentos', () => {
   it('os textos publicados são exatamente os desta versão (mudou o texto → nova data + nova migration)', () => {
     // Fim de linha normalizado: o checkout no Windows (CRLF) não muda a impressão.
     const impressao = createHash('sha256').update([termos, privacidade, contato].join('\n---\n').replace(/\r\n/g, '\n')).digest('hex');
-    expect({ versao: VERSAO_TERMOS, impressao }).toEqual({ versao: '2026-11-17', impressao: '5f6318445f4af4011ebb52b8db460f451485b6fe82d8efdb8b476a1761d437b8' });
+    expect({ versao: VERSAO_TERMOS, impressao }).toEqual({ versao: '2026-11-18', impressao: '60f4a36813eaae5275b52878609d6859a9fed7253035d36a681dddfe28362013' });
   });
 
   it('escreve a data por extenso e recusa data que não existe', () => {
@@ -178,11 +178,16 @@ describe('textos legais do painel', () => {
         expect(texto).toContain('Engenheiro Paulo de Frontin/RJ');
       });
 
-      it('cita os 7 dias de carência, os 7 dias corridos de reembolso e o WhatsApp (item 4b)', () => {
+      it('cita os 7 dias de carência, os 7 dias corridos de reembolso a partir da COMPRA e o WhatsApp (itens 4b e 5a)', () => {
         expect(DIAS_CARENCIA).toBe(7);
         expect(texto).toContain(`${DIAS_CARENCIA} dias de carência`);
-        expect(texto).toMatch(/7 dias corridos a partir do resgate/);
+        expect(texto).toMatch(/7 dias corridos a partir da (\*\*)?compra/);
+        expect(texto).not.toMatch(/7 dias corridos a partir do resgate/);
         expect(texto).toContain(formatarNumeroSuporte(SUPORTE_WHATSAPP_PADRAO));
+      });
+
+      it('não fala em rebaixar o plano nem em passar para um plano menor (item 5a)', () => {
+        expect(texto).not.toMatch(/rebaix\w*\s+(o\s+|a\s+|de\s+)?(plano|conta|assinatura)|plano menor|plano inferior|quando ele for menor|inclusive quando/i);
       });
 
       it('não cita email de contato: sem endereço, sem mailto, e "email" só na negação ou como identificador da conta', () => {
@@ -223,7 +228,11 @@ describe('textos legais do painel', () => {
     expect(termos).toMatch(/só são excluídos a pedido do titular/);
     expect(termos).toMatch(/somados ao vencimento atual/);
     expect(termos).toMatch(/a partir de hoje/);
-    expect(termos).toMatch(/passa para o plano dessa licença/);
+    // item 5a: mesmo plano soma; outro plano só depois do vencimento, e o sistema recusa antes sem gastar a licença
+    expect(termos).toMatch(/do mesmo plano\*\*, os dias dela são somados/);
+    expect(termos).toMatch(/de outro plano\*\* só pode ser usada depois que o plano atual vencer/);
+    expect(termos).toMatch(/antes disso o sistema a recusa, sem gastar a licença/);
+    expect(termos).toMatch(/a conta passa para o plano dela/);
   });
 
   it('o exemplo do prazo no texto bate com a regra do código (30 dias de 16/11 vão até 16/12)', () => {
@@ -250,5 +259,27 @@ describe('textos legais do painel', () => {
     expect(termos).toMatch(/art\. 49/);
     expect(contato).toMatch(/7 dias/);
     expect(contato).toMatch(/art\. 49/);
+  });
+
+  it('reembolso (item 5a): 7 dias corridos a partir da COMPRA, não do resgate; passados os 7 dias, não há reembolso; devolução do valor pago', () => {
+    for (const [nome, texto] of [['Termos', termos], ['Contato', contato]] as const) {
+      expect(texto, nome).toMatch(/7 dias corridos a partir da (\*\*)?compra/);
+      expect(texto, nome).toMatch(/a data da compra, não a do resgate/);
+      expect(texto, nome).toMatch(/Passados os 7 dias, não há reembolso/);
+      expect(texto, nome).toMatch(/devolução do valor pago/i);
+    }
+    // "a partir do resgate" continua valendo para os DIAS DE ACESSO (item 7 dos Termos), nunca para o reembolso
+    const secaoReembolso = termos.slice(termos.indexOf('## 8.'));
+    expect(secaoReembolso).not.toMatch(/a partir do resgate/);
+    expect(contato).not.toMatch(/a partir do resgate/);
+    // a Privacidade só aponta o prazo (sem repetir a regra) e também conta da compra
+    expect(privacidade).toMatch(/7 dias corridos a partir da compra/);
+    expect(privacidade).not.toMatch(/a partir do resgate/);
+  });
+
+  it('o Contato continua com UMA só regra de reembolso (nada duplicado)', () => {
+    expect(contato.match(/7 dias corridos/g)).toHaveLength(1);
+    expect(termos.match(/7 dias corridos/g)).toHaveLength(1);
+    expect(privacidade.match(/7 dias corridos/g)).toHaveLength(1);
   });
 });
