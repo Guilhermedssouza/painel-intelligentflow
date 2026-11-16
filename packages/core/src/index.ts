@@ -24,3 +24,4 @@ export * from './ajudaMarkdown';
 export * from './admin';
 export * from './limitesPlano';
 export * from './legal';
+export * from './campanhas';
