@@ -676,3 +676,83 @@ Prova exigida: teste automatizado para cada critério e mutação (bug de propó
   - Depois do `DELETE` na Evolution o worker não confere se a instância sumiu (a Evolution apaga em segundo plano).
   - Cliques de botão anteriores ao deploy não existem; o número começa do zero. Visita e clique não são pessoas únicas.
   - Produção roda Postgres 17; o teste local rodou em Postgres 16.
+
+
+## Item 3: Campanhas sem Meta (16/11/2026)
+
+**Respostas do dono antes do código (16/11):**
+1. A campanha vincula **grupos de WhatsApp** (destinos), não grupo de disparo: é o que o Monitoramento mede.
+2. Duas campanhas no mesmo grupo em dias que se cruzam: cada uma mostra **todas** as entradas do grupo, com **aviso** nomeando as outras. Sem divisão inventada.
+3. Gasto em **lançamentos mistos**: valor com dia opcional. Com dia, entra na tabela diária; sem dia, vale para o período todo.
+
+Assumido sem pergunta (contestável): início e fim obrigatórios e inclusivos, dia em horário de Brasília; campanha de no máximo 366 dias; sem entradas ou sem gasto o custo aparece como "—", nunca R$ 0,00; a tela segue atrás do recurso `campanhas`.
+
+**O número não é atribuição.** Entrada em grupo de WhatsApp não carrega a origem. "Custo por entrada" = gasto ÷ entradas do grupo no período, venha a pessoa do anúncio ou não. O link também não sabe para qual grupo manda (destino é URL desde a Fase 9A): o vínculo link ↔ grupo é declarado pelo dono e o sistema não confere.
+
+**Critérios de aceite (escritos antes do código).**
+
+(D) Banco — migration 0024
+- D1. `campaign_spend` (nova): RLS ligada, leitura só para membro via `private.is_member`, navegador sem insert/update/delete/truncate. Conta B não lê gasto da A; `anon` não lê nada.
+- D2. `amount_cents` é `integer` e > 0: zero e negativo são recusados pelo banco.
+- D3. `campaigns` (existe desde a 0001 com escrita liberada ao navegador): passa a leitura só para membro via `private.is_member`, sem escrita do navegador (o worker confere que link e grupos são da conta; RLS não consegue conferir um `uuid[]`). `ends_on < starts_on` é recusado.
+- D4. Excluir a campanha apaga os lançamentos dela.
+- D5. Roda duas vezes sem erro.
+
+(C) Cálculo — `packages/core`, puro
+- C1. Janela: 00:00 de Brasília do primeiro dia (inclusive) até 00:00 de Brasília do dia seguinte ao último (exclusive). 23:59:59 do último dia conta; 00:00:00 do dia seguinte não; 23:59:59 da véspera do início não.
+- C2. Campanha em andamento: a série vai só até hoje (Brasília). Campanha que ainda não começou: nenhum dia, tudo zero.
+- C3. Gasto total é soma de inteiros em centavos (R$ 0,10 + R$ 0,20 = 30 centavos exatos). Lançamento que não é inteiro positivo é recusado.
+- C4. Custo por entrada = gasto ÷ entradas, arredondado ao centavo. Sem entradas → `null` com motivo `sem_entradas`; sem gasto → `null` com motivo `sem_gasto`. Nunca 0, `Infinity` nem `NaN`.
+- C5. Série diária: visitas, cliques no botão e entradas por dia de Brasília. Gasto e custo do dia só existem quando **todo** lançamento tem dia; com um lançamento sem dia, ficam `null` em todos os dias.
+- C6. Texto → centavos sem float: `12,34` → 1234; `1.234,56` → 123456; `12` → 1200; `12.5` → 1250. Recusa vazio, letras, negativo, zero, três casas decimais e `1,234`.
+- C7. Sobreposição: outra campanha com pelo menos um grupo em comum **e** pelo menos um dia em comum gera aviso com o nome dela e os grupos. Termina no dia X e a outra começa no dia X: sobrepõe. Sem grupo ou sem dia em comum: nada.
+- C8. Monitoramento incompleto: grupo cujo primeiro evento gravado é depois do início da campanha (ou que não tem evento nenhum) gera aviso com a data.
+- C9. Validação: nome de 1 a 80 caracteres; início e fim obrigatórios e datas que existem (30/02 não); fim ≥ início; no máximo 366 dias; link obrigatório; de 1 a 20 grupos, sem repetir.
+
+(R) Rotas — worker
+- R1. Criar e editar exigem link **da conta** e grupos de **WhatsApp da conta**. Destino de Telegram, link ou grupo de outra conta: recusado, sem gravar.
+- R2. Cliques: só `kind = 'visita'`, sem robôs, do link vinculado, na janela. Clique do botão (`kind = 'botao'`) aparece separado. Clique de outro link e clique fora da janela não entram.
+- R3. Entradas: só `action = 'entrou'`, dos grupos vinculados, na janela. Saída, outro grupo, fora da janela e grupo de outra conta não entram.
+- R4. Lançar gasto: `amount_cents` inteiro de 1 a 10.000.000 (R$ 100 mil); dia opcional, dentro do período e não no futuro. Número quebrado, texto, zero, negativo, dia fora do período ou futuro: recusado.
+- R5. Isolamento: a conta B não lista, não abre, não edita, não exclui, não lança nem apaga gasto de campanha da A (404, nada muda).
+- R6. Mudar o período deixando lançamento datado de fora: recusado, dizendo o dia.
+- R7. Plano sem `campanhas`: criar, editar e lançar gasto dão 403; listar, abrir e excluir continuam.
+- R8. Link excluído depois: a campanha continua, cliques viram `null` (a tela diz "link excluído"), entradas e custo seguem. Grupo excluído depois: sai da conta das entradas e a resposta diz quantos sumiram.
+- R9. Limites: 100 campanhas por conta, 400 lançamentos por campanha.
+
+(T) Tela
+- T1. Aviso de estimativa visível na lista e no detalhe, sem precisar clicar. O texto diz "estimativa" e não promete "custo real"; o subtítulo antigo ("custo por entrada real") e a explicação da ajuda saem.
+- T2. Sem entradas: "—" e "sem entradas no período". Sem gasto: "—" e "sem gasto lançado".
+- T3. Visitas e cliques no botão em números separados.
+- T4. Aviso de sobreposição e de monitoramento incompleto aparecem no detalhe.
+- T5. 390 px e 1366 px sem rolagem lateral.
+
+Prova exigida: teste automatizado por critério e mutação (bug de propósito, teste falhando).
+
+**Feito (16/11/2026; código e testes; nada conferido ao vivo).**
+
+- [x] **(D) Banco** — `supabase/migrations/0024_campanhas.sql`. `campaigns` perde a policy `membro_campaigns` (FOR ALL, da 0001) e a escrita do navegador; ganha `leitura_campaigns` e o check de período. `campaign_spend` nova, com RLS, `private.is_member` e revoke na mesma migration. D1–D5 em `supabase/tests/02_testes_rls.sql`.
+- [x] **(C) Cálculo** — `packages/core/src/campanhas.ts`; C1–C9 em `packages/core/test/campanhas.test.ts` (32 testes).
+- [x] **(R) Rotas** — `apps/worker/src/campanhas/rotas.ts` e `dbCampanhas.ts`; R1–R9 em `apps/worker/test/campanhas.test.ts` (22 testes, banco em memória sem RLS: a consulta que esquecer a conta enxerga a linha da outra).
+- [x] **(T) Tela** — `apps/web/src/pages/Campanhas.tsx`; ajuda da página reescrita (`explicacoes.ts`). T1–T5 conferidos no Chromium em 390 e 1366 px por `scripts/conferir-tela-campanhas.cjs` (Supabase simulado; worker de verdade com banco em memória). **Esse roteiro não roda no `pnpm test`**: precisa de Chromium e de dois processos no ar.
+- **Mutações:** 50 acusadas (20 no core, 16 no worker, 9 no SQL, 5 na tela). **3 sobreviveram, de propósito testadas e relatadas:** tirar o `account_id` da consulta de entradas (os grupos consultados já são filtrados pela conta antes), e tirar o limite de data das consultas de cliques e de entradas (o core filtra a janela de novo). São filtros redundantes; ficam como segunda barreira e como economia de leitura no banco, mas nenhum teste falha sem eles.
+- **Ordem do deploy (importa):** migration 0024 → worker → painel. Worker novo sem a 0024 dá erro em toda rota de campanha (`campaign_spend` não existe). Painel novo com worker antigo mostra "rota não encontrada" em `/campanhas`.
+- **Decisões tomadas aqui (contestáveis):**
+  - Início **e** fim obrigatórios, até 366 dias. Campanha "sem data de fim" não existe: estenda o fim.
+  - Vários lançamentos no mesmo dia somam (não há edição: apaga e lança de novo).
+  - Dia de gasto no futuro é recusado.
+  - "Monitoramento incompleto" só avisa quando o primeiro evento gravado do grupo é de um dia **posterior** ao primeiro dia da campanha (ou não existe evento). Evento no próprio primeiro dia não avisa.
+  - Entradas contam eventos, como no Monitoramento: quem saiu e voltou conta duas vezes.
+  - `meta_campaign_id` continua na tabela, sem uso.
+  - Excluir campanha, listar e abrir não exigem o plano (quem baixou de plano consegue limpar), como em Links.
+- **Limites (honesto):**
+  - **Não é atribuição** (ver o topo deste item). Grupo que cresce sozinho faz qualquer campanha parecer barata.
+  - O sistema não confere se o link aponta para os grupos marcados.
+  - Entradas só existem enquanto o WhatsApp estava conectado e o webhook gravando. O aviso de monitoramento incompleto pega o começo tardio; **não pega buraco no meio** (WhatsApp caiu dois dias durante a campanha).
+  - Cliques do botão só existem desde o deploy da 0022.
+  - Acima de 20 mil cliques ou 20 mil entradas no período a tela avisa e mostra um piso.
+  - A lista faz 4 consultas por campanha (até 400 com 100 campanhas). Aceitável para uma conta; rever antes de vender.
+  - Campanhas de Telegram não existem: o Monitoramento não mede Telegram.
+  - Produção roda Postgres 17; o teste local rodou em Postgres 16.
+
+**Proposta (NÃO implementada; aguarda o dono): destino das telas Meta Ads e Visão Business.** Ver o PR e `docs/ESTADO-2026-11-16.md`.

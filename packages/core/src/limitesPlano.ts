@@ -72,5 +72,6 @@ export function recursoDaRota(metodo: string, caminho: string): PlanFeature | nu
   if (caminho === '/monitoramento/resumo') return 'monitoramento';
   if (caminho === '/links' || /^\/links\/[^/]+$/.test(caminho)) return 'links';
   if (caminho === '/paginas-ponte' || /^\/paginas-ponte\/[^/]+$/.test(caminho)) return 'paginas_ponte';
+  if (caminho === '/campanhas' || /^\/campanhas\/[^/]+$/.test(caminho) || /^\/campanhas\/[^/]+\/gastos$/.test(caminho)) return 'campanhas';
   return null;
 }

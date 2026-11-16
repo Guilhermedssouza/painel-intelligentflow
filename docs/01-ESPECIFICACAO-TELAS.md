@@ -204,6 +204,8 @@ Suportado: Amazon · Shopee · AliExpress · KaBuM. O concorrente diz que ML nã
 ## 15. Campanhas [nosso — bloqueada]
 "Vincule campanha, link e grupo para acompanhar o custo por entrada real." Criar campanha: nome, campanha do Meta (opcional), link inteligente, grupo(s), período. Mostra gasto, cliques, entradas, custo por entrada.
 
+[16/11] Implementada **sem Meta**: nome, período (início e fim, dia de Brasília), um link inteligente e de 1 a 20 **grupos de WhatsApp** (não grupo de disparo). Gasto digitado à mão em lançamentos (com dia ou para o período todo), em centavos inteiros. Mostra gasto, visitas ao link, cliques no botão da página ponte (separado), entradas e **custo por entrada estimado**. A frase "custo por entrada real" acima é do concorrente e não vale para nós: a entrada no WhatsApp não carrega origem, e a tela diz isso. Ver `docs/03-FASES.md` (Item 3).
+
 ## 16. Monitoramento [nosso — bloqueada]
 "Acompanhe entradas, saídas, evasão, retenção e crescimento dos grupos." Via webhook `group-participants.update` da Evolution API. Por grupo: participantes hoje, entradas/saídas por dia, taxa de evasão, retenção D7/D30, gráfico de crescimento.
 
