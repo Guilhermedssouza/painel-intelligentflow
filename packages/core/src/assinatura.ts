@@ -147,10 +147,11 @@ export function validarAjusteVencimento(corpo: unknown, agoraMs: number): Ok<{ v
   return { ok: true, valor: { vencimento: b.vencimento } };
 }
 
-export type StatusLicenca = 'disponivel' | 'usada' | 'revogada' | 'expirada';
+export type StatusLicenca = 'disponivel' | 'usada' | 'revogada' | 'expirada' | 'reembolsada';
 
 /** Status exibido na listagem. Revogada e usada nunca coincidem (check do banco). */
-export function statusDaLicenca(l: { revoked_at: string | null; redeemed_at: string | null; redeemable_until: string }, hoje: string): StatusLicenca {
+export function statusDaLicenca(l: { revoked_at: string | null; redeemed_at: string | null; redeemable_until: string; refunded_at?: string | null }, hoje: string): StatusLicenca {
+  if (l.refunded_at) return 'reembolsada';
   if (l.revoked_at) return 'revogada';
   if (l.redeemed_at) return 'usada';
   return l.redeemable_until < hoje ? 'expirada' : 'disponivel';

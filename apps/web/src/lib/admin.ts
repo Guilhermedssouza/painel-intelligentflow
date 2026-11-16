@@ -56,7 +56,10 @@ export interface LicencaAdmin {
   vendida_em: string | null;
   base_reembolso: 'venda' | 'geracao' | null;
   reembolso_ate: string | null;
-  status: 'disponivel' | 'usada' | 'revogada' | 'expirada';
+  reembolso_dentro_do_prazo: boolean;
+  reembolsada_em: string | null;
+  outras_na_conta: number;
+  status: 'disponivel' | 'usada' | 'revogada' | 'expirada' | 'reembolsada';
   criada_em: string;
   usada_em: string | null;
   revogada_em: string | null;

@@ -214,6 +214,12 @@ export interface LicencaListada {
   valida_ate: string;
   /** Bônus da licença (plano e dias), ou null. */
   bonus: BonusDaLicenca | null;
+  /** Quando foi reembolsada pelo /admin, ou null. */
+  reembolsada_em: string | null;
+  /** O prazo de reembolso (7 dias a partir da venda) ainda vale hoje. */
+  reembolso_dentro_do_prazo: boolean;
+  /** Outras licenças já usadas, não reembolsadas, pela MESMA conta (o bloqueio do reembolso atinge a conta inteira). */
+  outras_na_conta: number;
   /** Dia da venda; nulo em licença antiga (o prazo de reembolso usa o dia de geração). */
   vendida_em: string | null;
   /** De onde vem a data do prazo de reembolso: a venda ou, na licença antiga, a geração. */
@@ -235,7 +241,7 @@ export async function listarLicencas(db: Db, agoraMs: number): Promise<LicencaLi
   const linhas = checar(
     await db
       .from('license_keys')
-      .select('id, label, plan_id, days, redeemable_until, sold_on, bonus_plan_id, bonus_days, created_at, redeemed_at, redeemed_account_id, revoked_at')
+      .select('id, label, plan_id, days, redeemable_until, sold_on, bonus_plan_id, bonus_days, created_at, redeemed_at, redeemed_account_id, revoked_at, refunded_at')
       .order('created_at', { ascending: false })
       .limit(LIMITE_LISTA),
   ) as {
@@ -251,11 +257,15 @@ export async function listarLicencas(db: Db, agoraMs: number): Promise<LicencaLi
     redeemed_at: string | null;
     redeemed_account_id: string | null;
     revoked_at: string | null;
+    refunded_at: string | null;
   }[];
   const ids = [...new Set(linhas.map((l) => l.redeemed_account_id).filter((x): x is string => !!x))];
   const contas = ids.length ? (checar(await db.from('accounts').select('id, name').in('id', ids)) as { id: string; name: string | null }[]) : [];
   const nome = new Map(contas.map((c) => [c.id, c.name]));
   const hoje = diaBrasiliaDe(agoraMs);
+  // Licenças usadas e não reembolsadas por conta: uma só passada pela lista (sem consulta por linha).
+  const usadasPorConta = new Map<string, number>();
+  for (const l of linhas) if (l.redeemed_account_id && l.redeemed_at && !l.refunded_at) usadasPorConta.set(l.redeemed_account_id, (usadasPorConta.get(l.redeemed_account_id) ?? 0) + 1);
   return linhas.map((l) => {
     const prazo = prazoReembolso(l, agoraMs);
     return {
@@ -268,6 +278,9 @@ export async function listarLicencas(db: Db, agoraMs: number): Promise<LicencaLi
     vendida_em: l.sold_on,
     base_reembolso: prazo.origem,
     reembolso_ate: prazo.ate,
+    reembolso_dentro_do_prazo: prazo.dentro,
+    reembolsada_em: l.refunded_at ?? null,
+    outras_na_conta: l.redeemed_account_id ? Math.max(0, (usadasPorConta.get(l.redeemed_account_id) ?? 0) - (l.redeemed_at && !l.refunded_at ? 1 : 0)) : 0,
     status: statusDaLicenca(l, hoje),
     criada_em: l.created_at,
     usada_em: l.redeemed_at,
@@ -275,4 +288,43 @@ export async function listarLicencas(db: Db, agoraMs: number): Promise<LicencaLi
     conta: l.redeemed_account_id && nome.has(l.redeemed_account_id) ? { id: l.redeemed_account_id, nome: nome.get(l.redeemed_account_id) ?? null } : null,
     };
   });
+}
+
+export interface LicencaParaReembolso {
+  id: string;
+  label: string;
+  plan_id: string;
+  days: number;
+  sold_on: string | null;
+  created_at: string;
+  redeemed_at: string | null;
+  redeemed_account_id: string | null;
+  revoked_at: string | null;
+  refunded_at: string | null;
+}
+
+export async function licencaParaReembolso(db: Db, id: string): Promise<LicencaParaReembolso | null> {
+  return (
+    (checar(await db.from('license_keys').select('id, label, plan_id, days, sold_on, created_at, redeemed_at, redeemed_account_id, revoked_at, refunded_at').eq('id', id).maybeSingle()) as LicencaParaReembolso | null) ?? null
+  );
+}
+
+/**
+ * Marca o reembolso num único `update` condicional (`refunded_at is null`): dois cliques ao mesmo tempo, um só ganha.
+ * Licença NÃO usada é revogada junto (`redeemed_at is null and revoked_at is null` no mesmo update, para uma resgatada no
+ * mesmo instante não ser revogada por engano). Licença usada: a conta resgatadora precisa ser a lida. Devolve se gravou.
+ */
+export async function marcarReembolso(db: Db, lic: LicencaParaReembolso, agoraIso: string): Promise<boolean> {
+  let q = db.from('license_keys').update(lic.redeemed_at ? { refunded_at: agoraIso } : { refunded_at: agoraIso, revoked_at: lic.revoked_at ?? agoraIso }).eq('id', lic.id).is('refunded_at', null);
+  if (lic.redeemed_at) q = lic.redeemed_account_id ? q.eq('redeemed_account_id', lic.redeemed_account_id) : q.is('redeemed_account_id', null);
+  else {
+    q = q.is('redeemed_at', null);
+    q = lic.revoked_at ? q.eq('revoked_at', lic.revoked_at) : q.is('revoked_at', null);
+  }
+  return (checar(await q.select('id')) as unknown[]).length === 1;
+}
+
+/** Desfaz a marca quando a suspensão da conta falhou (nada pela metade). */
+export async function desfazerReembolso(db: Db, lic: LicencaParaReembolso): Promise<void> {
+  checar(await db.from('license_keys').update(lic.redeemed_at ? { refunded_at: null } : { refunded_at: null, revoked_at: lic.revoked_at }).eq('id', lic.id));
 }

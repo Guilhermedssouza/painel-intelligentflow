@@ -1,4 +1,4 @@
-import { diaBrasiliaDe, formatarDia, planoSuperior, PLANOS_VENDAVEIS, somarDias } from '@intelligentflow/core';
+import { avisoForaDoPrazo, CONFIRMACAO_FORA_DO_PRAZO, confirmaForaDoPrazo, diaBrasiliaDe, formatarDia, MAX_MOTIVO_REEMBOLSO, MAX_VALOR_REEMBOLSO, planoSuperior, PLANOS_VENDAVEIS, somarDias } from '@intelligentflow/core';
 import { Check, Copy, KeyRound, Loader2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Confirmar } from '@/components/Confirmar';
@@ -13,7 +13,7 @@ import { formatarDataHora } from '@/lib/datas';
 import { chamarWorker } from '@/lib/worker';
 
 const NOME_PLANO: Record<string, string> = { basico: 'Básico', profissional: 'Profissional', premium: 'Premium' };
-const ROTULO_STATUS: Record<LicencaAdmin['status'], string> = { disponivel: 'Disponível', usada: 'Usada', revogada: 'Revogada', expirada: 'Expirada' };
+const ROTULO_STATUS: Record<LicencaAdmin['status'], string> = { disponivel: 'Disponível', usada: 'Usada', revogada: 'Revogada', expirada: 'Expirada', reembolsada: 'Reembolsada' };
 
 /**
  * Licenças de acesso (venda manual). A licença aparece UMA vez, na resposta de "Gerar": o servidor guarda só o hash e a
@@ -34,6 +34,12 @@ export function AdminLicencas({ aoMudar }: { aoMudar: () => Promise<void> }) {
   const [lista, setLista] = useState<LicencaAdmin[] | null>(null);
   const [erroLista, setErroLista] = useState<string | null>(null);
   const [revogar, setRevogar] = useState<LicencaAdmin | null>(null);
+  const [reembolsar, setReembolsar] = useState<LicencaAdmin | null>(null);
+  const [motivo, setMotivo] = useState('');
+  const [valor, setValor] = useState('');
+  const [palavra, setPalavra] = useState('');
+  const [erroReembolso, setErroReembolso] = useState<string | null>(null);
+  const [avisoReembolso, setAvisoReembolso] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
     const r = await chamarWorker<{ licencas: LicencaAdmin[] }>('/admin/licencas', undefined, 'GET');
@@ -86,6 +92,29 @@ export function AdminLicencas({ aoMudar }: { aoMudar: () => Promise<void> }) {
     await carregar();
     await aoMudar();
   }
+
+  function abrirReembolso(l: LicencaAdmin) {
+    setReembolsar(l);
+    setMotivo('');
+    setValor('');
+    setPalavra('');
+    setErroReembolso(null);
+  }
+
+  async function confirmarReembolso() {
+    if (!reembolsar) return;
+    setOcupado(true);
+    setErroReembolso(null);
+    const r = await chamarWorker<{ conta_bloqueada: boolean; aviso?: string }>(`/admin/licencas/${reembolsar.id}/reembolsar`, { motivo, valor, ...(palavra ? { confirmacao: palavra } : {}) });
+    setOcupado(false);
+    if (!r.ok) return setErroReembolso(r.erro);
+    setReembolsar(null);
+    setAvisoReembolso(r.aviso ?? (r.conta_bloqueada ? 'Reembolso registrado e a conta foi bloqueada (motivo: reembolso).' : 'Reembolso registrado.'));
+    await carregar();
+    await aoMudar();
+  }
+
+  const foraDoPrazo = reembolsar ? !reembolsar.reembolso_dentro_do_prazo : false;
 
   return (
     <Card>
@@ -177,6 +206,11 @@ export function AdminLicencas({ aoMudar }: { aoMudar: () => Promise<void> }) {
         )}
 
         {erroLista && <p className="text-sm text-destructive">{erroLista}</p>}
+        {avisoReembolso && (
+          <p role="status" className="rounded-md bg-success/10 px-3 py-2 text-sm">
+            {avisoReembolso}
+          </p>
+        )}
         {lista && (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[860px] text-left text-sm">
@@ -223,15 +257,22 @@ export function AdminLicencas({ aoMudar }: { aoMudar: () => Promise<void> }) {
                           </p>
                         </>
                       ) : (
-                        '—'
+                        l.status === 'reembolsada' ? <span className="text-xs">Reembolsada em {formatarDataHora(l.reembolsada_em)}</span> : '—'
                       )}
                     </td>
                     <td className="py-2.5">
-                      {l.status === 'disponivel' && (
-                        <Button variant="outline" size="sm" disabled={ocupado} onClick={() => setRevogar(l)}>
-                          Revogar
-                        </Button>
-                      )}
+                      <div className="flex gap-1.5">
+                        {l.status === 'disponivel' && (
+                          <Button variant="outline" size="sm" disabled={ocupado} onClick={() => setRevogar(l)}>
+                            Revogar
+                          </Button>
+                        )}
+                        {(l.status === 'usada' || l.status === 'revogada' || l.status === 'disponivel') && (
+                          <Button variant="outline" size="sm" disabled={ocupado} onClick={() => abrirReembolso(l)}>
+                            Reembolsar
+                          </Button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -240,6 +281,59 @@ export function AdminLicencas({ aoMudar }: { aoMudar: () => Promise<void> }) {
           </div>
         )}
       </CardContent>
+      <Confirmar
+        aberto={reembolsar !== null}
+        titulo="Reembolsar esta compra?"
+        texto={
+          reembolsar && (
+            <div className="space-y-3">
+              <p>
+                Compra de <strong>{reembolsar.rotulo}</strong> ({NOME_PLANO[reembolsar.plano] ?? reembolsar.plano}, {reembolsar.dias} dias).{' '}
+                {reembolsar.status === 'usada' ? (
+                  <>
+                    A licença já foi usada: <strong>a conta será bloqueada</strong> (motivo "reembolso"). Nada é apagado.
+                    {reembolsar.outras_na_conta > 0 && (
+                      <span className="text-destructive"> Atenção: esta conta usou mais {reembolsar.outras_na_conta} licença(s); o bloqueio atinge a conta inteira.</span>
+                    )}
+                  </>
+                ) : (
+                  <>A licença ainda não foi usada: ela será revogada.</>
+                )}
+              </p>
+              <p className="text-muted-foreground">
+                {reembolsar.base_reembolso === 'venda' ? 'Venda' : 'Licença gerada'} em {formatarDia(reembolsar.vendida_em ?? reembolsar.criada_em.slice(0, 10))}. Prazo de 7 dias corridos até {formatarDia(reembolsar.reembolso_ate)}.
+              </p>
+              {foraDoPrazo && (
+                <p role="alert" className="rounded-md bg-warning/10 px-3 py-2 text-warning">
+                  {avisoForaDoPrazo(reembolsar.reembolso_ate, null).replace(/ \(há \d+ dias?\)/, '')}
+                </p>
+              )}
+              <div className="space-y-1">
+                <Label htmlFor="reemb-motivo">Motivo</Label>
+                <Input id="reemb-motivo" value={motivo} maxLength={MAX_MOTIVO_REEMBOLSO} autoComplete="off" onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: não gostou do painel" />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="reemb-valor">Valor devolvido (texto livre)</Label>
+                <Input id="reemb-valor" value={valor} maxLength={MAX_VALOR_REEMBOLSO} autoComplete="off" onChange={(e) => setValor(e.target.value)} placeholder="Ex.: R$ 49,90 via Pix" />
+              </div>
+              {foraDoPrazo && (
+                <div className="space-y-1">
+                  <Label htmlFor="reemb-palavra">
+                    Para reembolsar fora do prazo, digite <span className="font-mono">{CONFIRMACAO_FORA_DO_PRAZO}</span>
+                  </Label>
+                  <Input id="reemb-palavra" value={palavra} autoComplete="off" onChange={(e) => setPalavra(e.target.value)} />
+                </div>
+              )}
+              {erroReembolso && <p className="text-destructive">{erroReembolso}</p>}
+            </div>
+          )
+        }
+        rotuloConfirmar="Reembolsar"
+        ocupado={ocupado}
+        podeConfirmar={!!reembolsar && motivo.trim().length > 0 && valor.trim().length > 0 && (!foraDoPrazo || confirmaForaDoPrazo(palavra))}
+        aoConfirmar={() => void confirmarReembolso()}
+        aoCancelar={() => setReembolsar(null)}
+      />
       <Confirmar
         aberto={revogar !== null}
         titulo="Revogar a licença?"

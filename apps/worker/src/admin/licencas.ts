@@ -5,15 +5,15 @@
 //   POST /admin/licencas/:id/revogar        revoga (só se não usada)
 //   POST /admin/contas/:id/vencimento       ajusta o vencimento à mão: { vencimento: 'AAAA-MM-DD' | null }
 
-import { ajusteCortaBonus, diaBrasiliaDe, PLANOS_SEM_PRAZO, validarAjusteVencimento, validarNovaLicenca } from '@intelligentflow/core';
+import { ajusteCortaBonus, decidirReembolso, diaBrasiliaDe, PLANOS_SEM_PRAZO, prazoReembolso, validarAjusteVencimento, validarNovaLicenca, validarReembolso } from '@intelligentflow/core';
 import type { Hono } from 'hono';
 import type { ComConta } from '../conta';
 import { checar, UNICO_VIOLADO, type Db, ErroBanco } from '../db';
-import { criarLicenca, listarLicencas, revogarLicenca, licencaPorId } from '../licencas/db';
+import { criarLicenca, desfazerReembolso, licencaParaReembolso, listarLicencas, marcarReembolso, revogarLicenca, licencaPorId } from '../licencas/db';
 import { hashLicenca, novaLicenca } from '../licencas/hash';
 import { log } from '../log';
 import type { AdminAuth } from './auth';
-import { contaPorId, idsDeAdmins, membrosDaConta, membrosDaPlataforma, registrarLog } from './db';
+import { contaPorId, idsDeAdmins, membrosDaConta, membrosDaPlataforma, registrarLog, suspenderConta } from './db';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SEM_CHAVE = 'As licenças não estão configuradas no worker (falta LICENSE_HMAC_KEY).';
@@ -80,6 +80,79 @@ export function rotasAdminLicencas(app: Hono<ComConta>, deps: { db: Db; admin: (
       log.erro(`[admin] não gravei o log de revogar_licenca: ${e.message}`),
     );
     return c.json({ ok: true });
+  });
+
+  // Reembolso da compra (garantia de 7 dias corridos a partir da venda). Não apaga nada: marca a licença, bloqueia a conta pelo
+  // mecanismo de suspensão (motivo "reembolso") e registra data, motivo e valor no log. Fora do prazo só com a palavra digitada.
+  app.post('/admin/licencas/:id/reembolsar', async (c) => {
+    c.header('cache-control', 'no-store');
+    const id = c.req.param('id');
+    if (!UUID.test(id)) return c.json({ ok: false, erro: 'Licença inválida.' }, 400);
+    const v = validarReembolso(await c.req.json().catch(() => null));
+    if (!v.ok) return c.json({ ok: false, erro: v.erro }, 400);
+    const lic = await licencaParaReembolso(deps.db, id);
+    if (!lic) return c.json({ ok: false, erro: 'Licença não encontrada.' }, 404);
+    if (lic.refunded_at) return c.json({ ok: false, erro: 'Esta licença já foi reembolsada.' }, 409);
+
+    const agoraMs = deps.agora();
+    const prazo = prazoReembolso(lic, agoraMs);
+    const decisao = decidirReembolso(prazo, v.valor.confirmacao);
+    if (!decisao.ok) return c.json({ ok: false, erro: decisao.erro, exige_confirmacao: true, reembolso_ate: prazo.ate, dias_de_atraso: prazo.diasDeAtraso }, 409);
+
+    // Conta de administrador nunca é bloqueada por aqui (mesma regra de suspender e excluir).
+    let conta = null as Awaited<ReturnType<typeof contaPorId>>;
+    if (lic.redeemed_account_id) {
+      conta = await contaPorId(deps.db, lic.redeemed_account_id);
+      if (conta) {
+        const admins = await idsDeAdmins(deps.db);
+        if ((await membrosDaConta(deps.db, conta.id)).some((m) => admins.has(m.user_id))) {
+          return c.json({ ok: false, erro: 'Esta licença é de uma conta de administrador. Ela não é bloqueada por aqui.' }, 409);
+        }
+      }
+    }
+
+    const agoraIso = new Date(agoraMs).toISOString();
+    if (!(await marcarReembolso(deps.db, lic, agoraIso))) {
+      return c.json({ ok: false, erro: 'A licença mudou enquanto eu gravava (reembolsada ou usada em outro lugar). Nada foi alterado: confira e tente de novo.' }, 409);
+    }
+    let contaBloqueada = false;
+    if (conta) {
+      try {
+        await suspenderConta(deps.db, conta.id, true, 'reembolso', agoraIso);
+        contaBloqueada = true;
+      } catch (e) {
+        // Nada pela metade: se a conta não foi bloqueada, o reembolso não fica marcado.
+        await desfazerReembolso(deps.db, lic).catch((e2: Error) => log.erro(`[admin] não consegui desfazer a marca de reembolso da licença ${lic.id}: ${e2.message}`));
+        log.erro(`[admin] reembolso da licença ${lic.id} desfeito: não consegui suspender a conta: ${(e as Error).message}`);
+        return c.json({ ok: false, erro: 'Não consegui bloquear a conta, então o reembolso NÃO foi registrado. Tente de novo.' }, 500);
+      }
+    }
+    let aviso: string | undefined;
+    await registrarLog(deps.db, {
+      ator: c.get('userId'),
+      acao: 'reembolsar_licenca',
+      contaId: conta?.id ?? null,
+      usuarioId: null,
+      detalhe: {
+        licenca_id: lic.id,
+        rotulo: lic.label,
+        motivo: v.valor.motivo,
+        valor: v.valor.valor,
+        data: agoraIso,
+        vendida_em: lic.sold_on,
+        base_prazo: prazo.origem,
+        reembolso_ate: prazo.ate,
+        dentro_do_prazo: !decisao.foraDoPrazo,
+        fora_do_prazo: decisao.foraDoPrazo,
+        licenca_usada: !!lic.redeemed_at,
+        conta_bloqueada: contaBloqueada,
+        suspensao_anterior: conta?.suspended_at ? (conta.suspended_reason ?? 'sem motivo') : null,
+      },
+    }).catch((e: Error) => {
+      log.erro(`[admin] não gravei o log de reembolsar_licenca: ${e.message}`);
+      aviso = 'O reembolso foi feito, mas o registro no log de administração falhou. Anote: motivo e valor não ficaram gravados.';
+    });
+    return c.json({ ok: true, conta_bloqueada: contaBloqueada, fora_do_prazo: decisao.foraDoPrazo, ...(aviso ? { aviso } : {}) });
   });
 
   app.post('/admin/contas/:id/vencimento', async (c) => {

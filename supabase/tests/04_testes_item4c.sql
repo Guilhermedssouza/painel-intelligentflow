@@ -99,5 +99,33 @@ do $$ begin
 end $$;
 reset role;
 
+-- ===== J (0032): reembolso da licença =====
+do $$
+declare hoje date := (now() at time zone 'America/Sao_Paulo')::date; lic uuid; conta uuid := (select account_id from t4 where user_id = '00000000-0000-4000-a000-0000000000b1');
+begin
+  insert into license_keys (key_hash, plan_id, days, label, redeemable_until) values (repeat('8', 64), 'basico', 30, 'reembolso', hoje + 30) returning id into lic;
+  begin update license_keys set refunded_at = now() where id = lic; raise exception 'FALHOU: aceitou reembolso de licença disponível (nem usada nem revogada)';
+  exception when check_violation then null; end;
+  -- usada: o reembolso marca a licença sem revogar (usada + revogada é proibido desde a 0025)
+  update license_keys set redeemed_at = now(), redeemed_account_id = conta where id = lic;
+  update license_keys set refunded_at = now() where id = lic;
+  begin update license_keys set revoked_at = now() where id = lic; raise exception 'FALHOU: licença usada ficou revogada ao reembolsar';
+  exception when check_violation then null; end;
+  -- não usada: reembolso e revogação juntos
+  insert into license_keys (key_hash, plan_id, days, label, redeemable_until) values (repeat('9', 64), 'basico', 30, 'reembolso2', hoje + 30) returning id into lic;
+  update license_keys set revoked_at = now(), refunded_at = now() where id = lic;
+  -- excluir a conta mantém a licença reembolsada
+  delete from accounts where id = conta;
+  if (select count(*) from license_keys where refunded_at is not null) <> 2 then raise exception 'FALHOU: excluir a conta apagou licença reembolsada'; end if;
+end $$;
+
+set local role authenticated;
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"00000000-0000-4000-a000-0000000000a1"}', true);
+do $$ begin
+  begin perform refunded_at from license_keys; raise exception 'FALHOU: authenticated lê refunded_at'; exception when insufficient_privilege then null; end;
+  begin update license_keys set refunded_at = null; raise exception 'FALHOU: authenticated altera refunded_at'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+
 do $$ begin raise notice '4c OK — todos os testes passaram (nada foi gravado: rollback).'; end $$;
 rollback;
