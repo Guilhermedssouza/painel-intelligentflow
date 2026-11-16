@@ -1,4 +1,5 @@
--- Testes de isolamento entre contas e dos privilégios das migrations 0004, 0005, 0006, 0007, 0008, 0018 e 0020.
+-- Testes de isolamento entre contas e dos privilégios das migrations 0004, 0005, 0006, 0007, 0008, 0018, 0020 e 0021
+-- (conta suspensa não lê nem escreve pelo navegador).
 -- Roda tudo dentro de uma transação e desfaz no fim (rollback): não deixa dado para trás.
 -- Pode ser colado no SQL Editor do Supabase (depois da 0008) ou rodado local (supabase/tests/README.md).
 -- Se algo estiver errado, para com "FALHOU: ..."; se tudo passar, termina com o aviso "RLS OK".
@@ -18,7 +19,7 @@ insert into auth.users (id, email, raw_user_meta_data) values
 create temp table t_contas on commit drop as
   select user_id, account_id from account_members
   where user_id in ('00000000-0000-4000-a000-00000000000a', '00000000-0000-4000-a000-00000000000b');
-grant select on t_contas to authenticated, anon;
+grant select on t_contas to authenticated, anon, service_role;
 
 do $$ begin
   if (select count(*) from t_contas) <> 2 then raise exception 'FALHOU: o gatilho não criou as 2 contas'; end if;
@@ -56,6 +57,11 @@ insert into destinations (account_id, channel, external_id, name)
 insert into channel_whatsapp (account_id, instance_name, status, phone, webhook_secret_ciphertext, webhook_secret_iv, webhook_secret_tag)
   select account_id, 'if-testea00', 'conectado', '5511999999999', '\x01'::bytea, '\x02'::bytea, '\x03'::bytea
   from t_contas where user_id = '00000000-0000-4000-a000-00000000000a';
+
+-- Link inteligente com um clique, só da conta A (0021: some para a conta suspensa).
+insert into smart_links (account_id, slug, name, targets)
+  select account_id, 'teste-rls-link-a', 'Link da A', '[{"type":"url","url":"https://t.me/exemplo"}]'::jsonb from t_contas where user_id = '00000000-0000-4000-a000-00000000000a';
+insert into link_clicks (link_id, device) select id, 'mobile' from smart_links where slug = 'teste-rls-link-a';
 
 -- 0006: grupo, destino do grupo e item da fila só da conta A.
 insert into dispatch_groups (account_id, name, template)
@@ -264,6 +270,78 @@ do $$ begin
   exception when insufficient_privilege then null;
   end;
   if (select count(*) from profiles) <> 1 then raise exception 'FALHOU: profiles da conta A'; end if;
+end $$;
+
+-- ===== 0021: conta suspensa não lê nem escreve pelo navegador =====
+-- A Administração (worker, service_role) suspende a conta A. B vira administrador da plataforma.
+reset role;
+update accounts set suspended_at = now(), suspended_reason = 'teste de suspensão'
+  where id = (select account_id from t_contas where user_id = '00000000-0000-4000-a000-00000000000a');
+insert into platform_admins (user_id) values ('00000000-0000-4000-a000-00000000000b');
+
+do $$ begin
+  -- A6: mesma função da 0008 (schema e privilégios não mudam).
+  if to_regprocedure('private.is_member(uuid)') is null or to_regprocedure('public.is_member(uuid)') is not null then raise exception 'FALHOU: is_member mudou de schema na 0021'; end if;
+  if not has_function_privilege('authenticated', 'private.is_member(uuid)', 'execute') or has_function_privilege('anon', 'private.is_member(uuid)', 'execute') then raise exception 'FALHOU: privilégios de is_member mudaram na 0021'; end if;
+  if not (select prosecdef from pg_proc where oid = 'private.is_member(uuid)'::regprocedure) then raise exception 'FALHOU: is_member deixou de ser security definer (não leria accounts)'; end if;
+end $$;
+
+-- Usuário A (conta suspensa), ainda com sessão válida.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated"}', true);
+do $$
+declare
+  t text;
+  n bigint;
+begin
+  -- A1: nenhuma tabela/view protegida por is_member devolve linha.
+  foreach t in array array['accounts', 'destinations', 'dispatch_groups', 'dispatch_group_destinations', 'queue_items', 'automations',
+    'automation_groups', 'automation_settings', 'automation_runs', 'marketplace_status', 'terms_acceptances', 'smart_links', 'link_clicks']
+  loop
+    execute format('select count(*) from %I', t) into n;
+    if n <> 0 then raise exception 'FALHOU: conta suspensa ainda lê % (% linha(s))', t, n; end if;
+  end loop;
+  if (select count(status) from channel_whatsapp) <> 0 then raise exception 'FALHOU: conta suspensa ainda lê channel_whatsapp'; end if;
+  -- A2: não escreve onde o navegador podia (nome da conta).
+  update accounts set name = 'mudei suspensa';
+  get diagnostics n = row_count;
+  if n <> 0 then raise exception 'FALHOU: conta suspensa alterou o nome da conta'; end if;
+  -- O vínculo continua visível (policy própria, sem is_member): é por ele que o painel mostra "Conta suspensa".
+  if (select count(*) from account_members) <> 1 then raise exception 'FALHOU: conta suspensa não vê o próprio vínculo (o painel não saberia explicar)'; end if;
+end $$;
+
+-- A4 e A5: B (outra conta, administrador) não é afetado e continua vendo que é administrador.
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000b","role":"authenticated"}', true);
+do $$ begin
+  if (select count(*) from accounts) <> 1 then raise exception 'FALHOU: a suspensão da conta A mudou o que a conta B vê em accounts'; end if;
+  if (select count(*) from platform_admins) <> 1 then raise exception 'FALHOU: administrador não lê a própria linha de platform_admins (o menu /admin some)'; end if;
+  if (select count(*) from destinations) <> 0 then raise exception 'FALHOU: conta B passou a ver destino da conta A suspensa'; end if;
+end $$;
+
+-- A5: o worker (service_role) enxerga a conta suspensa, com o motivo, e reativa.
+reset role;
+set local role service_role;
+do $$
+declare n bigint;
+begin
+  if (select count(*) from accounts a join t_contas t on t.account_id = a.id where a.suspended_at is not null and a.suspended_reason = 'teste de suspensão') <> 1 then
+    raise exception 'FALHOU: service_role não lê a conta suspensa (o /admin não listaria nem reativaria)';
+  end if;
+  update accounts set suspended_at = null, suspended_reason = null where id = (select account_id from t_contas where user_id = '00000000-0000-4000-a000-00000000000a');
+  get diagnostics n = row_count;
+  if n <> 1 then raise exception 'FALHOU: service_role não reativou a conta'; end if;
+end $$;
+
+-- A3: reativada, a conta A volta a ler tudo, sem outro passo.
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated"}', true);
+do $$ begin
+  if (select count(*) from accounts) <> 1 or (select count(*) from destinations) <> 1 or (select count(*) from queue_items) <> 1
+     or (select count(*) from smart_links) <> 1 or (select count(*) from link_clicks) <> 1 or (select count(*) from marketplace_status) <> 1 then
+    raise exception 'FALHOU: conta reativada não voltou a ler os próprios dados';
+  end if;
+  if (select name from accounts) = 'mudei suspensa' then raise exception 'FALHOU: a alteração feita com a conta suspensa foi gravada'; end if;
 end $$;
 
 -- ===== Deslogado (tela de login) =====
