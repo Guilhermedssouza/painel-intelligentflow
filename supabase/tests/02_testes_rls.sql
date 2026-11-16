@@ -1,5 +1,5 @@
 -- Testes de isolamento entre contas e dos privilégios das migrations 0004, 0005, 0006, 0007, 0008, 0018, 0020, 0021
--- (conta suspensa não lê nem escreve pelo navegador) e 0022 (clique do botão da Página Ponte).
+-- (conta suspensa não lê nem escreve pelo navegador), 0022 (clique do botão da Página Ponte) e 0023 (versão dos termos).
 -- Roda tudo dentro de uma transação e desfaz no fim (rollback): não deixa dado para trás.
 -- Pode ser colado no SQL Editor do Supabase (depois da 0008) ou rodado local (supabase/tests/README.md).
 -- Se algo estiver errado, para com "FALHOU: ..."; se tudo passar, termina com o aviso "RLS OK".
@@ -8,13 +8,15 @@ begin;
 -- Duas contas de teste (o gatilho handle_new_user cria conta, membro e perfil).
 -- 0020: A se cadastra pelo painel (manda a versão dos termos e tenta forjar a data); B é conta criada pela
 -- Administração (sem versão); C manda uma versão que não é data; D e E mandam datas válidas que não são versões
--- publicadas (futura e antiga).
+-- publicadas (futura e antiga); F manda a versão de 16/11/2026 (migration 0023).
 insert into auth.users (id, email, raw_user_meta_data) values
   ('00000000-0000-4000-a000-00000000000a', 'teste-a@exemplo.invalid', '{"terms_version":"2026-11-14","accepted_at":"2001-01-01T00:00:00Z"}'),
   ('00000000-0000-4000-a000-00000000000b', 'teste-b@exemplo.invalid', '{}'),
   ('00000000-0000-4000-a000-00000000000c', 'teste-c@exemplo.invalid', '{"terms_version":"aceito qualquer coisa"}'),
   ('00000000-0000-4000-a000-00000000000d', 'teste-d@exemplo.invalid', '{"terms_version":"2099-01-01"}'),
-  ('00000000-0000-4000-a000-00000000000e', 'teste-e@exemplo.invalid', '{"terms_version":"1999-01-01"}');
+  ('00000000-0000-4000-a000-00000000000e', 'teste-e@exemplo.invalid', '{"terms_version":"1999-01-01"}'),
+  -- 0023: F aceita a versão publicada em 16/11/2026 (A aceitou a anterior, que continua valendo para quem a leu).
+  ('00000000-0000-4000-a000-00000000000f', 'teste-f@exemplo.invalid', '{"terms_version":"2026-11-16"}');
 
 create temp table t_contas on commit drop as
   select user_id, account_id from account_members
@@ -41,6 +43,8 @@ begin
   if exists (select 1 from terms_acceptances where user_id = '00000000-0000-4000-a000-00000000000d') then raise exception 'FALHOU: aceite gravado para versão futura que não foi publicada (2099-01-01)'; end if;
   if exists (select 1 from terms_acceptances where user_id = '00000000-0000-4000-a000-00000000000e') then raise exception 'FALHOU: aceite gravado para versão antiga que nunca existiu (1999-01-01)'; end if;
   if (select count(*) from account_members where user_id in ('00000000-0000-4000-a000-00000000000d', '00000000-0000-4000-a000-00000000000e')) <> 2 then raise exception 'FALHOU: versão desconhecida dos termos impediu o cadastro'; end if;
+  if (select count(*) from terms_acceptances where user_id = '00000000-0000-4000-a000-00000000000f' and terms_version = '2026-11-16' and accepted_at = now()) <> 1 then raise exception 'FALHOU: cadastro com a versão 2026-11-16 dos termos não gravou o aceite (falta a data na lista do gatilho)'; end if;
+  if has_function_privilege('anon', 'public.handle_new_user()', 'execute') or has_function_privilege('authenticated', 'public.handle_new_user()', 'execute') then raise exception 'FALHOU: recriar handle_new_user devolveu execute ao navegador'; end if;
   if not (select relrowsecurity from pg_class where oid = 'public.terms_acceptances'::regclass) then raise exception 'FALHOU: terms_acceptances sem RLS'; end if;
   begin
     insert into terms_acceptances (account_id, user_id, terms_version) select account_id, user_id, 'ontem' from t_contas limit 1;

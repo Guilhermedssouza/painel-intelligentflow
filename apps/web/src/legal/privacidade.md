@@ -31,7 +31,7 @@ Há dois papéis diferentes:
 ## 4. Dados de outras pessoas, tratados em seu nome
 
 - **Participantes dos seus grupos de WhatsApp (Monitoramento):** guardamos que alguém entrou, saiu, foi removido, promovido ou rebaixado, em qual grupo e quando, e um código embaralhado que representa o participante. **Não guardamos o número nem o nome dessa pessoa.** Guardamos também a contagem diária de participantes de cada grupo.
-- **Quem clica nos seus links inteligentes:** data e hora do clique, os parâmetros de campanha do endereço (UTM), a página de onde a pessoa veio, o navegador usado e o tipo de aparelho. **Não guardamos o endereço IP**: ele é usado só na memória do servidor, por instantes, para barrar excesso de acessos.
+- **Quem clica nos seus links inteligentes:** data e hora do clique, se foi a abertura do link ou o clique no botão da página ponte, os parâmetros de campanha do endereço (UTM), a página de onde a pessoa veio, o navegador usado e o tipo de aparelho. **Não guardamos o endereço IP**: ele é usado só na memória do servidor, por instantes, para barrar excesso de acessos.
 - **Páginas ponte:** se você informar um pixel da Meta ou um Google Analytics, o navegador do visitante carrega os códigos dessas empresas, que coletam dados segundo as políticas delas. Essa escolha é sua, e avisar os visitantes também.
 
 ## 5. No seu navegador
@@ -64,8 +64,8 @@ Parte desses fornecedores são empresas estrangeiras e podem tratar dados fora d
 ## 8. Por quanto tempo
 
 - Os dados ficam guardados **enquanto a conta existir**. Hoje não há descarte automático de histórico, cliques ou eventos de grupo.
-- **Na exclusão da conta**, os dados do item 2 ao 4 e o login são apagados do banco. A conexão do WhatsApp é removida do servidor por nós, manualmente, em seguida.
-- **Fica guardado depois da exclusão:** um registro administrativo de que a conta foi excluída, com o email e o plano que ela tinha, para comprovar o que foi feito.
+- **Na exclusão da conta**, os dados do item 2 ao 4 e o login são apagados do banco, e a conexão do WhatsApp é desconectada e removida do nosso servidor automaticamente, no mesmo momento. Se a remoção automática falhar, a falha fica registrada e nós removemos a conexão manualmente.
+- **Fica guardado depois da exclusão:** um registro administrativo de que a conta foi excluída, com o email e o plano que ela tinha, o nome técnico da conexão do WhatsApp e se ela foi removida, para comprovar o que foi feito.
 - Cópias de segurança mantidas pelos fornecedores podem conservar os dados por um período limitado depois da exclusão.
 
 ## 9. Segurança
