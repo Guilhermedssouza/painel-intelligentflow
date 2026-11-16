@@ -5,6 +5,7 @@ import {
   escolherDestino,
   inicioDiaBrtIso,
   montarClique,
+  TIPOS_CLIQUE,
   utmDaQuery,
   utmDoClique,
   validarDestino,
@@ -160,6 +161,7 @@ describe('utmDaQuery / utmDoClique', () => {
 describe('montarClique', () => {
   it('trunca referrer e UA, não tem campo de IP e country é null', () => {
     const c = montarClique({
+      tipo: 'visita',
       query: new URLSearchParams('utm_source=ig'),
       utmPadrao: {},
       referrer: 'https://x.com/' + 'r'.repeat(400),
@@ -169,10 +171,16 @@ describe('montarClique', () => {
     expect(c.user_agent).toHaveLength(300);
     expect(c.device).toBe('mobile');
     expect(c.country).toBeNull();
-    expect(Object.keys(c).sort()).toEqual(['country', 'device', 'referrer', 'user_agent', 'utm']);
+    expect(Object.keys(c).sort()).toEqual(['country', 'device', 'kind', 'referrer', 'user_agent', 'utm']);
   });
   it('referrer vazio vira null', () => {
-    expect(montarClique({ query: new URLSearchParams(), utmPadrao: {}, referrer: '', userAgent: 'Chrome Windows' }).referrer).toBeNull();
+    expect(montarClique({ tipo: 'visita', query: new URLSearchParams(), utmPadrao: {}, referrer: '', userAgent: 'Chrome Windows' }).referrer).toBeNull();
+  });
+  it('grava o tipo pedido: visita ao link ou clique no botão da página ponte', () => {
+    const base = { query: new URLSearchParams(), utmPadrao: {}, userAgent: 'Chrome Windows' };
+    expect(montarClique({ ...base, tipo: 'visita' }).kind).toBe('visita');
+    expect(montarClique({ ...base, tipo: 'botao' }).kind).toBe('botao');
+    expect(TIPOS_CLIQUE).toEqual(['visita', 'botao']);
   });
 });
 

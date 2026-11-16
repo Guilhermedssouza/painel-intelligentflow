@@ -2,7 +2,7 @@
 // EXCETO `linkPorSlug` e `gravarClique`, usadas pelo redirecionador PÚBLICO (links/redirect.ts):
 // o visitante não tem conta, o slug é a chave, e o que sai dali é só destino/rotação/UTM do link.
 
-import type { CliqueParaGravar, DadosLink } from '@intelligentflow/core';
+import type { CliqueParaGravar, DadosLink, TipoClique } from '@intelligentflow/core';
 import { checar, ErroBanco, UNICO_VIOLADO, type Db } from './db';
 
 export interface LinhaLink {
@@ -70,9 +70,12 @@ export async function excluirLink(db: Db, contaId: string, id: string): Promise<
   return (checar(r) as unknown[]).length > 0;
 }
 
-/** Cliques de gente (device ≠ bot) do link, desde `deIso`. */
-export async function contarCliques(db: Db, linkId: string, deIso?: string): Promise<number> {
-  let q = db.from('link_clicks').select('id', { count: 'exact', head: true }).eq('link_id', linkId).neq('device', 'bot');
+/**
+ * Cliques de gente (device ≠ bot) do link, desde `deIso`. Por padrão conta VISITAS: o clique no botão da página ponte
+ * (`kind = 'botao'`, migration 0022) só entra quando pedido, para não inflar os números que a tela já mostrava.
+ */
+export async function contarCliques(db: Db, linkId: string, deIso?: string, tipo: TipoClique = 'visita'): Promise<number> {
+  let q = db.from('link_clicks').select('id', { count: 'exact', head: true }).eq('link_id', linkId).eq('kind', tipo).neq('device', 'bot');
   if (deIso) q = q.gte('clicked_at', deIso);
   const r = await q;
   checar(r);
@@ -88,7 +91,7 @@ export interface CliqueLido {
 const PAGINA = 1000;
 const MAX_PAGINAS = 10;
 
-/** Cliques de gente desde `deIso`, em páginas de 1000 (limite do PostgREST). `truncado` se passar de 10 mil. */
+/** Visitas de gente desde `deIso` (sem o clique do botão), em páginas de 1000 (limite do PostgREST). `truncado` se passar de 10 mil. */
 export async function cliquesDoLink(db: Db, linkId: string, deIso: string): Promise<{ linhas: CliqueLido[]; truncado: boolean }> {
   const linhas: CliqueLido[] = [];
   for (let p = 0; p < MAX_PAGINAS; p++) {
@@ -96,6 +99,7 @@ export async function cliquesDoLink(db: Db, linkId: string, deIso: string): Prom
       .from('link_clicks')
       .select('clicked_at, utm, device')
       .eq('link_id', linkId)
+      .eq('kind', 'visita')
       .neq('device', 'bot')
       .gte('clicked_at', deIso)
       .order('clicked_at', { ascending: false })

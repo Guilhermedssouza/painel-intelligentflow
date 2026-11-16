@@ -3,7 +3,7 @@
 // O clique é gravado em segundo plano: se falhar, só vai para o log, e o redirect sai igual.
 // O IP do visitante é usado SÓ para o limite de taxa, em memória; nunca é gravado nem logado (LGPD).
 
-import { escolherDestino, montarClique, renderizarPaginaPonte, validarDestino, validarSlug } from '@intelligentflow/core';
+import { escolherDestino, montarClique, renderizarPaginaPonte, type TipoClique, validarDestino, validarSlug } from '@intelligentflow/core';
 import { Hono } from 'hono';
 import type { Db } from '../db';
 import { gravarClique, linkPorSlug } from '../dbLinks';
@@ -80,21 +80,24 @@ export function rotasRedirect(deps: DepsRedirect): Hono {
     return { slug: s.valor, link, url: destino.valor.url };
   }
 
+  /** Grava o clique em segundo plano (falha só vai para o log). HEAD não é clique: só confere o link. */
+  function registrar(c: { req: { method: string; url: string; header: (n: string) => string | undefined } }, link: { id: string; utm: unknown }, tipo: TipoClique): void {
+    if (c.req.method !== 'GET') return;
+    const clique = montarClique({ tipo, query: new URL(c.req.url).searchParams, utmPadrao: link.utm, referrer: c.req.header('referer'), userAgent: c.req.header('user-agent') });
+    deps.segundoPlano(
+      gravarClique(deps.db, link.id, clique, new Date(deps.agora()).toISOString()).catch((e) =>
+        log.erro(`[links] clique não gravado (link ${link.id}, ${tipo}): ${(e as Error)?.name ?? 'Error'}: ${(e as Error)?.message ?? String(e)}`),
+      ),
+    );
+  }
+
   app.get('/:slug', async (c) => {
     if (limitado(c)) return muitas();
     const r = await resolver(c.req.param('slug'), deps.aleatorio());
     if (!r) return naoEncontrado();
     const { link } = r;
 
-    // HEAD não é clique (só confere o link).
-    if (c.req.method === 'GET') {
-      const clique = montarClique({ query: new URL(c.req.url).searchParams, utmPadrao: link.utm, referrer: c.req.header('referer'), userAgent: c.req.header('user-agent') });
-      deps.segundoPlano(
-        gravarClique(deps.db, link.id, clique, new Date(deps.agora()).toISOString()).catch((e) =>
-          log.erro(`[links] clique não gravado (link ${link.id}): ${(e as Error)?.name ?? 'Error'}: ${(e as Error)?.message ?? String(e)}`),
-        ),
-      );
-    }
+    registrar(c, link, 'visita');
 
     // Página ponte: só se for DA MESMA CONTA do link. Apagada, de outra conta ou com falha de leitura → redirect direto.
     if (link.bridge_page_id) {
@@ -114,11 +117,13 @@ export function rotasRedirect(deps: DepsRedirect): Hono {
     return new Response(null, { status: 302, headers: { ...CABECALHOS, location: r.url } });
   });
 
-  // Botão da página ponte: escolhe o destino (mesma rotação e allowlist) e redireciona. Não grava outro clique: nesta fase só a visita conta.
+  // Botão da página ponte: escolhe o destino (mesma rotação e allowlist) e redireciona. Grava o clique como 'botao',
+  // separado da visita (migration 0022). Link sem página não tem botão: /entrar aberto na mão redireciona sem gravar.
   app.get('/:slug/entrar', async (c) => {
     if (limitado(c)) return muitas();
     const r = await resolver(c.req.param('slug'), deps.aleatorio());
     if (!r) return naoEncontrado();
+    if (r.link.bridge_page_id) registrar(c, r.link, 'botao');
     return new Response(null, { status: 302, headers: { ...CABECALHOS, location: r.url } });
   });
 

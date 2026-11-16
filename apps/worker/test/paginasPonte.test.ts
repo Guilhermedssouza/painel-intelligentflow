@@ -124,15 +124,83 @@ describe('redirecionador com página ponte', () => {
     expect(t.cliques()[0]).toMatchObject({ device: 'mobile', utm: { utm_source: 'instagram' } });
   });
 
-  it('/entrar: 302 para o destino da allowlist, sem gravar clique novo', async () => {
+  it('/entrar: 302 para o destino da allowlist e grava UM clique de botão, separado da visita', async () => {
     const t = mundo();
     const p = await t.criarPagina();
     await t.criarLink(A, { bridge_page_id: p.id });
     await t.ver('canal-ofertas');
-    const r = await t.ver('canal-ofertas/entrar');
+    const r = await t.ver('canal-ofertas/entrar?utm_source=instagram');
     expect(r.status).toBe(302);
     expect(r.headers.get('location')).toBe('https://t.me/ofertasbr');
+    expect(t.cliques().map((c) => c.kind)).toEqual(['visita', 'botao']);
+    expect(t.cliques()[1]).toMatchObject({ device: 'mobile', utm: { utm_source: 'instagram' }, country: null });
+    expect(Object.keys(t.cliques()[1]!).some((k) => /ip|address|remote/i.test(k))).toBe(false);
+    expect(JSON.stringify(t.cliques()[1])).not.toContain('203.0.113.9');
+  });
+
+  it('clique de botão NÃO entra em nenhuma contagem atual (lista e estatística) e aparece à parte', async () => {
+    const t = mundo();
+    const p = await t.criarPagina();
+    const { link } = await t.criarLink(A, { bridge_page_id: p.id });
+    type Lista = { links: { cliques: unknown }[] };
+    type Stats = { total: number; serie: { total: number }[]; por_origem: unknown; por_dispositivo: unknown; botao: number };
+    const ler = async () => ({
+      lista: (await t.json<Lista>(await t.pedir(A, 'GET', '/links'))).links[0]!.cliques,
+      st: await t.json<Stats>(await t.pedir(A, 'GET', `/links/${link.id}/stats`)),
+    });
+    await t.ver('canal-ofertas?utm_source=instagram');
+    await t.ver('canal-ofertas');
+    const antes = await ler();
+    expect(antes.lista).toEqual({ hoje: 2, sete_dias: 2, total: 2 });
+    expect(antes.st.botao).toBe(0);
+
+    for (let i = 0; i < 3; i++) await t.ver('canal-ofertas/entrar?utm_source=botao');
+    const depois = await ler();
+    expect(t.cliques()).toHaveLength(5);
+    expect(depois.lista).toEqual(antes.lista);
+    expect(depois.st.total).toBe(2);
+    expect(depois.st.serie).toEqual(antes.st.serie);
+    expect(depois.st.por_origem).toEqual(antes.st.por_origem);
+    expect(depois.st.por_dispositivo).toEqual(antes.st.por_dispositivo);
+    expect(depois.st.botao).toBe(3);
+  });
+
+  it('robô no /entrar grava como bot e não conta como clique de botão; HEAD não grava', async () => {
+    const t = mundo();
+    const p = await t.criarPagina();
+    const { link } = await t.criarLink(A, { bridge_page_id: p.id });
+    const r = await t.app.request(`http://${GO}/canal-ofertas/entrar`, { headers: { 'user-agent': 'facebookexternalhit/1.1' } });
+    await t.aguardarEnvios();
+    expect(r.status).toBe(302);
     expect(t.cliques()).toHaveLength(1);
+    expect(t.cliques()[0]).toMatchObject({ kind: 'botao', device: 'bot' });
+    expect((await t.ver('canal-ofertas/entrar', 'HEAD')).status).toBe(302);
+    expect(t.cliques()).toHaveLength(1);
+    expect((await t.json(await t.pedir(A, 'GET', `/links/${link.id}/stats`))).botao).toBe(0);
+  });
+
+  it('falha ao gravar o clique do botão não derruba nem espera: o 302 sai igual', async () => {
+    const t = mundo();
+    const p = await t.criarPagina();
+    await t.criarLink(A, { bridge_page_id: p.id });
+    const original = t.banco.from.bind(t.banco);
+    t.banco.from = (tabela: string) => (tabela === 'link_clicks' ? { insert: () => Promise.reject(new Error('banco fora do ar')) } : original(tabela)) as never;
+    const espia = console.error;
+    const erros: string[] = [];
+    console.error = (...a: unknown[]) => void erros.push(a.join(' '));
+    try {
+      const r = await t.ver('canal-ofertas/entrar');
+      expect(r.status).toBe(302);
+      expect(r.headers.get('location')).toBe('https://t.me/ofertasbr');
+    } finally {
+      console.error = espia;
+    }
+    expect(erros.join('\n')).toContain('clique não gravado');
+
+    // Gravação que nunca termina: o redirect não espera por ela.
+    t.banco.from = (tabela: string) => (tabela === 'link_clicks' ? { insert: () => new Promise(() => undefined) } : original(tabela)) as never;
+    const r2 = await t.app.request(`http://${GO}/canal-ofertas/entrar`, { headers: { 'user-agent': UA } });
+    expect(r2.status).toBe(302);
   });
 
   it('/entrar respeita a allowlist: destino fora dela (dado gravado por fora) dá 404, nunca redirect', async () => {
@@ -153,6 +221,8 @@ describe('redirecionador com página ponte', () => {
     const r = await t.ver('canal-ofertas/entrar');
     expect(r.status).toBe(302);
     expect(r.headers.get('location')).toBe('https://t.me/ofertasbr');
+    // Sem página não existe botão: abrir /entrar na mão não vira "clique de botão".
+    expect(t.cliques()).toHaveLength(0);
     expect((await t.ver('nao-existe/entrar')).status).toBe(404);
     expect((await t.ver('canal-ofertas/outra')).status).toBe(404);
   });

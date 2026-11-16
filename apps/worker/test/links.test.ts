@@ -40,7 +40,7 @@ describe('redirecionador', () => {
     await t.criar();
     await t.clicar('canal-ofertas', { 'x-forwarded-for': `${IP_SECRETO}, 10.0.0.1`, forwarded: `for=${IP_SECRETO}` });
     const linha = t.cliques()[0]!;
-    expect(Object.keys(linha).sort()).toEqual(['clicked_at', 'country', 'device', 'id', 'link_id', 'referrer', 'user_agent', 'utm']);
+    expect(Object.keys(linha).sort()).toEqual(['clicked_at', 'country', 'device', 'id', 'kind', 'link_id', 'referrer', 'user_agent', 'utm']);
     expect(JSON.stringify(linha)).not.toContain(IP_SECRETO);
   });
 
@@ -299,7 +299,7 @@ describe('rotas autenticadas /links', () => {
     const agora = Date.UTC(2026, 9, 26, 15); // 26/10 12:00 BRT
     const t = mundo({ agora: () => agora });
     const { link } = await t.criar();
-    const k = (iso: string, device = 'mobile') => t.cliques().push({ id: Math.random(), link_id: link.id, clicked_at: iso, utm: null, device });
+    const k = (iso: string, device = 'mobile') => t.cliques().push({ id: Math.random(), link_id: link.id, clicked_at: iso, utm: null, device, kind: 'visita' });
     k('2026-10-26T14:00:00.000Z'); // hoje
     k('2026-10-26T02:59:00.000Z'); // 25/10 23:59 BRT → ontem
     k('2026-10-20T12:00:00.000Z'); // dentro dos 7 dias (20/10 é o dia -6)
@@ -310,11 +310,18 @@ describe('rotas autenticadas /links', () => {
     expect(lista.links[0]!.cliques).toEqual({ hoje: 1, sete_dias: 3, total: 4 });
   });
 
+  it('clique gravado pelo redirecionador entra como visita', async () => {
+    const t = mundo();
+    await t.criar();
+    await t.clicar('canal-ofertas');
+    expect(t.cliques()[0]!.kind).toBe('visita');
+  });
+
   it('estatística: série de 7 dias, por origem e por dispositivo', async () => {
     const agora = Date.UTC(2026, 9, 26, 15);
     const t = mundo({ agora: () => agora });
     const { link } = await t.criar();
-    const k = (iso: string, utm: unknown, device: string) => t.cliques().push({ id: Math.random(), link_id: link.id, clicked_at: iso, utm, device });
+    const k = (iso: string, utm: unknown, device: string) => t.cliques().push({ id: Math.random(), link_id: link.id, clicked_at: iso, utm, device, kind: 'visita' });
     k('2026-10-26T14:00:00.000Z', { utm_source: 'instagram' }, 'mobile');
     k('2026-10-26T13:00:00.000Z', { utm_source: 'instagram' }, 'mobile');
     k('2026-10-25T13:00:00.000Z', null, 'desktop');

@@ -1,5 +1,5 @@
--- Testes de isolamento entre contas e dos privilégios das migrations 0004, 0005, 0006, 0007, 0008, 0018, 0020 e 0021
--- (conta suspensa não lê nem escreve pelo navegador).
+-- Testes de isolamento entre contas e dos privilégios das migrations 0004, 0005, 0006, 0007, 0008, 0018, 0020, 0021
+-- (conta suspensa não lê nem escreve pelo navegador) e 0022 (clique do botão da Página Ponte).
 -- Roda tudo dentro de uma transação e desfaz no fim (rollback): não deixa dado para trás.
 -- Pode ser colado no SQL Editor do Supabase (depois da 0008) ou rodado local (supabase/tests/README.md).
 -- Se algo estiver errado, para com "FALHOU: ..."; se tudo passar, termina com o aviso "RLS OK".
@@ -62,6 +62,21 @@ insert into channel_whatsapp (account_id, instance_name, status, phone, webhook_
 insert into smart_links (account_id, slug, name, targets)
   select account_id, 'teste-rls-link-a', 'Link da A', '[{"type":"url","url":"https://t.me/exemplo"}]'::jsonb from t_contas where user_id = '00000000-0000-4000-a000-00000000000a';
 insert into link_clicks (link_id, device) select id, 'mobile' from smart_links where slug = 'teste-rls-link-a';
+
+-- 0022: o clique acima foi gravado sem `kind` (como as linhas antigas e o worker antigo): vira visita.
+do $$ begin
+  if (select kind from link_clicks c join smart_links l on l.id = c.link_id where l.slug = 'teste-rls-link-a') <> 'visita' then raise exception 'FALHOU: clique sem tipo não virou visita'; end if;
+  if (select is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'link_clicks' and column_name = 'kind') <> 'NO' then raise exception 'FALHOU: link_clicks.kind aceita nulo (o filtro das contagens perderia a linha)'; end if;
+  begin
+    insert into link_clicks (link_id, device, kind) select id, 'mobile', 'compra' from smart_links where slug = 'teste-rls-link-a';
+    raise exception 'FALHOU: tipo de clique desconhecido aceito';
+  exception when check_violation then null;
+  end;
+  insert into link_clicks (link_id, device, kind) select id, 'mobile', 'botao' from smart_links where slug = 'teste-rls-link-a';
+  delete from link_clicks where kind = 'botao';
+  if has_table_privilege('authenticated', 'public.link_clicks', 'insert') or has_table_privilege('authenticated', 'public.link_clicks', 'update') or has_table_privilege('authenticated', 'public.link_clicks', 'delete') or has_table_privilege('authenticated', 'public.link_clicks', 'truncate') then raise exception 'FALHOU: navegador escreve em link_clicks'; end if;
+  if has_column_privilege('authenticated', 'public.link_clicks', 'kind', 'update') or has_column_privilege('anon', 'public.link_clicks', 'kind', 'insert') then raise exception 'FALHOU: navegador escreve o tipo do clique'; end if;
+end $$;
 
 -- 0006: grupo, destino do grupo e item da fila só da conta A.
 insert into dispatch_groups (account_id, name, template)

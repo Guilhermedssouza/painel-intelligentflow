@@ -38,6 +38,8 @@ interface Stats {
   total: number;
   por_origem: { rotulo: string; total: number }[];
   por_dispositivo: { rotulo: string; total: number }[];
+  /** Cliques no botão da página ponte nos mesmos 7 dias (fora de `total`). Worker antigo não manda. */
+  botao?: number;
   truncado: boolean;
 }
 
@@ -262,6 +264,18 @@ function Detalhe({ link, host, aoFechar }: { link: LinkLinha; host: string; aoFe
             <p className="mt-2 text-xs text-muted-foreground">Não contamos robôs de prévia de link (WhatsApp, Telegram, Facebook). Os números abaixo são dos mesmos 7 dias.</p>
             {dados.truncado && <p className="mt-1 text-xs text-warning">Muitos cliques: mostrando só os 10 mil mais recentes.</p>}
           </div>
+          {link.bridge_page_id && typeof dados.botao === 'number' && (
+            <div className="rounded-lg border px-4 py-3">
+              <p className="text-sm font-medium">Página ponte — últimos 7 dias</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                <span className="font-semibold text-foreground tabular-nums">{dados.total}</span> {dados.total === 1 ? 'visita' : 'visitas'} à página e{' '}
+                <span className="font-semibold text-foreground tabular-nums">{dados.botao}</span> {dados.botao === 1 ? 'clique' : 'cliques'} no botão.
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Visita e clique não são pessoas únicas (a mesma pessoa pode abrir e clicar mais de uma vez). O clique no botão é contado à parte: não entra em "Cliques", no gráfico nem nas quebras abaixo, e só existe a partir da atualização que passou a registrá-lo.
+              </p>
+            </div>
+          )}
           <div className="grid gap-6 sm:grid-cols-2">
             <Quebra titulo="Por origem (utm_source)" linhas={dados.por_origem} />
             <Quebra titulo="Por dispositivo" linhas={dados.por_dispositivo} rotulo={(r) => ROTULO_DISPOSITIVO[r] ?? r} />
