@@ -14,8 +14,9 @@ Há dois papéis diferentes:
 ## 2. Dados da sua conta
 
 - **Cadastro:** nome, email e senha. A senha fica no serviço de autenticação em forma embaralhada (hash); ninguém do IntelligentFlow consegue lê-la.
-- **Conta:** nome da conta, plano, **data de vencimento do plano**, data de criação, fim do período de teste, fuso horário e, se a conta for suspensa, a data e o motivo.
+- **Conta:** nome da conta, plano, **data de vencimento do plano**, data de criação, fuso horário e, se a conta for suspensa, a data e o motivo.
 - **Licença de acesso:** o registro do resgate (qual licença, quando, por qual conta, o plano, os dias e o nome que demos à licença ao vendê-la, em geral o do cliente). Guardamos só uma versão embaralhada do código da licença, nunca o código. Serve para controle de acesso (saber se a licença já foi usada e até quando a conta tem acesso) e, se houver pedido de reembolso, para identificar qual licença foi usada e por qual conta (o prazo de reembolso, de 7 dias corridos a partir da compra, está em [Contato e reembolso](/contato)). Depois do vencimento há 7 dias de carência e então o acesso é bloqueado; **os dados continuam guardados** e só são excluídos a pedido do titular, pelo WhatsApp **(24) 99951-2371**.
+- **Data da venda e ficha do cliente:** a data em que a licença foi vendida e, só para o administrador, uma ficha com nome, WhatsApp, email de contato, origem da venda e observações. São dados pessoais. Servem para controle de acesso, suporte e reembolso (conferir o prazo e atender o pedido). A ficha não aparece para você no painel. Só o titular pede a exclusão desses dados, pelo WhatsApp **(24) 99951-2371**.
 - **Aceite destes documentos:** a versão aceita e a data e hora do aceite.
 - **Registros de acesso:** o serviço de autenticação mantém registros técnicos de login, que podem incluir data, hora e endereço IP.
 
@@ -43,7 +44,7 @@ Há dois papéis diferentes:
 
 ## 6. Para que usamos e com qual base legal
 
-- **Prestar o serviço que você contratou** (buscar, filtrar, enviar, mostrar relatórios): execução de contrato (LGPD, art. 7º, V).
+- **Prestar o serviço que você contratou** (buscar, filtrar, enviar, mostrar relatórios, controlar o acesso, dar suporte e atender reembolso): execução de contrato (LGPD, art. 7º, V).
 - **Segurança, prevenção de abuso e registro de ações administrativas:** legítimo interesse (art. 7º, IX).
 - **Cumprir obrigação legal**, quando existir (art. 7º, II).
 
@@ -66,7 +67,7 @@ Parte desses fornecedores são empresas estrangeiras e podem tratar dados fora d
 
 - Os dados ficam guardados **enquanto a conta existir**. Hoje não há descarte automático de histórico, cliques ou eventos de grupo.
 - **Na exclusão da conta**, os dados do item 2 ao 4 e o login são apagados do banco, e a conexão do WhatsApp é desconectada e removida do nosso servidor automaticamente, no mesmo momento. Se a remoção automática falhar, a falha fica registrada e nós removemos a conexão manualmente.
-- **Fica guardado depois da exclusão:** um registro administrativo de que a conta foi excluída, com o email e o plano que ela tinha, o nome técnico da conexão do WhatsApp e se ela foi removida, para comprovar o que foi feito. Fica também o registro da licença que a conta resgatou (plano, dias, datas e o nome que demos à licença na venda), já sem ligação com a conta, para o controle de acesso e a comprovação de reembolso.
+- **Fica guardado depois da exclusão:** um registro administrativo de que a conta foi excluída, com o email e o plano que ela tinha, o nome técnico da conexão do WhatsApp e se ela foi removida, para comprovar o que foi feito. Fica também o registro da licença que a conta resgatou (plano, dias, datas, inclusive a da venda, e o nome que demos à licença na venda), já sem ligação com a conta, para o controle de acesso e a comprovação de reembolso.
 - Cópias de segurança mantidas pelos fornecedores podem conservar os dados por um período limitado depois da exclusão.
 
 ## 9. Segurança

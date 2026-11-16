@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import migrationAceiteAnterior from '../../../supabase/migrations/0026_termos_versao_2026_11_17.sql?raw';
+import migrationAceiteAnterior from '../../../supabase/migrations/0029_termos_versao_2026_11_18.sql?raw';
 // A migration MAIS NOVA que recria handle_new_user. Texto novo = migration nova = troque este import (e o de cima).
-import migrationAceite from '../../../supabase/migrations/0029_termos_versao_2026_11_18.sql?raw';
+import migrationAceite from '../../../supabase/migrations/0034_termos_versao_2026_11_19.sql?raw';
 import contato from '../../../apps/web/src/legal/contato.md?raw';
 import privacidade from '../../../apps/web/src/legal/privacidade.md?raw';
 import termos from '../../../apps/web/src/legal/termos.md?raw';
@@ -23,6 +23,12 @@ import {
 } from '../src';
 
 const TEXTOS: Record<string, string> = { termos, privacidade, contato };
+
+/** Datas da lista `versoes_conhecidas` de uma migration que recria handle_new_user. */
+const versoesDa = (sql: string) => {
+  const lista = /versoes_conhecidas constant text\[\] := array\[([^\]]*)\]/.exec(sql)?.[1] ?? '';
+  return [...lista.matchAll(/'([^']+)'/g)].map((m) => m[1] ?? '');
+};
 const ok: FormularioCadastro = { nome: ' Ana ', email: ' ana@exemplo.com ', senha: '12345678', confirmar: '12345678', aceitouTermos: true };
 
 describe('cadastro: aceite dos termos', () => {
@@ -69,10 +75,6 @@ describe('versão dos documentos', () => {
 
   // O banco só grava o aceite de versão que está na lista do gatilho. Se a data mudar aqui sem migration nova,
   // os cadastros ficam sem aceite, em silêncio. Migration nova com a lista? Aponte o import deste arquivo para ela.
-  const versoesDa = (sql: string) => {
-    const lista = /versoes_conhecidas constant text\[\] := array\[([^\]]*)\]/.exec(sql)?.[1] ?? '';
-    return [...lista.matchAll(/'([^']+)'/g)].map((m) => m[1] ?? '');
-  };
 
   it('está na lista de versões que o gatilho do banco conhece', () => {
     const versoes = versoesDa(migrationAceite);
@@ -96,7 +98,7 @@ describe('versão dos documentos', () => {
   it('os textos publicados são exatamente os desta versão (mudou o texto → nova data + nova migration)', () => {
     // Fim de linha normalizado: o checkout no Windows (CRLF) não muda a impressão.
     const impressao = createHash('sha256').update([termos, privacidade, contato].join('\n---\n').replace(/\r\n/g, '\n')).digest('hex');
-    expect({ versao: VERSAO_TERMOS, impressao }).toEqual({ versao: '2026-11-18', impressao: '60f4a36813eaae5275b52878609d6859a9fed7253035d36a681dddfe28362013' });
+    expect({ versao: VERSAO_TERMOS, impressao }).toEqual({ versao: '2026-11-19', impressao: '315d7ff74ec8e6e3e76ac89207672b9a77ce2e415cfc4a8038164a713430b2fb' });
   });
 
   it('escreve a data por extenso e recusa data que não existe', () => {
@@ -105,6 +107,55 @@ describe('versão dos documentos', () => {
     expect(dataPorExtenso('2026-02-30')).toBeNull();
     expect(dataPorExtenso('2026-13-01')).toBeNull();
     expect(dataPorExtenso('14/11/2026')).toBeNull();
+  });
+});
+
+// Item 4c, M: o que a versão 2026-11-19 acrescenta, e que não pode sumir nem ser duplicado.
+describe('versão 2026-11-19: bônus, reembolso com a ressalva legal e dados da venda e da ficha', () => {
+  it('a migration acrescenta a data sem mexer no corpo da função (só a lista muda em relação à 0029)', () => {
+    const corpo = (sql: string) => sql.slice(sql.indexOf('create or replace function')).replace(/versoes_conhecidas constant text\[\] := array\[[^\]]*\];/, '');
+    expect(corpo(migrationAceite)).toBe(corpo(migrationAceiteAnterior));
+    expect(versoesDa(migrationAceite)).toEqual(['2026-11-14', '2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19']);
+  });
+
+  it('Termos: a cláusula do bônus diz tudo que o cliente precisa saber, uma vez só', () => {
+    for (const t of ['Bônus promocional', 'temporário', 'vale só até a data informada', 'volta sozinha ao plano pago', 'não prorroga o vencimento', 'um bônus, uma vez só', 'sem gastar a licença']) expect(termos, t).toContain(t);
+    expect(termos.match(/Bônus promocional/g)).toHaveLength(1);
+    expect(contato).not.toMatch(/Bônus promocional/);
+    expect(privacidade).not.toMatch(/Bônus promocional/);
+  });
+
+  it('reembolso (Termos e Contato): 7 dias corridos a partir da compra, ressalva legal por defeito ou falha, devolução do valor pago, sem teste grátis', () => {
+    for (const [nome, texto] of [['Termos', termos], ['Contato', contato]] as const) {
+      expect(texto, nome).toMatch(/7 dias corridos a partir da (\*\*)?compra/);
+      expect(texto, nome).toMatch(/Passados os 7 dias, não há reembolso por arrependimento, sem prejuízo dos direitos previstos em lei em caso de defeito ou falha do serviço/);
+      expect(texto, nome).toMatch(/arts\. 18 e 20/);
+      expect(texto, nome).toMatch(/devolução do valor pago/);
+      expect(texto, nome).toMatch(/Não existe teste grátis/);
+    }
+    expect(termos).toContain('Código de Defesa do Consumidor, arts. 18 e 20');
+    for (const texto of [termos, privacidade, contato]) expect(texto).not.toMatch(/a partir do resgate\b.*reembolso|reembolso.*a partir do resgate/i);
+  });
+
+  it('a promessa de teste grátis não volta: nenhum documento diz que existe, e a Privacidade não cita "período de teste"', () => {
+    for (const texto of [termos, privacidade, contato]) expect(texto).not.toMatch(/(?<!não )existe teste gr[aá]tis|teste gratuito|per[ií]odo de teste|fim do teste/i);
+    expect([termos, contato, privacidade].join('\n').match(/Não existe teste grátis/g)).toHaveLength(2);
+  });
+
+  it('Privacidade: a data da venda e a ficha do cliente são dados pessoais, com finalidade e exclusão só pelo titular', () => {
+    const item = privacidade.split('\n').find((l) => l.includes('Data da venda e ficha do cliente')) ?? '';
+    expect(item).not.toBe('');
+    for (const t of ['data em que a licença foi vendida', 'nome, WhatsApp, email de contato, origem da venda e observações', 'dados pessoais', 'controle de acesso, suporte e reembolso', 'Só o titular pede a exclusão', formatarNumeroSuporte(SUPORTE_WHATSAPP_PADRAO)]) expect(item, t).toContain(t);
+    expect(privacidade.match(/Data da venda e ficha do cliente/g)).toHaveLength(1);
+    // o registro da licença que fica depois da exclusão também cita a data da venda
+    expect(privacidade).toMatch(/datas, inclusive a da venda/);
+  });
+
+  it('o que já existia continua: prazo de reembolso em UM só lugar de cada texto e carência de 7 dias', () => {
+    expect(termos.match(/7 dias corridos/g)).toHaveLength(1);
+    expect(contato.match(/7 dias corridos/g)).toHaveLength(1);
+    expect(privacidade.match(/7 dias corridos/g)).toHaveLength(1);
+    expect(termos).toContain(`${DIAS_CARENCIA} dias de carência`);
   });
 });
 
@@ -192,7 +243,7 @@ describe('textos legais do painel', () => {
 
       it('não cita email de contato: sem endereço, sem mailto, e "email" só na negação ou como identificador da conta', () => {
         expect(texto).not.toMatch(/mailto:/i);
-        const permitidos = [/Não há atendimento por email/g, /informando o email da conta/g, /pelo email da conta/g, /com o email e o plano/g, /nome, email e senha/g, /Informe um email/g];
+        const permitidos = [/Não há atendimento por email/g, /email de contato/g, /informando o email da conta/g, /pelo email da conta/g, /com o email e o plano/g, /nome, email e senha/g, /Informe um email/g];
         let resto = texto;
         for (const p of permitidos) resto = resto.replace(p, '');
         expect(resto, 'menção a email fora dos usos permitidos').not.toMatch(/e-?mail/i);
