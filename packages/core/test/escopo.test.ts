@@ -1,5 +1,6 @@
 // Item 5a: o que saiu do produto não pode reaparecer em plano, menu nem tela. Texto e migration lidos como arquivo.
 import { describe, expect, it } from 'vitest';
+import migracaoMl from '../../../supabase/migrations/0028_ml_automatico_por_padrao.sql?raw';
 import migracaoPlanos from '../../../supabase/migrations/0027_planos_sem_ia_meta_business.sql?raw';
 import explicacoes from '../../../apps/web/src/lib/explicacoes.ts?raw';
 import menu from '../../../apps/web/src/lib/menu.ts?raw';
@@ -58,5 +59,12 @@ describe('card de imagem (fora do escopo)', () => {
   it('CLAUDE.md não lista mais o render de card na stack, e a fase marca como fora do escopo', () => {
     expect(claude).not.toMatch(/Render de card de imagem/);
     expect(fases).toMatch(/Card de imagem: fora do escopo, talvez no futuro \(versão leve, sem Chromium\)/);
+  });
+});
+
+describe('ML automático por padrão: a migration 0028 não mexe em grupo existente', () => {
+  it('só troca o default da coluna: sem update, sem delete, sem mexer em dados', () => {
+    const sql = migracaoMl.replace(/--.*$/gm, '').trim();
+    expect(sql).toBe('alter table public.dispatch_groups alter column ml_require_approval set default false;');
   });
 });

@@ -147,7 +147,9 @@ export function grupoNovo(): DadosGrupo {
     min_reviews: FILTROS_PADRAO.avaliacoesMin,
     ml_categories: [],
     ml_promotion_type: 'todas',
-    ml_require_approval: true,
+    // Automático por padrão (item 5a, 16/11/2026). Só vale para grupo NOVO: grupo existente não muda, e coluna ausente/nula
+    // continua exigindo aprovação onde ela é lida (`!== false`, falha segura).
+    ml_require_approval: false,
     amazon_category: 'all',
     shopee_category: 'all',
     keywords_required: [],
@@ -405,7 +407,7 @@ export function validarGrupo(entrada: unknown, ctx: ContextoValidacaoGrupo): Res
     return v;
   };
   const require_approval = bool('require_approval', 'Exigir aprovação', false);
-  const ml_require_approval = bool('ml_require_approval', 'Mercado Livre: exigir aprovação', true);
+  const ml_require_approval = bool('ml_require_approval', 'Mercado Livre: exigir aprovação', base.ml_require_approval);
   const accept_without_discount = bool('accept_without_discount', 'Aceitar ofertas sem desconto informado', false);
   const active = bool('active', 'Ativo', true);
 

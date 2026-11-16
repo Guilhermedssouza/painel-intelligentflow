@@ -16,10 +16,10 @@ O Mercado Livre é diferente das outras lojas: não há chave permanente. O pain
 
 ## Como as ofertas do Mercado Livre saem
 
-Por segurança, o preço do anúncio do Mercado Livre nem sempre bate com o da página do produto. Por isso o Mercado Livre funciona assim:
+O preço do anúncio do Mercado Livre vem do marketplace e pode diferir do que aparece na página do produto. O Mercado Livre funciona assim:
 
-- **Semi-automático (padrão):** as ofertas entram como pendentes. Você confere o preço na tela **Produção** e aprova. Só o que foi aprovado sai.
-- **Automático:** o que está pendente sai sozinho, por sua conta e risco. Escolha isso no grupo, em **Mercado Livre: exigir aprovação**.
+- **Automático (padrão em grupo novo):** o que está pendente sai sozinho. Grupos criados antes continuam como estavam.
+- **Semi-automático:** ligue **Mercado Livre: exigir aprovação** no grupo. As ofertas entram como pendentes, você confere o preço na tela **Produção** e aprova. Só o que foi aprovado sai.
 - Ofertas de **catálogo** mostram "confira o preço" e um botão **Abrir anúncio**.
 
 Para conferir o preço na própria página do produto, use a [Extensão do Chrome](/ajuda/extensao-do-chrome).

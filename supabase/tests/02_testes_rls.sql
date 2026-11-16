@@ -627,6 +627,19 @@ do $$ begin
   end if;
 end $$;
 
+-- ===== 0028: ML automático por padrão em grupo NOVO (item 5a, D) =====
+-- Só o default da coluna muda. A coluna segue not null. (Que um grupo antigo com true continua true foi provado à parte,
+-- aplicando a 0028 num banco que já tinha o grupo: este script roda depois de todas as migrations e não vê o "antes".)
+reset role;
+do $$ begin
+  if (select column_default from information_schema.columns where table_schema = 'public' and table_name = 'dispatch_groups' and column_name = 'ml_require_approval') <> 'false' then
+    raise exception 'FALHOU: o default de ml_require_approval não é false';
+  end if;
+  if (select is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'dispatch_groups' and column_name = 'ml_require_approval') <> 'NO' then
+    raise exception 'FALHOU: ml_require_approval aceita nulo';
+  end if;
+end $$;
+
 -- ===== Deslogado (tela de login) =====
 reset role;
 set local role anon;

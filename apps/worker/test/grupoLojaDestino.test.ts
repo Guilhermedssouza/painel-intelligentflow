@@ -241,7 +241,7 @@ describe('4. palavras bloqueadas valem para o Mercado Livre', () => {
   it('item coletado do ML com palavra bloqueada no título é descartado (grupo SEM palavras obrigatórias)', async () => {
     const t = montar();
     await t.salvarMl();
-    const id = await t.automacao(await t.grupo({ keywords_blocked: ['gamer'], keywords_required: [] }));
+    const id = await t.automacao(await t.grupo({ keywords_blocked: ['gamer'], keywords_required: [], ml_require_approval: true }));
     const r = (await t.rodar(id)) as { runId: string };
     expect(titulos(t).some((x) => /Gamer/i.test(x))).toBe(false);
     expect(titulos(t).length).toBeGreaterThan(0); // os outros entraram

@@ -39,9 +39,7 @@ function BlocoMercadoLivre({ f, set }: { f: EstadoForm; set: (p: Partial<EstadoF
           <Switch id="ml-exigir-aprovacao" checked={f.require_approval || f.ml_require_approval} disabled={f.require_approval} onChange={(v) => set({ ml_require_approval: v })} aria-label="Mercado Livre: exigir aprovação" />
         </div>
         {!f.require_approval && !f.ml_require_approval && (
-          <p role="alert" className="rounded-md bg-warning/15 px-3 py-2 text-xs font-medium text-warning">
-            Atenção: o preço do Mercado Livre pode estar errado. O preço do hub nem sempre bate com o da página do produto, e no modo automático ninguém confere antes de postar.
-          </p>
+          <p className="text-xs text-muted-foreground">O preço vem do marketplace e pode diferir do que aparece na página do produto.</p>
         )}
       </div>
       <div>
