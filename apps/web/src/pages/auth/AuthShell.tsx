@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { RodapeLegal } from '@/components/RodapeLegal';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Wordmark } from '@/components/Wordmark';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -21,6 +22,7 @@ export function AuthShell({ titulo, descricao, children }: { titulo: string; des
         </CardHeader>
         <CardContent>{children}</CardContent>
       </Card>
+      <RodapeLegal className="relative mt-6 justify-center" />
     </div>
   );
 }

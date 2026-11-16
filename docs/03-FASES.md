@@ -535,7 +535,7 @@ Pedido do dono (fora do roteiro numerado): criar a conta de outra pessoa (um ami
 ## Fase 10 — Venda: planos, limites e cobrança
 - Limites por plano aplicados no banco (trigger/função) e na interface (cadeados, "x / y").
 - Tela Planos (mensal/anual), teste de 7 dias, cobrança (Mercado Pago ou Stripe — decidir aqui), webhooks de pagamento, bloqueio ao vencer.
-- Termos de uso e política de privacidade (LGPD).
+- [x] Termos de uso, Política de Privacidade (LGPD) e Contato e reembolso, com aceite no cadastro. (14/11/2026; código e testes; ver "Documentos legais" no fim. Falta migration 0020, deploy e o nome/cidade do responsável.)
 
 ## Fase 11 — Experimentais: Temu e Shein
 Só se houver demanda. O concorrente mantém as duas "em manutenção".
@@ -601,4 +601,25 @@ Decisão do dono (02/11): "tudo automático, mesclando produtos", sem ter que es
 - [x] Shopee e AliExpress pedem **50 por página** em qualquer busca (mesmas chamadas; `TAMANHO_PAGINA_API`). ML não muda.
 - [x] Busca de **uma palavra só** sem nenhuma aprovada até a 3ª página segue até a **6ª** (`MAX_PAGINAS_SEM_APROVADA`, dentro do teto de 6 chamadas por loja). Com várias palavras, 3 por palavra, como antes.
 - **Não garante** post em toda rodada: se 300 produtos forem repetidos ou fora do filtro, sai vazia (com a nota do Mix). Garantia real = mais de uma loja no Mix (decisão do amigo/dono).
+
+## Documentos legais e aceite no cadastro (14/11/2026; código e testes; nada conferido ao vivo)
+
+Decisões do dono (14/11): Meta Ads, Visão Business, parte Meta de Campanhas e IA de títulos ficam **fora**; cobrança será pelo **Mercado Pago**; o responsável é **pessoa física**; contato público é **só o WhatsApp** (24) 99951-2371, sem e-mail.
+
+- [x] **Páginas públicas** `/termos`, `/privacidade` e `/contato` (abrem sem login), na mesma moldura da Central de ajuda (`MolduraPublica`). Texto em Markdown em `apps/web/src/legal/`, lido pelo leitor seguro da ajuda.
+- [x] **Rodapé legal** (`RodapeLegal`) nas páginas públicas, no login/cadastro/recuperar senha e na barra lateral.
+- [x] **Aceite no cadastro:** caixa "Li e aceito", desmarcada por padrão. Sem marcar, nada é enviado (`validarCadastro`, no core). Marcada, o cadastro leva `terms_version` nos metadados e o gatilho `handle_new_user` grava em `terms_acceptances` com a **hora do servidor** (migration 0020: RLS, leitura só para membro via `private.is_member`, navegador sem insert/update/delete/truncate).
+- [x] **Versão dos documentos:** `VERSAO_TERMOS` em `packages/core/src/legal.ts` (data `AAAA-MM-DD`). O gatilho só grava aceite de versão que está na lista dele (`versoes_conhecidas`, hoje só `2026-11-14`): `2099-01-01` e `1999-01-01` não gravam. **Mudou qualquer um dos três textos: nova data em `VERSAO_TERMOS` + migration nova com a data na lista.** O teste do core falha se as duas não baterem.
+- [x] **Privacidade escrita a partir do código:** tabelas das migrations 0001–0020, `link_clicks` sem IP (`CliqueParaGravar`), participante só como HMAC (`hashMembro`), Evolution sem gravar mensagens/contatos (`deploy/vps/docker-compose.yml`), credenciais em AES-256-GCM, `admin_log` da exclusão guarda e-mail e plano, banco em São Paulo (`sa-east-1`, conferido no Supabase em 14/11).
+- **Provas:** `packages/core/test/legal.test.ts` (aceite, versão, textos sem e-mail, só o telefone da empresa, links internos válidos, pendências); `supabase/tests/02_testes_rls.sql` em Postgres 16 local (aceite gravado, data do servidor, isolamento A/B, navegador não escreve, anon não lê); mutações: 6 no SQL e 7 no core/tela, todas acusadas. Conferido no Chromium com Supabase simulado em 390 px e 1366 px.
+- [x] **Responsável preenchido** nos três textos (nome completo e cidade/UF informados pelo dono em 14/11). O teste agora falha se sobrar qualquer `[PREENCHER]`.
+- [ ] **Falta (dono):** aplicar a migration 0020; deploy do painel; criar uma conta de teste e ver a linha em `terms_acceptances`.
+- **Limites (honesto):**
+  - Conta criada pela Administração, conta antiga e cadastro feito direto na API do Supabase ficam **sem aceite gravado**. Não existe tela pedindo o aceite a quem já tem conta, nem novo aceite quando a versão muda. Precisa existir antes de abrir o cadastro público.
+  - O aceite é apagado junto com a conta (cascade). Se o dono quiser guardar a prova depois da exclusão, muda a FK e o texto da Privacidade.
+  - O texto promete resposta a pedidos da LGPD em 15 dias e remoção manual da instância do WhatsApp após excluir conta (até o item 2b ficar pronto).
+  - Decreto 7.962/2013 (comércio eletrônico) pede nome, **CPF/CNPJ e endereço físico e eletrônico** do fornecedor em local de destaque. Hoje os textos têm só nome e cidade/UF, e não há e-mail por decisão do dono. Resolver antes de vender.
+  - Regra de reembolso depois dos 7 dias do CDC ainda não existe: o Contato diz que será publicada antes de a venda começar (item da cobrança).
+  - Texto não revisado por advogado.
+  - Produção roda Postgres 17; o teste local rodou em Postgres 16.
 

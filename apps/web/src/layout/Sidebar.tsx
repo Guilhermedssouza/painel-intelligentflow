@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { useEhAdmin } from '@/lib/admin';
 import { useCriticosAbertos } from '@/lib/avisos';
 import { MENU } from '@/lib/menu';
+import { RodapeLegal } from '@/components/RodapeLegal';
 import { SUPORTE } from '@/lib/suporte';
 import { cn } from '@/lib/utils';
 
@@ -129,6 +130,7 @@ export function Sidebar({ aoNavegar }: { aoNavegar?: () => void }) {
             <LogOut />
           </Button>
         </div>
+        <RodapeLegal className="px-1 text-[11px]" aoNavegar={aoNavegar} />
       </div>
     </div>
   );

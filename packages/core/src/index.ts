@@ -23,3 +23,4 @@ export * from './suporte';
 export * from './ajudaMarkdown';
 export * from './admin';
 export * from './limitesPlano';
+export * from './legal';

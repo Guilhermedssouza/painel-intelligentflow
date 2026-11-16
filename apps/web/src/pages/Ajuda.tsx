@@ -1,48 +1,11 @@
-import { ArrowLeft, LifeBuoy, MessageCircle } from 'lucide-react';
+import { ArrowLeft, LifeBuoy } from 'lucide-react';
 import { Link, useParams } from 'react-router';
-import { useAuth } from '@/auth/AuthProvider';
+import { CartaoSuporte, MolduraPublica } from '@/components/MolduraPublica';
 import { TextoAjuda } from '@/components/TextoAjuda';
-import { ThemeToggle } from '@/components/ThemeToggle';
-import { Wordmark } from '@/components/Wordmark';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import { ARTIGOS_AJUDA, artigoAjuda } from '@/lib/ajuda';
-import { SUPORTE } from '@/lib/suporte';
 
-// Central de ajuda: página pública (abre sem login), com o mesmo visual do painel.
-function Moldura({ children }: { children: React.ReactNode }) {
-  const { session } = useAuth();
-  return (
-    <div className="min-h-dvh">
-      <header className="flex h-14 items-center justify-between border-b px-4 sm:px-6">
-        <Link to={session ? '/' : '/login'} aria-label="IntelligentFlow"><Wordmark /></Link>
-        <div className="flex items-center gap-2">
-          <Button asChild variant="outline" size="sm">
-            <Link to={session ? '/' : '/login'}>{session ? 'Voltar ao painel' : 'Entrar'}</Link>
-          </Button>
-          <ThemeToggle />
-        </div>
-      </header>
-      <main className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6">{children}</main>
-    </div>
-  );
-}
-
-function CartaoSuporte() {
-  return (
-    <Card className="mt-10">
-      <CardContent className="flex flex-col gap-3 pt-6 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="font-medium">Não achou o que procurava?</p>
-          <p className="text-sm text-muted-foreground">Fale com o suporte pelo WhatsApp: {SUPORTE.numeroFormatado}.</p>
-        </div>
-        <Button asChild variant="brand">
-          <a href={SUPORTE.link} target="_blank" rel="noopener noreferrer"><MessageCircle /> Chamar no WhatsApp</a>
-        </Button>
-      </CardContent>
-    </Card>
-  );
-}
+// Central de ajuda: página pública (abre sem login). A moldura é a mesma dos documentos legais.
+const Moldura = MolduraPublica;
 
 export function Ajuda() {
   return (

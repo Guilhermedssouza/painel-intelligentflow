@@ -1,7 +1,9 @@
+import { validarCadastro } from '@intelligentflow/core';
 import { Loader2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { supabase, traduzErroAuth } from '@/lib/supabase';
@@ -13,6 +15,7 @@ export function Cadastro() {
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
   const [confirmar, setConfirmar] = useState('');
+  const [aceitouTermos, setAceitouTermos] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [confirmarEmail, setConfirmarEmail] = useState(false);
@@ -20,14 +23,16 @@ export function Cadastro() {
   async function cadastrar(e: FormEvent) {
     e.preventDefault();
     setErro(null);
-    if (senha.length < 8) return setErro('A senha precisa ter pelo menos 8 caracteres.');
-    if (senha !== confirmar) return setErro('As senhas não conferem.');
+    // Regras no core (testadas): sem o aceite dos termos nada é enviado ao Supabase.
+    const v = validarCadastro({ nome, email, senha, confirmar, aceitouTermos });
+    if (!v.ok) return setErro(v.erro);
     setEnviando(true);
-    // O trigger on_auth_user_created cria a conta, o vínculo de dono e a instância if-xxxxxxxx.
+    // O trigger on_auth_user_created cria a conta, o vínculo de dono e a instância if-xxxxxxxx, e grava o aceite
+    // (versão dos termos nos metadados; a data é a hora do servidor).
     const { data, error } = await supabase.auth.signUp({
-      email: email.trim(),
-      password: senha,
-      options: { data: { name: nome.trim() }, emailRedirectTo: window.location.origin },
+      email: v.valor.email,
+      password: v.valor.senha,
+      options: { data: v.valor.metadados, emailRedirectTo: window.location.origin },
     });
     setEnviando(false);
     if (error) return setErro(traduzErroAuth(error.message));
@@ -81,6 +86,15 @@ export function Cadastro() {
             value={confirmar}
             onChange={(e) => setConfirmar(e.target.value)}
           />
+        </div>
+        <div className="flex items-start gap-2">
+          <Checkbox id="aceite" className="mt-0.5" checked={aceitouTermos} onChange={(e) => setAceitouTermos(e.target.checked)} />
+          <Label htmlFor="aceite" className="block text-sm leading-snug font-normal">
+            Li e aceito os{' '}
+            <Link to="/termos" target="_blank" className="font-medium text-primary hover:underline">Termos de uso</Link>{' '}
+            e a{' '}
+            <Link to="/privacidade" target="_blank" className="font-medium text-primary hover:underline">Política de Privacidade</Link>.
+          </Label>
         </div>
         {erro && <Aviso tipo="erro">{erro}</Aviso>}
         <Button type="submit" variant="brand" className="w-full" disabled={enviando}>

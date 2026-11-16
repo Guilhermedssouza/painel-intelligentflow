@@ -14,6 +14,7 @@ import { Disparar } from '@/pages/Disparar';
 import { Extensao } from '@/pages/Extensao';
 import { Grupos } from '@/pages/Grupos';
 import { Historico } from '@/pages/Historico';
+import { PaginaLegal } from '@/pages/Legal';
 import { LinksInteligentes } from '@/pages/LinksInteligentes';
 import { Marketplaces } from '@/pages/Marketplaces';
 import { MetaAds } from '@/pages/MetaAds';
@@ -43,6 +44,9 @@ const router = createBrowserRouter([
   { path: '/redefinir-senha', element: <RedefinirSenha /> },
   { path: '/ajuda', element: <Ajuda /> },
   { path: '/ajuda/:slug', element: <ArtigoAjuda /> },
+  { path: '/termos', element: <PaginaLegal slug="termos" /> },
+  { path: '/privacidade', element: <PaginaLegal slug="privacidade" /> },
+  { path: '/contato', element: <PaginaLegal slug="contato" /> },
   {
     element: <RequireAuth />,
     children: [
