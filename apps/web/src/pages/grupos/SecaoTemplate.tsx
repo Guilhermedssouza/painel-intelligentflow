@@ -1,5 +1,5 @@
 import { LIMITE_LEGENDA_TELEGRAM, TEMPLATES_PRONTOS, VARIAVEIS, renderizarTodas, ofertaDePreview, type Marketplace } from '@intelligentflow/core';
-import { AlertTriangle, Eye, EyeOff, Lock } from 'lucide-react';
+import { AlertTriangle, Eye, EyeOff } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -106,20 +106,14 @@ export function SecaoTemplate({ f, set }: { f: EstadoForm; set: (p: Partial<Esta
 
       <div className="space-y-2">
         <Label>Imagem</Label>
-        <div className="grid gap-2 sm:grid-cols-3">
+        <div className="grid gap-2 sm:grid-cols-2">
           {([
-            ['foto', 'Foto do produto', null],
-            ['card', 'Card IntelligentFlow', 'Fase 5'],
-            ['nenhuma', 'Sem imagem', null],
-          ] as const).map(([valor, rotulo, fase]) => (
-            <label key={valor} className={cn('flex items-center gap-2 rounded-md border px-3 py-2 text-sm', fase ? 'cursor-not-allowed opacity-60' : 'cursor-pointer', f.image_mode === valor && !fase && 'border-primary bg-primary/5')}>
-              <input type="radio" name="image_mode" className="accent-primary" checked={f.image_mode === valor} disabled={!!fase} onChange={() => set({ image_mode: valor })} />
+            ['foto', 'Foto do produto'],
+            ['nenhuma', 'Sem imagem'],
+          ] as const).map(([valor, rotulo]) => (
+            <label key={valor} className={cn('flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm', f.image_mode === valor && 'border-primary bg-primary/5')}>
+              <input type="radio" name="image_mode" className="accent-primary" checked={f.image_mode === valor} onChange={() => set({ image_mode: valor })} />
               <span className="flex-1">{rotulo}</span>
-              {fase && (
-                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                  <Lock className="size-3" /> {fase}
-                </span>
-              )}
             </label>
           ))}
         </div>

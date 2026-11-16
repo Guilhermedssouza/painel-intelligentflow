@@ -22,7 +22,6 @@ A referência funcional é um produto concorrente que foi mapeado tela por tela 
 | Worker | Node 20 + TypeScript na VPS Hostinger do Guilherme (Ubuntu), via Docker Compose. Fila com `pg-boss` no próprio Postgres do Supabase |
 | WhatsApp | Evolution API self-hosted na mesma VPS (uma instância por conta) |
 | Telegram | Bot API oficial (token do @BotFather) |
-| Render de card de imagem | Playwright (Chromium) no worker |
 
 Monorepo:
 
