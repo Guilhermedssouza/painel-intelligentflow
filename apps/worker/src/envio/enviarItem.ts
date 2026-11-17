@@ -9,7 +9,12 @@
 // - WhatsApp desconectado vira dispatch 'falhou' ("WhatsApp desconectado") e NÃO trava o Telegram.
 
 import {
+  avaliarConferenciaCatalogo,
   avaliarRebusca,
+  CHAVE_DESCARTE_CATALOGO,
+  conferivelNaApi,
+  idProdutoCatalogoDaUrl,
+  type AnuncioCatalogoApi,
   disparosRestantesHoje,
   mensagemLimiteDiario,
   filtrosDoGrupo,
@@ -49,6 +54,11 @@ export interface DepsEnvio {
   agora: () => number;
   /** (h) Rebusca de item velho (> 2 h na fila). Sem ela, o item sai como está. */
   rebuscar?: Rebuscar;
+  /**
+   * (7A.7) Anúncios do produto de catálogo na API oficial do ML (`GET /products/{id}/items`). Item de catálogo é conferido SEMPRE,
+   * antes de cada envio. Ausente = item de catálogo não sai (adia): nunca se posta o preço do hub sem conferência.
+   */
+  precoCatalogoMl?: (idProduto: string) => Promise<AnuncioCatalogoApi[]>;
 }
 
 export const INTERVALO_WA_MIN_MS = 8_000;
@@ -226,13 +236,46 @@ export async function destinosRepetidos(
 
 export type ResultadoConferencia =
   | { acao: 'enviar'; item: LinhaFila; aviso?: string }
-  | { acao: 'descartar'; motivo: string }
+  /** `chave`: descarte que o resumo da rodada conta à parte (hoje só a conferência de catálogo do ML). */
+  | { acao: 'descartar'; motivo: string; chave?: typeof CHAVE_DESCARTE_CATALOGO }
   | { acao: 'adiar'; motivo: string };
 
 /**
  * (h) Item há mais de 2 h na fila é rebuscado na loja antes de enviar: preço, imagem, disponibilidade.
  * Sumiu ou não passa mais nos filtros → descartar com motivo; mudou → atualiza o item; erro temporário → adiar.
  */
+/**
+ * (7A.7) Item de catálogo do Mercado Livre: o preço do hub NUNCA é postado sem conferência. Confere na API oficial SEMPRE (não só
+ * depois de 2 h), usa o preço da API se a diferença for de até 2% e descarta se for maior, se a API não tiver o anúncio ou o preço.
+ * Erro de rede/limite/credencial da API → adia (o item volta para a fila); jamais envia.
+ */
+async function conferirCatalogoMl(deps: DepsEnvio, contaId: string, item: LinhaFila, grupo: LinhaGrupo): Promise<ResultadoConferencia> {
+  const idProduto = idProdutoCatalogoDaUrl(item.url);
+  if (!idProduto) {
+    return { acao: 'descartar', motivo: 'Catálogo: não achei o id do produto de catálogo na URL do item (formato /p/MLB…); não posto sem conferir o preço.', chave: CHAVE_DESCARTE_CATALOGO };
+  }
+  if (!deps.precoCatalogoMl) {
+    return { acao: 'adiar', motivo: 'Não consegui conferir o preço do catálogo do Mercado Livre: a API oficial não está configurada no servidor (MELI_API_CLIENT_ID / MELI_API_CLIENT_SECRET).' };
+  }
+  let anuncios: AnuncioCatalogoApi[];
+  try {
+    anuncios = await deps.precoCatalogoMl(idProduto);
+  } catch (e) {
+    if (!(e instanceof ErroMarketplace)) throw e;
+    log.aviso(`[envio] conferência de catálogo falhou: conta=${contaId} item=${item.id} codigo=${e.codigo ?? '-'}`);
+    return { acao: 'adiar', motivo: `Não consegui conferir o preço do catálogo do Mercado Livre na API oficial (${e.mensagem})` };
+  }
+  const r = avaliarConferenciaCatalogo(item, anuncios, filtrosDoGrupo(grupo), { marketplacesComCategoria: marketplacesComCategoria(grupo) });
+  if (r.acao === 'descartar') {
+    log.info(`[envio] catálogo descartado: conta=${contaId} item=${item.id}: ${r.motivo}`);
+    return { acao: 'descartar', motivo: r.motivo, chave: CHAVE_DESCARTE_CATALOGO };
+  }
+  const iso = new Date(deps.agora()).toISOString();
+  await atualizarItemRebuscado(deps.db, contaId, item.id, r.atualizar, iso);
+  if (r.aviso) log.info(`[envio] ${r.aviso}: conta=${contaId} item=${item.id}`);
+  return { acao: 'enviar', item: { ...item, ...r.atualizar, refreshed_at: iso } as LinhaFila, aviso: r.aviso };
+}
+
 export async function conferirItemVelho(
   deps: DepsEnvio,
   contaId: string,
@@ -241,8 +284,11 @@ export async function conferirItemVelho(
   opcoes: { rodadaAutomatica?: boolean } = {},
 ): Promise<ResultadoConferencia> {
   const agoraMs = deps.agora();
-  // O ML não tem rebusca (sem_suporte), então o preço do hub não é reconferido: item de mais de 24 h não sai sozinho.
-  // "Enviar agora" manual não passa por aqui com rodadaAutomatica: o dono vê o preço e decide.
+  // Catálogo do ML: conferência na API SEMPRE, em rodada automática e em "Enviar agora" (não depende da idade do item).
+  // (Catálogo vindo da extensão, com o preço lido da página, não tem anúncio na API: segue o caminho de antes, com a validade de 24 h.)
+  if (conferivelNaApi(item)) return conferirCatalogoMl(deps, contaId, item, grupo);
+  // Anúncio único do ML não tem rebusca (a API com token de aplicação não lê anúncio de terceiro): item de mais de 24 h não sai
+  // sozinho. "Enviar agora" manual não passa por aqui com rodadaAutomatica: o dono vê o preço e decide.
   if (opcoes.rodadaAutomatica && mlExpirado(item, agoraMs)) return { acao: 'descartar', motivo: MOTIVO_ML_EXPIRADO };
   if (!deps.rebuscar || !precisaRebuscar(item, agoraMs)) return { acao: 'enviar', item };
   let nova: Awaited<ReturnType<Rebuscar>>;

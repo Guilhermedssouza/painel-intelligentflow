@@ -4,6 +4,7 @@
 import { aplicarFiltros, type FiltrosGrupo, type MotivoDescarte, type OrigemDesconto } from './filtros';
 import type { LinhaGrupo } from './grupo';
 import { proximaRodada, type ConfigAgenda } from './agenda';
+import { conferivelNaApi } from './catalogoMl';
 import type { Marketplace, Offer } from './types';
 import { renderizar, type Canal, type SaidaTemplate } from './template/motor';
 
@@ -165,7 +166,7 @@ export function aplicarFiltroRapido(filtros: FiltrosGrupo, id: IdFiltroRapido): 
 
 // ===== Motivos de descarte da busca =====
 
-export type MotivoBusca = MotivoDescarte | 'sem_imagem' | 'link_longo' | 'sem_link' | 'fallback_ordenacao' | 'repetido_destino' | 'variedade' | 'loja_sem_resposta' | 'sessao_expirada' | 'preco_condicionado' | 'ml_catalogo';
+export type MotivoBusca = MotivoDescarte | 'sem_imagem' | 'link_longo' | 'sem_link' | 'fallback_ordenacao' | 'repetido_destino' | 'variedade' | 'loja_sem_resposta' | 'sessao_expirada' | 'preco_condicionado';
 
 /** Motivos do resumo que NÃO são descarte de oferta (só aviso): não entram no total de descartados. */
 export const MOTIVOS_SO_AVISO = ['fallback_ordenacao', 'loja_sem_resposta', 'sessao_expirada'] as const;
@@ -191,7 +192,6 @@ const GRUPOS_MOTIVO: Record<MotivoBusca, { chave: string; rotulo: string }> = {
   loja_sem_resposta: { chave: 'loja_sem_resposta', rotulo: 'A loja não respondeu a tempo (a rodada seguiu com as outras)' },
   sessao_expirada: { chave: 'sessao_expirada', rotulo: 'Sessão do Mercado Livre expirada (a rodada seguiu sem ele; renove o cookie em Marketplaces)' },
   preco_condicionado: { chave: 'preco_condicionado', rotulo: 'Preço só no Pix/cupom, sem preço cheio' },
-  ml_catalogo: { chave: 'ml_catalogo', rotulo: 'Mercado Livre: catálogo (preço não garantido no link; grupo no automático)' },
   fallback_ordenacao: { chave: 'fallback_ordenacao', rotulo: 'Fallback de ordenação (Shopee voltou vazia em "mais vendidos"; usada a ordem por comissão)' },
 };
 
@@ -238,13 +238,6 @@ export function triarCandidatas(
     dedupeDias: number;
     marketplacesComCategoria?: readonly Marketplace[];
     agora?: Date;
-    /**
-     * Grupo com o ML no automático: catálogo (`mlCatalog`) aprovado nos filtros vira descarte `ml_catalogo` em vez de entrar
-     * na fila. O link de catálogo abre o vencedor da compra (outro preço possível) e catálogo pendente nunca sai sozinho (7A.6):
-     * na fila ele só ocupava espaço e o dedupe até expirar. Conta depois do dedupe e dos filtros, para o número dizer quantos
-     * teriam entrado.
-     */
-    descartarCatalogoMl?: boolean;
   },
 ): ResultadoTriagem {
   const descartadas: ResultadoTriagem['descartadas'] = [];
@@ -259,13 +252,7 @@ export function triarCandidatas(
     marketplacesComCategoria: opcoes.marketplacesComCategoria,
     agora: opcoes.agora,
   });
-  if (!opcoes.descartarCatalogoMl) return { aprovadas: r.aprovadas, descartadas: [...descartadas, ...r.descartadas] };
-  const aprovadas: ResultadoTriagem['aprovadas'] = [];
-  for (const a of r.aprovadas) {
-    if (a.oferta.marketplace === 'mercadolivre' && a.oferta.mlCatalog === true) descartadas.push({ oferta: a.oferta, motivo: 'ml_catalogo' });
-    else aprovadas.push(a);
-  }
-  return { aprovadas, descartadas: [...descartadas, ...r.descartadas] };
+  return { aprovadas: r.aprovadas, descartadas: [...descartadas, ...r.descartadas] };
 }
 
 // ===== Contagem de itens enviados (Dashboard) =====
@@ -289,14 +276,16 @@ export function contarItensEnviados(
 /** Item há mais que isso na fila (desde a entrada ou a última rebusca) é conferido na loja antes de enviar. */
 export const IDADE_REBUSCA_MS = 2 * 60 * 60_000;
 /**
- * O ML não tem rebusca por id (`buscarPorId`), então o preço do hub não é reconferido antes de enviar. Item do ML com mais
- * que isso na fila não sai em rodada automática (o dono precisa coletar de novo). "Enviar agora" manual não é bloqueado.
+ * Anúncio único do ML (`mlCatalog=false`) não tem rebusca: a API oficial com token de aplicação não lê anúncio de terceiro
+ * (`GET /items/{id}` dá 403), então o preço do hub dele não é reconferido. Esse item do ML com mais que isso na fila não sai em
+ * rodada automática (o dono precisa coletar de novo). CATÁLOGO DO HUB NÃO expira por idade (17/11/2026): ele é conferido na API
+ * antes de CADA envio (`avaliarConferenciaCatalogo`). Catálogo da extensão (preço lido da página, sem anúncio na API) continua expirando. "Enviar agora" manual não é bloqueado.
  */
 export const IDADE_MAX_ML_MS = 24 * 60 * 60_000;
 
-/** Item do Mercado Livre velho demais para sair sozinho (desde a entrada na fila; rebusca não existe para o ML). */
-export function mlExpirado(item: Pick<LinhaFila, 'marketplace' | 'created_at'>, agoraMs: number): boolean {
-  if (item.marketplace !== 'mercadolivre') return false;
+/** Anúncio único do Mercado Livre velho demais para sair sozinho (desde a entrada na fila). Catálogo nunca expira por idade. */
+export function mlExpirado(item: Pick<LinhaFila, 'marketplace' | 'created_at'> & { ml_catalog?: boolean | null; source?: string | null; external_id?: string | null; url?: string | null }, agoraMs: number): boolean {
+  if (item.marketplace !== 'mercadolivre' || conferivelNaApi(item)) return false;
   const base = new Date(item.created_at).getTime();
   return Number.isFinite(base) && agoraMs - base > IDADE_MAX_ML_MS;
 }
@@ -479,13 +468,18 @@ export function moverNaFila(ordenados: readonly ItemOrdenavel[], id: string, aca
 
 /**
  * O item só sai depois de aprovado? (mesma regra da reserva da rodada, `reservarItens`):
- * grupo com "exigir aprovação" (todas as lojas), ou Mercado Livre com o grupo no modo semi-automático, ou ML de catálogo.
+ * grupo com "exigir aprovação" (todas as lojas) ou Mercado Livre com o grupo no modo semi-automático.
  * `ml_require_approval` ausente = exige (falha segura, como na rodada).
+ *
+ * 17/11/2026 (7A.7): item de CATÁLOGO deixou de exigir aprovação com `ml_require_approval=false`. A garantia do preço saiu da
+ * reserva e foi para o ENVIO, onde a conferência na API (`avaliarConferenciaCatalogo`) decide entre postar e descartar. Esta
+ * regra NÃO pode depender do resultado da conferência: na hora da reserva ela ainda não aconteceu. O campo `ml_catalog` do item
+ * segue aceito só para não quebrar quem chama; é ignorado.
  */
 export function soSaiAprovado(
   grupo: { require_approval?: boolean | null; ml_require_approval?: boolean | null },
   item: { marketplace?: string | null; ml_catalog?: boolean | null },
 ): boolean {
   if (grupo.require_approval === true) return true;
-  return item.marketplace === 'mercadolivre' && (grupo.ml_require_approval !== false || item.ml_catalog === true);
+  return item.marketplace === 'mercadolivre' && grupo.ml_require_approval !== false;
 }

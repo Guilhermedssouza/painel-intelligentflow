@@ -7,6 +7,7 @@ export * from './headline';
 export * from './template';
 export * from './grupo';
 export * from './fila';
+export * from './catalogoMl';
 export * from './similaridade';
 export * from './transmissao';
 export * from './convite';

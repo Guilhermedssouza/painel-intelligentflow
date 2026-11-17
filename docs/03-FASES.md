@@ -1153,3 +1153,46 @@ Um PR, um commit por letra (G a M). Migrations novas a partir da **0030** (a 002
 - **O botão "Assinar (em breve)"** da tela Planos continua (promessa de cobrança que não existe; o pedido L cita só o subtítulo). Fica a seu critério.
 - **`docs/ADMINISTRACAO.md` e a seção 16 de `docs/DEPLOY-VPS.md` não descrevem as rotas novas, o job do bônus nem o reembolso**: o pedido foi para não mexer em mais nada, então só troquei a frase que falava em "teste gratuito". Vale uma passada.
 - **O dia do reembolso** foi lido como venda + 7 inclusive (dia 7 dentro). Se o dono contar a venda como dia 1, o prazo real é um dia menor.
+
+## Fase 7A.7 — Mercado Livre: catálogo no automático, com o preço conferido na API oficial (17/11/2026; código e testes; nada chamado ao vivo contra a API)
+
+### Descoberta (parte 1) e por que o caminho mudou
+
+- **Ler a página do produto está morto.** O spike `apps/worker/scripts/ml-pagina-spike.ts` rodou na VPS: as 5 leituras com a sessão do worker terminaram em `/captcha/wall/web-risk-verification/logged`; o anônimo também. Não há como ler o preço da página de forma confiável. O spike só classificava pelo status HTTP (200) e contou as 15 leituras como "ok": corrigido para classificar pela URL final (`/captcha/`).
+- **Os ids são diferentes.** `external_id` guardado = id do **anúncio** (`MLB4592957308`); a coluna `url` traz o id do **produto de catálogo** (`/p/MLB22480475`). A API de catálogo quer o do produto.
+- **API oficial, testada pelo dono na VPS:** `POST https://api.mercadolibre.com/oauth/token` (`client_credentials`, `expires_in` 21600) → token de aplicação. `GET /items/{id}` com esse token dá **403** (não usar). `GET /products/{id}` dá 200 com `buy_box_winner: null`. **`GET /products/{id}/items`** dá `paging.total` e `results[]` (`item_id`, `price`, `original_price`, `currency_id`, `condition`…); para MLB22480475, 31,24 e 35,50, iguais ao banco.
+
+### Regra de preço (decisão do dono, opção A)
+
+Antes de postar item de **catálogo do hub**, confere-se o preço do anúncio (`results[]` com `item_id == external_id`) contra o do hub (`price_cents`, preço de qualquer forma de pagamento): até **2%** de diferença → posta com o **preço da API** (e desconto recalculado a partir dos dois preços da API; os filtros do grupo valem de novo); **mais de 2%**, API sem resposta, sem o anúncio, sem preço, moeda ≠ BRL → **descarta** com motivo visível (`ml_catalogo_conferencia` em "Descartados"). **Erro de rede, 429 ou credencial** → **adia** (o item volta para a fila com o motivo; nunca sai). Nunca se posta o preço do hub sem conferência. A diferença é medida em inteiros (centavos × 100 contra hub × 2): 102,00 passa e 102,01 não, sem erro de ponto flutuante.
+
+### O que foi feito
+
+- **core `catalogoMl.ts` (puro, testado):** `avaliarConferenciaCatalogo`, `idProdutoCatalogoDaUrl`, `ehCatalogoMl`, `precoLidoNaPaginaDoCatalogo`, `conferivelNaApi`.
+- **worker `marketplaces/apiMl.ts`:** token em memória (renova aos 5 h; chamadas simultâneas esperam o mesmo pedido; 401 na consulta renova e repete **uma** vez), cache de 60 s por produto, id validado (`MLB<dígitos>`) antes de ir para a URL, 429/rede/5xx → `ErroMarketplace`. Nunca loga token nem secret.
+- **Credencial do SISTEMA, sem tabela e sem migration:** `MELI_API_CLIENT_ID` e `MELI_API_CLIENT_SECRET` no `.env` do worker (as duas ou nenhuma; só uma = o worker não sobe). **Sem elas, o catálogo não sai** (fica adiado com o motivo); anúncio único não depende delas. `deploy/vps/.env.example` atualizado.
+- **As duas travas, juntas:** `rodada.ts` deixou de descartar catálogo (`descartarCatalogoMl` e o motivo `ml_catalogo` saíram) e `soSaiAprovado` (core) deixou de exigir aprovação para catálogo com `ml_require_approval=false`; `reservarItens` deixou de excluir catálogo. A garantia do preço está no **envio** (`conferirItemVelho` → `conferirCatalogoMl`), **sempre**, na rodada automática e em "Enviar agora". `soSaiAprovado` não depende do resultado da conferência.
+- **Escolha: `rebuscar` do ML NÃO foi implementado no adaptador (`mercadolivre.ts`).** A conferência entrou como dependência própria do envio (`precoCatalogoMl`). Motivos: (1) o `Rebuscar` recebe só `(conta, loja, externalId)` e o id do produto está na `url`; (2) `lojaPronta` só entrega adaptador com a **sessão da conta** conectada, e a API é do sistema: sessão expirada não pode transformar "conferir" em "sem_suporte → enviar sem conferir" (esse é o caminho perigoso do `conferirItemVelho`). O id do produto sai **da url** (`/p/MLB…`), sem coluna nova (a `url` já é gravada limpa, sem query); `/up/MLBU…` e outras formas não são conferíveis e o item é descartado.
+- **Validade de 24 h:** `IDADE_MAX_ML_MS` e `mlExpirado` **ficam**, mas **não valem mais para catálogo do hub** (ele é conferido a cada envio). Valem para **anúncio único** (a API com token de aplicação não lê anúncio de terceiro: `GET /items` dá 403; não há como reconferir) e para catálogo vindo da **extensão**. `expirarMlVelhos` e `filaMlDoGrupo` usam a mesma regra do core.
+- **Extensão:** item de catálogo da extensão tem `external_id` = id do **produto** e preço lido da página que o dono viu: não há anúncio na API para conferir. Fica de fora da conferência (só `source='extensao'` **e** `external_id` igual ao id da url; hub nunca é isento) e segue com a validade de 24 h.
+- **`limitarMl`, `priorizarUmMl`, `cotaMlDaRodada`:** conferidos, sem mudança. Elas só ordenam e racionam; com o catálogo reservável o estoque de ML cresce, e o rateio continua dividindo até a próxima coleta. Teste novo: 210 catálogos pendentes → a rodada consulta a API só para os reservados (no máximo `meta × 2 + 4`), não para os 210.
+- **Tela, Rodar agora:** a nota já existia desde a 7A.4 ("não coletei nesta rodada…"); virou "Mercado Livre: coleta espaçada, próxima às HH:MM." (no mesmo dia só a hora; em outro dia, "próxima em DD/MM HH:MM"). `notasMl` deixou de ter o ramo "catálogo só sai aprovado".
+
+### Provado
+
+- core **848** testes (eram 845) e worker **1096** (eram 1074; 1 pulado), `pnpm --filter` typecheck de core, worker e web passam.
+- Mutações (bug de propósito, o teste tem de falhar), **12 de 12 acusadas**: tolerância 3%; `>` virando `>=` na fronteira dos 2%; aceitar qualquer anúncio (não só o do item); aceitar sem preço; aceitar API vazia; usar o preço do hub no lugar do da API; `soSaiAprovado` voltando a exigir aprovação do catálogo; pular a conferência; API com erro enviando; reserva excluindo catálogo; token que nunca renova; id sem validação.
+- Casos pedidos: preço igual → usa o da API; até 2% → usa o da API; mais de 2% → descarta; API sem resposta ou sem preço → descarta e nunca posta; anúncio único (`mlCatalog=false`) segue o caminho de hoje (não consulta a API).
+
+### NÃO provado (nada disto rodou ao vivo)
+
+- **A API de verdade.** O sandbox não alcança o Mercado Livre. O corpo do `POST /oauth/token` em `application/x-www-form-urlencoded` **foi confirmado pelo dono na VPS** (http=200, `access_token`, `expires_in` 21600); JSON não é necessário. O formato de `results[]` segue o que o dono descreveu.
+- **Paginação.** `paging.total` pode ser maior que os `results` devolvidos. Não pedimos as outras páginas (não há como confirmar o parâmetro sem inventar): anúncio que não está na 1ª página é tratado como "não conferido" e descartado (seguro, mas descarta oferta boa em produto com muitos vendedores).
+- **LIMITE QUE A API NÃO RESOLVE — A CONFERÊNCIA NÃO GARANTE O PREÇO QUE O COMPRADOR VÊ AO ABRIR O CATÁLOGO (registrado em 17/11/2026).** A API não diz qual anúncio é o vencedor da compra. A conferência valida o anúncio que o hub trouxe (`external_id`), não o vencedor. **Medido pelo dono em 17/11/2026, 10 itens de catálogo da conta dele:** `buy_box_winner` veio `null` em **10 de 10** (com token de aplicação a API nunca diz o vencedor); a diferença entre o anúncio mais barato e o mais caro do mesmo produto foi de **33% a 93% em 8 de 10** (os outros 2 têm vendedor único); em **6 de 10** o hub trouxe justamente o **mais barato**, o pior caso (qualquer outro vencedor aparece mais caro). Dos quatro modos de errar o preço, a conferência pega três (preço mudou desde a coleta, anúncio saiu do ar, erro do hub) e **não pega o quarto** (outro vendedor ganhar a disputa). O caso medido de 17/11 (hub R$ 33,14, página R$ 36,14) é exatamente esse quarto modo: o item seria aprovado.
+  - **Decisão do dono (17/11/2026): mantém assim e mescla.** Antes deste PR o preço do hub saía sem conferência nenhuma, então o risco do quarto modo já existia; o PR não o aumenta, só elimina os outros três. **Não há trava de vendedor único nem nada parecido, de propósito.**
+  - **Caminho que resolveria de vez (NÃO implementado, é outra fase):** ler a página do catálogo pela **extensão do Chrome**, no navegador do dono, onde não há CAPTCHA (o worker na VPS cai em `/captcha/wall/`, inclusive anônimo). Lá o preço lido é o que o comprador vê, e a extensão já lê preço de página de catálogo (7A.6).
+- Migration: **nenhuma** nesta fase. Nenhuma tabela nova.
+
+### Deploy
+
+1. Criar a aplicação em developers.mercadolivre.com.br e pôr `MELI_API_CLIENT_ID` e `MELI_API_CLIENT_SECRET` no `.env` da VPS (as duas). 2. Atualizar o worker. 3. Sem as variáveis o catálogo fica adiado com o motivo "a API oficial não está configurada" (nada sai errado).

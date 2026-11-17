@@ -4,22 +4,47 @@
 import { describe, expect, it } from 'vitest';
 import { ofertaParaPainel } from '../src/marketplaces/rotas';
 import { A, B, DESTINO_A, cenario } from './cenario';
-import { adaptadorFalso, conectarLoja, corpoGrupo, oferta } from './ajudas';
+import { ErroMarketplace } from '../src/marketplaces/tipos';
+import type { AnuncioCatalogoApi } from '@intelligentflow/core';
+import { adaptadorFalso, apiMlDaFila, conectarLoja, corpoGrupo, oferta } from './ajudas';
 
 const T0 = Date.parse('2026-10-07T10:00:00-03:00');
 const H = 3600_000;
 type Corpo = Record<string, any>;
 
-async function montar(ofertasShopee: ReturnType<typeof oferta>[] = []) {
+/** Comportamento da API oficial do ML nos testes de catálogo (7A.7): o teste muda os campos antes de rodar. */
+interface ApiDoTeste {
+  /** Muda o anúncio devolvido (preço diferente, sem preço…) ou devolve null para ele sumir da API. */
+  ajustar?: (a: AnuncioCatalogoApi) => AnuncioCatalogoApi | null;
+  /** A API falha com este erro (429, rede…). */
+  erro?: Error;
+}
+
+async function montar(ofertasShopee: ReturnType<typeof oferta>[] = [], opcoes: { semApi?: boolean } = {}) {
   const relogio = T0;
+  const bancoRef: { banco?: { linhas(t: string): any[] } } = {};
+  const api: ApiDoTeste = {};
+  const base = apiMlDaFila(() => bancoRef.banco!.linhas('queue_items'), (a) => (api.ajustar ? api.ajustar(a) : a));
+  const apiMl = {
+    chamadas: base.chamadas,
+    async precoDoCatalogo(id: string) {
+      if (api.erro) {
+        base.chamadas.push(id);
+        throw api.erro;
+      }
+      return base.precoDoCatalogo(id);
+    },
+  };
   const c = cenario(
     { sendPhoto: () => ({ message_id: 11 }), sendMessage: () => ({ message_id: 12 }) } as never,
     {
       agora: () => relogio,
       adaptadores: { shopee: adaptadorFalso('shopee', [ofertasShopee]), mercadolivre: adaptadorFalso('mercadolivre', []) },
       esperarRodada: async () => {},
+      apiMl: opcoes.semApi ? undefined : apiMl,
     },
   );
+  bancoRef.banco = c.banco;
   await conectarLoja(c.pedir, A, 'shopee');
 
   const grupo = async (extra: Record<string, unknown> = {}) => {
@@ -43,7 +68,8 @@ async function montar(ofertasShopee: ReturnType<typeof oferta>[] = []) {
       marketplace,
       external_id: `${marketplace}-${++n}`,
       title: `Produto ${marketplace} ${n}`,
-      url: `https://exemplo.test/${n}`,
+      // Catálogo: a url tem o id do PRODUTO (/p/MLB…) e o external_id é o do anúncio, como no hub de verdade.
+      url: catalogo ? `https://www.mercadolivre.com.br/produto-${n}/p/MLB${100_000 + n}` : `https://exemplo.test/${n}`,
       affiliate_url: `https://exemplo.test/a/${n}`,
       image_url: null,
       price_cents: 10_000,
@@ -61,7 +87,7 @@ async function montar(ofertasShopee: ReturnType<typeof oferta>[] = []) {
   };
   const linha = (id: string) => c.banco.linhas('queue_items').find((i) => i.id === id)!;
   const rodar = (id: string) => c.automacoes.rodar(A.conta, id, 'agenda', relogio);
-  return { ...c, grupo, automacao, item, linha, rodar };
+  return { ...c, grupo, automacao, item, linha, rodar, api, chamadasApi: apiMl.chamadas };
 }
 
 describe('modos do ML por grupo: o que a rodada reserva', () => {
@@ -110,8 +136,10 @@ describe('modos do ML por grupo: o que a rodada reserva', () => {
   });
 });
 
-describe('catálogo do ML (7A.6): nunca sai sem conferência', () => {
-  it('automático: catálogo PENDENTE não sai; catálogo APROVADO sai; anúncio (não catálogo) pendente continua saindo; Shopee sai', async () => {
+describe('catálogo do ML (7A.7): sai no automático, mas só com o preço conferido na API', () => {
+  const dispatches = (t: Awaited<ReturnType<typeof montar>>) => t.banco.linhas('dispatches');
+
+  it('automático: catálogo pendente E aprovado saem, conferidos na API; anúncio único e Shopee saem SEM consultar a API', async () => {
     const t = await montar();
     const g = await t.grupo({ ml_require_approval: false });
     const catPend = t.item(g, 'mercadolivre', 'pendente', 1, true);
@@ -119,22 +147,80 @@ describe('catálogo do ML (7A.6): nunca sai sem conferência', () => {
     const anuncio = t.item(g, 'mercadolivre', 'pendente', 1, false);
     const sp = t.item(g, 'shopee', 'pendente');
     await t.rodar(await t.automacao(g));
-    expect(t.linha(catPend).status).toBe('pendente');
-    expect(t.linha(catOk).status).toBe('enviado');
-    expect(t.linha(anuncio).status).toBe('enviado');
-    expect(t.linha(sp).status).toBe('enviado');
+    for (const id of [catPend, catOk, anuncio, sp]) expect(t.linha(id).status).toBe('enviado');
+    expect(t.chamadasApi).toHaveLength(2); // só os dois de catálogo foram à API (anúncio único segue o caminho de hoje)
   });
 
-  it('automático: muitos catálogos pendentes não escondem o anúncio pendente (a consulta não enche as vagas com eles)', async () => {
+  it('preço da API IGUAL ao do hub: sai com o preço da API e o item guarda a conferência (refreshed_at)', async () => {
     const t = await montar();
     const g = await t.grupo({ ml_require_approval: false });
-    for (let i = 0; i < 210; i++) t.item(g, 'mercadolivre', 'pendente', 5, true);
+    const cat = t.item(g, 'mercadolivre', 'pendente', 1, true);
+    await t.rodar(await t.automacao(g));
+    expect(t.linha(cat)).toMatchObject({ status: 'enviado', price_cents: 10_000, original_price_cents: 20_000 });
+    expect(t.linha(cat).refreshed_at).toBeTruthy();
+  });
+
+  it('preço da API até 2% diferente: sai e usa o preço da API (gravado no item e no texto enviado)', async () => {
+    const t = await montar();
+    t.api.ajustar = (a) => ({ ...a, price: 101.5 }); // hub 100,00 → API 101,50 (+1,5%)
+    const g = await t.grupo({ ml_require_approval: false });
+    const cat = t.item(g, 'mercadolivre', 'pendente', 1, true);
+    await t.rodar(await t.automacao(g));
+    expect(t.linha(cat)).toMatchObject({ status: 'enviado', price_cents: 10_150 });
+    expect(dispatches(t).some((d) => String(d.rendered_text ?? '').includes('101,50'))).toBe(true);
+    expect(dispatches(t).some((d) => String(d.rendered_text ?? '').includes('100,00'))).toBe(false);
+  });
+
+  it('preço da API MAIS DE 2% diferente: descarta (pulado) com o motivo, conta no resumo da rodada e não posta', async () => {
+    const t = await montar();
+    t.api.ajustar = (a) => ({ ...a, price: 110 }); // +10%
+    const g = await t.grupo({ ml_require_approval: false });
+    const cat = t.item(g, 'mercadolivre', 'pendente', 1, true);
+    const r = (await t.rodar(await t.automacao(g))) as { runId: string };
+    expect(t.linha(cat).status).toBe('pulado');
+    expect(t.linha(cat).error).toMatch(/difere do da API.*limite de 2%/);
+    expect(dispatches(t)).toHaveLength(0);
+    const descartes = t.banco.linhas('automation_runs').find((x) => x.id === r.runId)!.discards as { chave: string; total: number }[];
+    expect(descartes.find((d) => d.chave === 'ml_catalogo_conferencia')?.total).toBe(1);
+  });
+
+  it('API sem o anúncio, sem anúncios ou sem preço: descarta e nunca posta o preço do hub', async () => {
+    for (const ajustar of [() => null, (a: AnuncioCatalogoApi) => ({ ...a, price: null }), (a: AnuncioCatalogoApi) => ({ ...a, price: 0 })]) {
+      const t = await montar();
+      t.api.ajustar = ajustar;
+      const g = await t.grupo({ ml_require_approval: false });
+      const cat = t.item(g, 'mercadolivre', 'pendente', 1, true);
+      await t.rodar(await t.automacao(g));
+      expect(t.linha(cat).status).toBe('pulado');
+      expect(t.linha(cat).error).toMatch(/^Catálogo:/);
+      expect(dispatches(t)).toHaveLength(0);
+    }
+  });
+
+  it('API fora do ar (429 ou rede): o item ADIA (volta pendente com o motivo) e nada é postado', async () => {
+    const t = await montar();
+    t.api.erro = new ErroMarketplace('A API do Mercado Livre bloqueou por excesso de chamadas. Espere alguns minutos.', 'temporario', 'api_ml_limite');
+    const g = await t.grupo({ ml_require_approval: false });
+    const cat = t.item(g, 'mercadolivre', 'pendente', 1, true);
+    const r = (await t.rodar(await t.automacao(g))) as { runId: string };
+    expect(t.linha(cat).status).toBe('pendente');
+    expect(t.linha(cat).error).toMatch(/Não consegui conferir o preço do catálogo/);
+    expect(dispatches(t)).toHaveLength(0);
+    expect(JSON.stringify(t.banco.linhas('automation_runs').find((x) => x.id === r.runId)!.notes)).toMatch(/Não consegui conferir o preço do catálogo/);
+  });
+
+  it('servidor sem a credencial da API (MELI_API_*): catálogo não sai, o anúncio único sai', async () => {
+    const t = await montar([], { semApi: true });
+    const g = await t.grupo({ ml_require_approval: false });
+    const cat = t.item(g, 'mercadolivre', 'pendente', 1, true);
     const anuncio = t.item(g, 'mercadolivre', 'pendente', 1, false);
     await t.rodar(await t.automacao(g));
+    expect(t.linha(cat).status).toBe('pendente');
+    expect(t.linha(cat).error).toMatch(/API oficial não está configurada/);
     expect(t.linha(anuncio).status).toBe('enviado');
   });
 
-  it('semi-automático não muda: anúncio pendente e catálogo pendente ficam; aprovados saem', async () => {
+  it('semi-automático não muda: pendente (catálogo ou anúncio) fica; aprovados saem (o catálogo aprovado também é conferido)', async () => {
     const t = await montar();
     const g = await t.grupo({ ml_require_approval: true });
     const catPend = t.item(g, 'mercadolivre', 'pendente', 1, true);
@@ -146,6 +232,31 @@ describe('catálogo do ML (7A.6): nunca sai sem conferência', () => {
     expect(t.linha(anuncioPend).status).toBe('pendente');
     expect(t.linha(catOk).status).toBe('enviado');
     expect(t.linha(anuncioOk).status).toBe('enviado');
+    expect(t.chamadasApi).toHaveLength(1);
+  });
+
+  it('muitos catálogos pendentes: a rodada consulta a API só para os que reservou (não para os 210 da fila)', async () => {
+    const t = await montar();
+    const g = await t.grupo({ ml_require_approval: false });
+    for (let i = 0; i < 210; i++) t.item(g, 'mercadolivre', 'pendente', 5, true);
+    await t.rodar(await t.automacao(g, 3)); // meta 3 → reserva no máximo 3 × 2 + 4 = 10
+    expect(t.chamadasApi.length).toBeLessThanOrEqual(10);
+    expect(t.chamadasApi.length).toBeGreaterThan(0);
+  });
+
+  it('"Enviar agora" manual de catálogo também confere: preço bate → envia; diverge → pulado com o motivo', async () => {
+    const t = await montar();
+    const g = await t.grupo();
+    const bom = t.item(g, 'mercadolivre', 'pendente', 1, true);
+    expect((await t.pedir(A, 'POST', `/queue/${bom}/send`, {})).status).toBe(202);
+    await t.aguardarEnvios();
+    expect(t.linha(bom).status).toBe('enviado');
+    t.api.ajustar = (a) => ({ ...a, price: 150 });
+    const ruim = t.item(g, 'mercadolivre', 'pendente', 1, true);
+    expect((await t.pedir(A, 'POST', `/queue/${ruim}/send`, {})).status).toBe(202);
+    await t.aguardarEnvios();
+    expect(t.linha(ruim).status).toBe('pulado');
+    expect(t.linha(ruim).error).toMatch(/difere do da API/);
   });
 });
 
@@ -258,21 +369,32 @@ describe('"Testar busca": desconto calculado (ML traz preço antigo, não traz %
 });
 
 describe('ML velho e ML garantido na rodada (30/10/2026)', () => {
-  it('ML com mais de 24 h na fila (inclusive catálogo pendente) vira "pulado" no início da rodada; o de 23 h continua', async () => {
+  it('anúncio único com mais de 24 h vira "pulado" no início da rodada; catálogo velho NÃO expira (é conferido na API) e o de 23 h também sai', async () => {
     const t = await montar();
     const g = await t.grupo({ ml_require_approval: false });
     const velhoCatalogo = t.item(g, 'mercadolivre', 'pendente', 30, true);
     const velhoAnuncio = t.item(g, 'mercadolivre', 'pendente', 25, false);
-    const velhoAprovado = t.item(g, 'mercadolivre', 'aprovado', 26, true);
+    const velhoAprovado = t.item(g, 'mercadolivre', 'aprovado', 26, false);
+    const velhoCatalogoAprovado = t.item(g, 'mercadolivre', 'aprovado', 26, true);
     const novoCatalogo = t.item(g, 'mercadolivre', 'pendente', 23, true);
     const velhaShopee = t.item(g, 'shopee', 'pendente', 40);
     await t.rodar(await t.automacao(g));
-    for (const id of [velhoCatalogo, velhoAnuncio, velhoAprovado]) {
+    for (const id of [velhoAnuncio, velhoAprovado]) {
       expect(t.linha(id).status).toBe('pulado');
       expect(t.linha(id).error).toContain('Expirado');
     }
-    expect(t.linha(novoCatalogo).status).toBe('pendente'); // catálogo pendente nunca sai sozinho, mas ainda não venceu
+    for (const id of [velhoCatalogo, velhoCatalogoAprovado, novoCatalogo]) expect(t.linha(id).status).toBe('enviado');
     expect(t.linha(velhaShopee).status).not.toBe('pulado'); // a regra é só do Mercado Livre
+  });
+
+  it('catálogo velho que a API não confirma é descartado pela conferência (não pela idade)', async () => {
+    const t = await montar();
+    t.api.ajustar = (a) => ({ ...a, price: 150 });
+    const g = await t.grupo({ ml_require_approval: false });
+    const velho = t.item(g, 'mercadolivre', 'pendente', 100, true);
+    await t.rodar(await t.automacao(g));
+    expect(t.linha(velho).status).toBe('pulado');
+    expect(t.linha(velho).error).toMatch(/difere do da API/);
   });
 
   it('não mexe em ML velho de outra conta nem de outro grupo', async () => {
@@ -293,13 +415,13 @@ describe('ML velho e ML garantido na rodada (30/10/2026)', () => {
     expect(t.linha(ml).status).toBe('enviado');
   });
 
-  it('o ML garantido não fura a regra: catálogo pendente e ML sem aprovação (modo semi-automático) continuam sem sair', async () => {
+  it('o ML garantido entra mesmo com a fila cheia de Shopee: catálogo pendente no automático (conferido); no semi-automático o ML sem aprovação continua sem sair', async () => {
     const t = await montar();
     const g = await t.grupo({ ml_require_approval: false });
     for (let i = 0; i < 5; i++) t.item(g, 'shopee', 'pendente', 10 - i);
     const cat = t.item(g, 'mercadolivre', 'pendente', 0.5, true);
     await t.rodar(await t.automacao(g, 3));
-    expect(t.linha(cat).status).toBe('pendente');
+    expect(t.linha(cat).status).toBe('enviado');
     const t2 = await montar();
     const g2 = await t2.grupo({ ml_require_approval: true }); // ML só aprovado
     for (let i = 0; i < 5; i++) t2.item(g2, 'shopee', 'pendente', 10 - i);

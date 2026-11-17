@@ -17,6 +17,8 @@ export interface Config {
   linksHost?: string;
   /** Intervalo mínimo entre coletas do Mercado Livre por grupo, em horas (ML_COLETA_INTERVALO_HORAS, padrão 12). */
   mlColetaIntervaloHoras: number;
+  /** API OFICIAL do Mercado Livre (7A.7): credencial do SISTEMA para conferir o preço de catálogo. Sem ela, item de catálogo não é postado. */
+  meliApi?: { clientId: string; clientSecret: string };
   /** Chave do HMAC das licenças de acesso (LICENSE_HMAC_KEY, ≥ 32 caracteres). Sem ela as rotas de licença respondem 503. */
   licencaChave?: string;
 }
@@ -37,6 +39,9 @@ export function lerConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (licencaChave && licencaChave.length < LICENCA_CHAVE_MIN) {
     throw new Error(`LICENSE_HMAC_KEY curta demais (mínimo ${LICENCA_CHAVE_MIN} caracteres). Gere uma com: openssl rand -hex 32`);
   }
+  const meliId = env.MELI_API_CLIENT_ID?.trim();
+  const meliSecret = env.MELI_API_CLIENT_SECRET?.trim();
+  if (!!meliId !== !!meliSecret) throw new Error('MELI_API_CLIENT_ID e MELI_API_CLIENT_SECRET precisam vir juntos (falta um deles).');
   return {
     porta: Number(env.PORT ?? 3000),
     versao: env.APP_VERSION ?? 'dev',
@@ -52,6 +57,7 @@ export function lerConfig(env: NodeJS.ProcessEnv = process.env): Config {
     databaseUrl: env.DATABASE_URL || undefined,
     linksHost: env.LINKS_HOST?.trim().toLowerCase() || undefined,
     mlColetaIntervaloHoras: lerHoras(env.ML_COLETA_INTERVALO_HORAS, 12),
+    meliApi: meliId && meliSecret ? { clientId: meliId, clientSecret: meliSecret } : undefined,
     licencaChave,
   };
 }
