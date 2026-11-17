@@ -5,8 +5,17 @@
 // hub (diferença de até 2%); o post usa o preço da API. Diferença maior, API sem resposta ou sem preço → descarta. NUNCA posta o
 // preço do hub sem conferência. Funções puras: quem chama a API e grava é o worker.
 //
-// LIMITE CONHECIDO (dito ao dono): `GET /products/{id}` devolve `buy_box_winner: null`, então a API não diz QUAL anúncio o comprador
-// vê ao abrir a página do catálogo. Esta conferência valida o anúncio que o hub trouxe (`external_id`), não o vencedor da compra.
+// LIMITE CONHECIDO — LEIA ANTES DE CONFIAR NESTA CONFERÊNCIA (medido pelo dono em 17/11/2026, 10 itens de catálogo da conta dele):
+//   - `buy_box_winner` veio `null` em 10 de 10: com token de aplicação a API NUNCA diz qual anúncio o comprador vê ao abrir o catálogo.
+//   - A disputa de preço é larga: entre o anúncio mais barato e o mais caro do mesmo produto a diferença foi de 33% a 93% em 8 dos 10
+//     (os outros 2 têm vendedor único).
+//   - Em 6 dos 10 o hub trouxe justamente o anúncio MAIS BARATO, o pior caso: qualquer outro vencedor aparece mais caro ao comprador.
+// Esta conferência valida o anúncio que o hub trouxe (`external_id`), NÃO o vencedor da compra. Ela pega 3 dos 4 modos de errar o
+// preço (preço mudou desde a coleta, anúncio saiu do ar, erro do hub) e NÃO pega o 4º (outro vendedor ganhar a disputa).
+// Portanto: A CONFERÊNCIA NÃO GARANTE O PREÇO QUE O COMPRADOR VÊ AO ABRIR O CATÁLOGO. Decisão do dono (17/11/2026): mantida assim,
+// porque antes o preço do hub saía sem conferência nenhuma (o risco do 4º modo já existia); não há trava de vendedor único.
+// CAMINHO QUE RESOLVERIA DE VEZ (outra fase, NÃO implementado): ler a página do catálogo pela EXTENSÃO DO CHROME, no navegador do
+// dono, onde não há CAPTCHA (o worker na VPS cai em /captcha/wall/, inclusive anônimo). Lá o preço lido é o que o comprador vê.
 
 import { ofertaDeLinhaFila, avaliarRebusca, type LinhaFila, type ResultadoRebusca } from './fila';
 import type { FiltrosGrupo } from './filtros';
