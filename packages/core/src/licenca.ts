@@ -53,3 +53,16 @@ export function normalizarLicenca(entrada: unknown): string | null {
 
 /** Para a segunda barreira do log: acha uma licença escrita em qualquer texto. */
 export const REGEX_LICENCA_NO_TEXTO = new RegExp(`\\b${PREFIXO_LICENCA}(?:-[${ALFABETO_LICENCA}]{5}){4}\\b`, 'gi');
+
+const MAX_TEXTO_COLADO = 2000;
+
+/**
+ * Cliente cola a mensagem inteira do WhatsApp ("Sua licença IntelligentFlow: IF-…") em vez de só o código.
+ * Acha a primeira licença no texto e devolve na forma canônica; sem licença no texto, `null`. Texto enorme é ignorado.
+ */
+export function extrairLicenca(texto: unknown): string | null {
+  if (typeof texto !== 'string' || texto.length === 0 || texto.length > MAX_TEXTO_COLADO) return null;
+  // Regex nova a cada chamada: a constante exportada tem a flag g e guarda estado entre usos.
+  const achada = new RegExp(REGEX_LICENCA_NO_TEXTO.source, 'i').exec(texto);
+  return achada ? normalizarLicenca(achada[0]) : null;
+}

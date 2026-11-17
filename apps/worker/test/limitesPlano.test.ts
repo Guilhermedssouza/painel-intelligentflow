@@ -7,8 +7,8 @@ describe('recursos de plano bloqueados na API', () => {
   it('conta no Teste Gratuito não cria link, página ponte nem transmissão, e não lê o monitoramento (403 com o plano mínimo)', async () => {
     const { pedir } = cenario({}, { planoA: 'trial' });
     const casos: [string, string][] = [
-      ['/links', 'Premium'],
-      ['/links/00000000-0000-4000-8000-000000000001', 'Premium'],
+      ['/links', 'Profissional'],
+      ['/links/00000000-0000-4000-8000-000000000001', 'Profissional'],
       ['/paginas-ponte', 'Premium'],
       ['/transmissoes', 'Profissional'],
       ['/monitoramento/resumo', 'Profissional'],

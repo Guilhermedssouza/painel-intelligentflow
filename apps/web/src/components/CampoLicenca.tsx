@@ -1,4 +1,4 @@
-import { formatarDia } from '@intelligentflow/core';
+import { extrairLicenca, formatarDia } from '@intelligentflow/core';
 import { Loader2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useAuth, type Assinatura } from '@/auth/AuthProvider';
@@ -45,11 +45,11 @@ export function CampoLicenca({ rotulo = 'Licença', className }: { rotulo?: stri
           className="font-mono uppercase"
           placeholder="IF-XXXXX-XXXXX-XXXXX-XXXXX"
           value={licenca}
-          maxLength={64}
+          maxLength={600}
           autoComplete="off"
           autoCapitalize="characters"
           spellCheck={false}
-          onChange={(e) => setLicenca(e.target.value)}
+          onChange={(e) => setLicenca(extrairLicenca(e.target.value) ?? e.target.value)}
         />
         <Button type="submit" variant="brand" disabled={ocupado || licenca.trim().length < 10}>
           {ocupado && <Loader2 className="animate-spin" />} Usar licença

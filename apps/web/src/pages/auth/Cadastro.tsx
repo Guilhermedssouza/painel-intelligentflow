@@ -1,4 +1,4 @@
-import { validarCadastroComLicenca } from '@intelligentflow/core';
+import { extrairLicenca, validarCadastroComLicenca } from '@intelligentflow/core';
 import { Loader2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
@@ -62,10 +62,11 @@ export function Cadastro() {
             autoComplete="off"
             autoCapitalize="characters"
             spellCheck={false}
-            maxLength={64}
+            maxLength={600}
             value={licenca}
-            onChange={(e) => setLicenca(e.target.value)}
+            onChange={(e) => setLicenca(extrairLicenca(e.target.value) ?? e.target.value)}
           />
+          <p className="text-xs text-muted-foreground">Pode colar a mensagem inteira que você recebeu: o painel pega só o código.</p>
         </div>
         <div className="space-y-2">
           <Label htmlFor="nome">Seu nome</Label>

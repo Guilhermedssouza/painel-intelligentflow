@@ -56,7 +56,7 @@ describe('disparos por dia', () => {
 describe('recursos', () => {
   it('com o recurso pode; sem, diz o plano mínimo', () => {
     expect(podeUsarRecurso(premium, 'links')).toEqual({ ok: true });
-    expect(podeUsarRecurso(basico, 'links')).toEqual({ ok: false, erro: 'Disponível a partir do plano Premium.' });
+    expect(podeUsarRecurso(basico, 'links')).toEqual({ ok: false, erro: 'Disponível a partir do plano Profissional.' });
     expect(podeUsarRecurso(basico, 'transmissao')).toEqual({ ok: false, erro: 'Disponível a partir do plano Profissional.' });
   });
 
@@ -73,5 +73,14 @@ describe('recursos', () => {
     expect(recursoDaRota('POST', '/paginas-ponte')).toBe('paginas_ponte');
     expect(recursoDaRota('POST', '/paginas-ponte/abc')).toBe('paginas_ponte');
     expect(recursoDaRota('POST', '/groups')).toBeNull();
+  });
+});
+
+import { LOJAS_DISPONIVEIS as LOJAS, marketplaceAtivo as ativo, MARKETPLACES as TODAS } from '../src';
+
+describe('lojas disponíveis (tela de planos e aba Marketplaces)', () => {
+  it('LOJAS_DISPONIVEIS é exatamente o que marketplaceAtivo libera: nunca duas listas diferentes', () => {
+    expect([...LOJAS].sort()).toEqual(TODAS.filter(ativo).map((m) => m.id).sort());
+    expect([...LOJAS].sort()).toEqual(['aliexpress', 'mercadolivre', 'shopee']);
   });
 });
