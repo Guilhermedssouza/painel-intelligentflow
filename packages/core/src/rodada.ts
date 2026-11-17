@@ -367,9 +367,7 @@ export function notaMixSemOferta(lojasTentadas: number): string {
 export interface FilaMl {
   /** Prontos para sair (não precisam de aprovação, ou já aprovados) que ficaram para depois (rateio, tetos). */
   prontos: number;
-  /** Catálogo pendente: só sai aprovado na Fila, em qualquer modo (7A.6). */
-  catalogoPendente: number;
-  /** Anúncio comum pendente num grupo que exige aprovação (semi-automático do ML ou "exigir aprovação"). */
+  /** Pendente num grupo que exige aprovação (semi-automático do ML ou "exigir aprovação"). */
   aguardandoAprovacao: number;
 }
 
@@ -378,11 +376,10 @@ export function contarFilaMl(
   itens: readonly { status: string; ml_catalog?: boolean | null }[],
   grupo: { require_approval?: boolean | null; ml_require_approval?: boolean | null },
 ): FilaMl {
-  const f: FilaMl = { prontos: 0, catalogoPendente: 0, aguardandoAprovacao: 0 };
+  const f: FilaMl = { prontos: 0, aguardandoAprovacao: 0 };
   for (const i of itens) {
     if (i.status === 'aprovado' || !soSaiAprovado(grupo, { marketplace: 'mercadolivre', ml_catalog: i.ml_catalog })) f.prontos++;
     else if (i.status !== 'pendente') continue;
-    else if (i.ml_catalog === true) f.catalogoPendente++;
     else f.aguardandoAprovacao++;
   }
   return f;
@@ -421,14 +418,8 @@ export function notasMl(s: SituacaoMlRodada): string[] {
   }
   const f = s.fila;
   if (f.prontos > 0) notas.push(`Mercado Livre: ${f.prontos === 1 ? '1 pronto ficou' : `${f.prontos} prontos ficaram`} na fila para as próximas rodadas (rateio até a próxima coleta ou tetos).`);
-  if (f.catalogoPendente > 0) {
-    const todos = f.prontos === 0 && f.aguardandoAprovacao === 0;
-    notas.push(
-      `Mercado Livre: ${f.catalogoPendente} na fila ${todos ? (f.catalogoPendente === 1 ? 'e é de catálogo' : 'e todos são de catálogo') : (f.catalogoPendente === 1 ? 'é de catálogo' : 'são de catálogo')}: catálogo só sai aprovado na Fila (confira o preço em "Abrir anúncio").`,
-    );
-  }
   if (f.aguardandoAprovacao > 0) notas.push(`Mercado Livre: ${f.aguardandoAprovacao} aguardando aprovação na Fila (grupo no semi-automático).`);
-  if (f.prontos + f.catalogoPendente + f.aguardandoAprovacao === 0 && !(c && c.entraram > 0)) notas.push('Mercado Livre: nenhum item na fila para enviar.');
+  if (f.prontos + f.aguardandoAprovacao === 0 && !(c && c.entraram > 0)) notas.push('Mercado Livre: nenhum item na fila para enviar.');
   return notas;
 }
 

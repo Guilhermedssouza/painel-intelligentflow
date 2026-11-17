@@ -50,16 +50,16 @@ describe('explicarRodada', () => {
 });
 
 describe('notasMl (02/11): por que nenhum ML saiu', () => {
-  const vazia: FilaMl = { prontos: 0, catalogoPendente: 0, aguardandoAprovacao: 0 };
+  const vazia: FilaMl = { prontos: 0, aguardandoAprovacao: 0 };
   const rep = { chave: 'repetido', rotulo: 'Repetido (já na fila ou enviado no período)', total: 16 };
   const semDesc = { chave: 'sem_desconto', rotulo: 'Sem desconto informado', total: 11 };
-  const cat = { chave: 'ml_catalogo', rotulo: 'Mercado Livre: catálogo (preço não garantido no link; grupo no automático)', total: 3 };
+  const cat = { chave: 'ml_catalogo_conferencia', rotulo: 'Mercado Livre: catálogo não conferido na API (preço diverge mais de 2%, anúncio ausente ou sem preço)', total: 3 };
 
-  it('caso real de 02/11 08h: coleta sem entrada + fila só com catálogo gera nota (antes: notes = [])', () => {
-    const n = notasMl({ enviados: 0, semCategoria: true, coleta: { vieram: 36, entraram: 0, descartes: [semDesc, cat, rep] }, fila: { ...vazia, catalogoPendente: 10 } });
+  it('caso real de 02/11 08h: coleta sem entrada gera nota (antes: notes = []); fila com itens aguardando aprovação também', () => {
+    const n = notasMl({ enviados: 0, semCategoria: true, coleta: { vieram: 36, entraram: 0, descartes: [semDesc, cat, rep] }, fila: { ...vazia, aguardandoAprovacao: 10 } });
     expect(n).toEqual([
-      'Mercado Livre: a coleta trouxe 36 e nenhum entrou (Repetido (já na fila ou enviado no período): 16; Sem desconto informado: 11; Mercado Livre: catálogo (preço não garantido no link; grupo no automático): 3). Sem categoria no grupo, o Mercado Livre devolve sempre os mesmos mais vendidos: escolha categorias em Grupos → Editar.',
-      'Mercado Livre: 10 na fila e todos são de catálogo: catálogo só sai aprovado na Fila (confira o preço em "Abrir anúncio").',
+      'Mercado Livre: a coleta trouxe 36 e nenhum entrou (Repetido (já na fila ou enviado no período): 16; Sem desconto informado: 11; Mercado Livre: catálogo não conferido na API (preço diverge mais de 2%, anúncio ausente ou sem preço): 3). Sem categoria no grupo, o Mercado Livre devolve sempre os mesmos mais vendidos: escolha categorias em Grupos → Editar.',
+      'Mercado Livre: 10 aguardando aprovação na Fila (grupo no semi-automático).',
     ]);
   });
 
@@ -78,26 +78,25 @@ describe('notasMl (02/11): por que nenhum ML saiu', () => {
     ]);
   });
 
-  it('prontos guardados, catálogo misto e aguardando aprovação; com ML enviado não há nota', () => {
-    const n = notasMl({ enviados: 0, semCategoria: false, fila: { prontos: 2, catalogoPendente: 1, aguardandoAprovacao: 3 } });
+  it('prontos guardados e aguardando aprovação; com ML enviado não há nota', () => {
+    const n = notasMl({ enviados: 0, semCategoria: false, fila: { prontos: 2, aguardandoAprovacao: 3 } });
     expect(n).toEqual([
       'Mercado Livre: 2 prontos ficaram na fila para as próximas rodadas (rateio até a próxima coleta ou tetos).',
-      'Mercado Livre: 1 na fila é de catálogo: catálogo só sai aprovado na Fila (confira o preço em "Abrir anúncio").',
       'Mercado Livre: 3 aguardando aprovação na Fila (grupo no semi-automático).',
     ]);
-    expect(notasMl({ enviados: 1, semCategoria: true, fila: { ...vazia, catalogoPendente: 5 } })).toEqual([]);
+    expect(notasMl({ enviados: 1, semCategoria: true, fila: { ...vazia, aguardandoAprovacao: 5 } })).toEqual([]);
   });
 
-  it('contarFilaMl usa a regra da reserva: catálogo pendente nunca é pronto; aprovado sempre é', () => {
+  it('contarFilaMl usa a regra da reserva (7A.7): catálogo pendente é pronto no automático, como o anúncio comum; aprovado sempre é', () => {
     const itens = [
       { status: 'pendente', ml_catalog: true },
       { status: 'aprovado', ml_catalog: true },
       { status: 'pendente', ml_catalog: false },
       { status: 'pendente', ml_catalog: null },
     ];
-    expect(contarFilaMl(itens, { ml_require_approval: false })).toEqual({ prontos: 3, catalogoPendente: 1, aguardandoAprovacao: 0 });
-    expect(contarFilaMl(itens, { ml_require_approval: true })).toEqual({ prontos: 1, catalogoPendente: 1, aguardandoAprovacao: 2 });
+    expect(contarFilaMl(itens, { ml_require_approval: false })).toEqual({ prontos: 4, aguardandoAprovacao: 0 });
+    expect(contarFilaMl(itens, { ml_require_approval: true })).toEqual({ prontos: 1, aguardandoAprovacao: 3 });
     // coluna ausente = exige aprovação (falha segura, como na rodada)
-    expect(contarFilaMl(itens, {})).toEqual({ prontos: 1, catalogoPendente: 1, aguardandoAprovacao: 2 });
+    expect(contarFilaMl(itens, {})).toEqual({ prontos: 1, aguardandoAprovacao: 3 });
   });
 });

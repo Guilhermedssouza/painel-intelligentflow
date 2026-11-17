@@ -213,6 +213,8 @@ async function lerPagina(url: string, cookie: string | null): Promise<Leitura> {
     }
     const html = await r.text().catch(() => '');
     const base = { status: r.status, ms: Date.now() - inicio, bytes: html.length, saltos: salto, urlFinal: atual, html };
+    // O CAPTCHA do ML chega como redirecionamento para /captcha/wall/... e a página dele responde HTTP 200: classificar pela URL FINAL, não só pelo status.
+    if (/(^|\/)captcha(\/|$)/i.test(u.pathname)) return { ...base, classe: 'captcha' };
     if (r.status === 429) return { ...base, classe: '429' };
     if (r.status === 403) return { ...base, classe: RE_CAPTCHA.test(html) ? 'captcha' : '403' };
     if (RE_CAPTCHA.test(html) && html.length < 60_000) return { ...base, classe: 'captcha' };
@@ -468,6 +470,7 @@ function autoteste(): void {
   segredos.clear();
   protegerSegredo('cookie-super-secreto-123');
   confere('limpar() apaga o segredo', !limpar('olha cookie-super-secreto-123 aqui').includes('secreto'));
+  confere('caminho /captcha/wall/ é CAPTCHA mesmo com HTTP 200', /(^|\/)captcha(\/|$)/i.test(new URL('https://www.mercadolivre.com.br/captcha/wall/web-risk-verification/logged').pathname));
   confere('urlSegura corta a query', urlSegura('https://www.mercadolivre.com.br/p/MLB1?token=abc#x') === 'www.mercadolivre.com.br/p/MLB1');
   if (falhas.length) {
     imprimir(`\nAUTOTESTE FALHOU: ${falhas.join('; ')}`);

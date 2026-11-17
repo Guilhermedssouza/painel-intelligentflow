@@ -207,17 +207,12 @@ describe('triagem das candidatas e contagem de descartes por motivo', () => {
     expect(totalDescartados(c)).toBe(2);
   });
 
-  it('02/11: ML no automático descarta catálogo aprovado nos filtros (ml_catalogo); anúncio comum, semi-automático e outras lojas não mudam', () => {
+  it('17/11 (7A.7): catálogo do ML NÃO é mais descartado na coleta; o preço é conferido na API no envio', () => {
     const ml = (id: string, extra: Partial<Offer> = {}) => o(id, { marketplace: 'mercadolivre', ...extra });
     const candidatas = [ml('cat', { mlCatalog: true }), ml('anuncio'), ml('cat-sem-desconto', { mlCatalog: true, originalPrice: undefined }), o('shopee', { mlCatalog: true })];
-    const base = { exigirImagem: true, dedupeDias: 7, anteriores: [], agora };
-    const auto = triarCandidatas(candidatas, FILTROS_PADRAO, { ...base, descartarCatalogoMl: true });
-    expect(auto.aprovadas.map((a) => a.oferta.externalId).sort()).toEqual(['anuncio', 'shopee']);
-    // O catálogo que já cairia por outro motivo conta por esse motivo (o número de "catálogo" = quantos teriam entrado).
-    expect(Object.fromEntries(contarDescartes(auto.descartadas.map((d) => d.motivo)).map((c) => [c.chave, c.total]))).toEqual({ ml_catalogo: 1, sem_desconto: 1 });
-    expect(contarDescartes(['ml_catalogo'])[0]!.rotulo).toMatch(/^Mercado Livre: catálogo/);
-    const semi = triarCandidatas(candidatas, FILTROS_PADRAO, base);
-    expect(semi.aprovadas.map((a) => a.oferta.externalId).sort()).toEqual(['anuncio', 'cat', 'shopee']);
+    const r = triarCandidatas(candidatas, FILTROS_PADRAO, { exigirImagem: true, dedupeDias: 7, anteriores: [], agora });
+    expect(r.aprovadas.map((a) => a.oferta.externalId).sort()).toEqual(['anuncio', 'cat', 'shopee']);
+    expect(Object.fromEntries(contarDescartes(r.descartadas.map((d) => d.motivo)).map((c) => [c.chave, c.total]))).toEqual({ sem_desconto: 1 });
   });
 
   it('Shopee: o desconto informado e a origem seguem para a fila', () => {
@@ -235,6 +230,11 @@ describe('mlExpirado (validade do preço do Mercado Livre, 24 h)', () => {
     expect(mlExpirado({ marketplace: 'mercadolivre', created_at: h(24) }, T)).toBe(false);
     expect(IDADE_MAX_ML_MS).toBe(24 * 3600_000);
   });
+  it('7A.7: catálogo NÃO expira por idade (é conferido na API a cada envio); anúncio único segue expirando', () => {
+    expect(mlExpirado({ marketplace: 'mercadolivre', created_at: h(500), ml_catalog: true }, T)).toBe(false);
+    expect(mlExpirado({ marketplace: 'mercadolivre', created_at: h(25), ml_catalog: false }, T)).toBe(true);
+    expect(mlExpirado({ marketplace: 'mercadolivre', created_at: h(25) }, T)).toBe(true);
+  });
   it('outras lojas e data inválida nunca expiram por aqui', () => {
     expect(mlExpirado({ marketplace: 'shopee', created_at: h(48) }, T)).toBe(false);
     expect(mlExpirado({ marketplace: 'aliexpress', created_at: h(48) }, T)).toBe(false);
@@ -246,10 +246,13 @@ describe('soSaiAprovado (mesma regra da reserva da rodada)', () => {
   it('exigir aprovação no grupo vale para todas as lojas', () => {
     expect(soSaiAprovado({ require_approval: true, ml_require_approval: false }, { marketplace: 'shopee' })).toBe(true);
   });
-  it('Mercado Livre: semi-automático ou catálogo exige; automático e anúncio não', () => {
+  it('Mercado Livre: só o semi-automático exige; no automático nem o catálogo exige (7A.7: a garantia do preço está no envio)', () => {
     expect(soSaiAprovado({ ml_require_approval: true }, { marketplace: 'mercadolivre' })).toBe(true);
     expect(soSaiAprovado({}, { marketplace: 'mercadolivre' })).toBe(true); // coluna ausente = exige (falha segura)
-    expect(soSaiAprovado({ ml_require_approval: false }, { marketplace: 'mercadolivre', ml_catalog: true })).toBe(true);
+    expect(soSaiAprovado({ ml_require_approval: false }, { marketplace: 'mercadolivre', ml_catalog: true })).toBe(false);
+    expect(soSaiAprovado({ ml_require_approval: true }, { marketplace: 'mercadolivre', ml_catalog: true })).toBe(true);
+    expect(soSaiAprovado({ ml_require_approval: null }, { marketplace: 'mercadolivre', ml_catalog: true })).toBe(true);
+    expect(soSaiAprovado({ require_approval: true, ml_require_approval: false }, { marketplace: 'mercadolivre', ml_catalog: true })).toBe(true);
     expect(soSaiAprovado({ ml_require_approval: false }, { marketplace: 'mercadolivre', ml_catalog: false })).toBe(false);
   });
   it('outras lojas sem "exigir aprovação" saem sozinhas', () => {
