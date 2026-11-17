@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ALFABETO_LICENCA,
   CARACTERES_LICENCA,
+  extrairLicenca,
   gerarLicenca,
   LICENCA_BITS,
   normalizarLicenca,
@@ -83,5 +84,34 @@ describe('segunda barreira do log', () => {
     const achou = `falhou com ${l} e ${l.toLowerCase()}`.match(REGEX_LICENCA_NO_TEXTO);
     expect(achou).toHaveLength(2);
     expect('nada aqui IF-12'.match(REGEX_LICENCA_NO_TEXTO)).toBeNull();
+  });
+});
+
+describe('L-colar: o cliente cola a mensagem inteira, não só o código', () => {
+  const codigo = 'IF-UEHWK-3M7QX-ABCDE-FGH23';
+  it('acha o código no meio do texto', () => {
+    expect(extrairLicenca(`SUA LICENÇA INTELLIGENTFLOW: ${codigo}\nVale até 16/12.`)).toBe(codigo);
+  });
+  it('aceita minúsculas e devolve a forma canônica', () => {
+    expect(extrairLicenca(`sua licença: ${codigo.toLowerCase()}`)).toBe(codigo);
+  });
+  it('só o código também serve', () => {
+    expect(extrairLicenca(codigo)).toBe(codigo);
+  });
+  it('texto sem licença, vazio, não-texto ou gigante: null', () => {
+    expect(extrairLicenca('olá, tudo bem?')).toBeNull();
+    expect(extrairLicenca('')).toBeNull();
+    expect(extrairLicenca(123)).toBeNull();
+    expect(extrairLicenca(`${codigo} ${'x'.repeat(3000)}`)).toBeNull();
+  });
+  it('símbolo fora do alfabeto (0, O, 1, I, L) não conta como licença', () => {
+    expect(extrairLicenca('IF-UEHWK-3M7QX-ABCDE-FGH20')).toBeNull();
+  });
+  it('chamar duas vezes seguidas dá o mesmo resultado (sem estado escondido na regex)', () => {
+    expect(extrairLicenca(codigo)).toBe(codigo);
+    expect(extrairLicenca(codigo)).toBe(codigo);
+  });
+  it('com duas licenças no texto, pega a primeira', () => {
+    expect(extrairLicenca(`${codigo} e IF-AAAAA-BBBBB-CCCCC-DDDDD`)).toBe(codigo);
   });
 });

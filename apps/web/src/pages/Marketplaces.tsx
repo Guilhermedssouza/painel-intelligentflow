@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { formatarDataHora } from '@/lib/datas';
 import { supabase } from '@/lib/supabase';
 import { useConsulta } from '@/lib/useConsulta';
+import { cn } from '@/lib/utils';
 import { chamarWorker, workerNaoConfigurado } from '@/lib/worker';
 import { Mensagem } from './marketplaces/Mensagem';
 import { ModalBusca } from './marketplaces/ModalBusca';
@@ -115,11 +116,32 @@ function CartaoLoja({ loja, status, recarregar }: { loja: MarketplaceInfo; statu
   );
 }
 
+/** Loja sem adaptador: aparece só para informar. Não tem botão de configurar nem teste, para ninguém achar que funciona. */
+function CartaoEmBreve({ loja }: { loja: MarketplaceInfo }) {
+  return (
+    <Card className="opacity-80">
+      <CardHeader>
+        <div className="flex items-start justify-between gap-2">
+          <CardTitle>{loja.nome}</CardTitle>
+          <Badge variant="secondary">NÃO DISPONÍVEL</Badge>
+        </div>
+        <CardDescription>Ainda não funciona no IntelligentFlow.</CardDescription>
+      </CardHeader>
+      <CardContent className="text-xs text-muted-foreground">
+        <p>Você não precisa configurar nada aqui. Quando esta loja estiver pronta, ela passa para a aba Disponíveis e entra no seu plano sem custo extra.</p>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function Marketplaces() {
   const [versao, setVersao] = useState(0);
+  const [aba, setAba] = useState<'disponiveis' | 'embreve'>('disponiveis');
   const { dados } = useConsulta(carregarStatus, [versao]);
   const recarregar = useCallback(() => setVersao((v) => v + 1), []);
-  const conectados = Object.values(dados ?? {}).filter((s) => s.configured && s.status === 'conectado').length;
+  const disponiveis = MARKETPLACES.filter(marketplaceAtivo);
+  const emBreve = MARKETPLACES.filter((m) => !marketplaceAtivo(m));
+  const conectados = disponiveis.filter((m) => dados?.[m.id]?.configured && dados[m.id]?.status === 'conectado').length;
 
   return (
     <>
@@ -129,7 +151,7 @@ export function Marketplaces() {
           <>
             Configure suas credenciais de afiliado.{' '}
             <span className="font-medium text-foreground">
-              {conectados} de {MARKETPLACES.length} conectados
+              {conectados} de {disponiveis.length} conectados
             </span>
           </>
         }
@@ -137,10 +159,33 @@ export function Marketplaces() {
       {workerNaoConfigurado && (
         <p className="mb-4 text-sm text-destructive">O painel está sem o endereço do worker (VITE_WORKER_URL). Configure no Netlify.</p>
       )}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {MARKETPLACES.map((m) => (
-          <CartaoLoja key={m.id} loja={m} status={dados?.[m.id]} recarregar={recarregar} />
+      <div className="mb-4 flex w-fit gap-1 rounded-lg bg-muted p-1 text-sm" role="tablist">
+        {(
+          [
+            ['disponiveis', `Disponíveis (${disponiveis.length})`],
+            ['embreve', `Em breve (${emBreve.length})`],
+          ] as const
+        ).map(([id, rotulo]) => (
+          <button
+            key={id}
+            role="tab"
+            aria-selected={aba === id}
+            className={cn('rounded-md px-3 py-1.5', aba === id && 'bg-card font-medium shadow-sm')}
+            onClick={() => setAba(id)}
+          >
+            {rotulo}
+          </button>
         ))}
+      </div>
+      {aba === 'embreve' && (
+        <p className="mb-4 text-sm text-muted-foreground">
+          Estas lojas ainda não funcionam. Elas ficam aqui só para você saber o que vem pela frente: nada nelas pode ser configurado ou usado por enquanto.
+        </p>
+      )}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {aba === 'disponiveis'
+          ? disponiveis.map((m) => <CartaoLoja key={m.id} loja={m} status={dados?.[m.id]} recarregar={recarregar} />)
+          : emBreve.map((m) => <CartaoEmBreve key={m.id} loja={m} />)}
       </div>
     </>
   );

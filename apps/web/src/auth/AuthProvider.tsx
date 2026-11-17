@@ -91,7 +91,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       supabase
         .from('account_members')
         .select(
-          'role, accounts(id, name, plan_id, whatsapp_instance, created_at, plans(name, features, max_groups, max_marketplaces))',
+          'role, accounts(id, name, plan_id, whatsapp_instance, created_at, plans!accounts_plan_id_fkey(name, features, max_groups, max_marketplaces))',
         )
         .eq('user_id', uid)
         .order('account_id') // mesma regra do worker (src/db.ts contaDoUsuario)

@@ -4,7 +4,7 @@ import type { PlanFeature } from './types';
 export const PLANO_MINIMO: Record<PlanFeature, string> = {
   transmissao: 'Profissional',
   monitoramento: 'Profissional',
-  links: 'Premium',
+  links: 'Profissional',
   paginas_ponte: 'Premium',
   campanhas: 'Premium',
 };

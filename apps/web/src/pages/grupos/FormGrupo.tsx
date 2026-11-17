@@ -1,4 +1,4 @@
-import { MARKETPLACES, padroesDeFiltroPorLojas, temLojaComVendas, validarGrupo, TEXTO_EXTRA_LOJA_PLACEHOLDER, type LinhaGrupo, type Marketplace } from '@intelligentflow/core';
+import { MARKETPLACES, marketplaceAtivo, padroesDeFiltroPorLojas, temLojaComVendas, validarGrupo, TEXTO_EXTRA_LOJA_PLACEHOLDER, type LinhaGrupo, type Marketplace } from '@intelligentflow/core';
 import { Loader2 } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router';
@@ -126,7 +126,7 @@ export function FormGrupo({
         {/* 2. Marketplaces */}
         <Secao titulo="Marketplaces">
           <div className="grid gap-2 sm:grid-cols-2">
-            {MARKETPLACES.map((m) => {
+            {MARKETPLACES.filter((m) => marketplaceAtivo(m) || f.marketplaces.includes(m.id)).map((m) => {
               const conectada = dados.lojasConectadas.includes(m.id);
               const ligada = f.marketplaces.includes(m.id);
               return (

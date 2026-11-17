@@ -266,3 +266,9 @@ export const MARKETPLACES_ATIVOS_ALEM_DA_FASE: readonly string[] = ['mercadolivr
 export function marketplaceAtivo(m: Pick<MarketplaceInfo, 'id' | 'fase'>): boolean {
   return m.fase <= FASE_MARKETPLACES_ATIVA || MARKETPLACES_ATIVOS_ALEM_DA_FASE.includes(m.id);
 }
+
+/**
+ * Lojas que têm adaptador de busca de verdade (os planos e a tela de planos só prometem estas).
+ * Um teste no worker garante que esta lista é igual à de `criarAdaptadores()`: lojista nenhum paga por loja que não busca.
+ */
+export const LOJAS_DISPONIVEIS: readonly Marketplace[] = MARKETPLACES.filter(marketplaceAtivo).map((m) => m.id);
