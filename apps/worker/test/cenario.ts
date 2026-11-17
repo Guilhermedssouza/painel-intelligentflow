@@ -1,5 +1,6 @@
 // Duas contas (A e B) com bot conectado, instância de WhatsApp e destinos, prontas para os testes.
 
+import type { ClienteApiMl } from '../src/marketplaces/apiMl';
 import { randomBytes } from 'node:crypto';
 import type { AdminAuth } from '../src/admin/auth';
 import { criarApp, criarServicoDoApp, type Deps } from '../src/app';
@@ -42,6 +43,8 @@ export function cenario(
     /** Espera entre posts da rodada (o teste avança o relógio). */
     esperarRodada?: (ms: number, sinal: AbortSignal) => Promise<void>;
     timeoutMarketplaceMs?: number;
+    /** API oficial do ML falsa (7A.7): sem ela o item de catálogo fica adiado, nunca sai sem conferência. */
+    apiMl?: ClienteApiMl;
     fetchLinkCurto?: typeof fetch;
     prazoLinkCurtoMs?: number;
     linksHost?: string;
@@ -128,6 +131,7 @@ export function cenario(
     aleatorio: opcoes.aleatorio ?? (() => 0.5),
     esperarRodada: opcoes.esperarRodada,
     timeoutMarketplaceMs: opcoes.timeoutMarketplaceMs,
+    apiMl: opcoes.apiMl,
     fetchLinkCurto: opcoes.fetchLinkCurto,
     prazoLinkCurtoMs: opcoes.prazoLinkCurtoMs,
     linksHost: opcoes.linksHost,

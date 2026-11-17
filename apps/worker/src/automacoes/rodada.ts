@@ -40,6 +40,8 @@ import {
   totalDescartados,
   type CanalEnvio,
   MOTIVO_ML_EXPIRADO,
+  CHAVE_DESCARTE_CATALOGO,
+  ROTULO_DESCARTE_CATALOGO,
   type ContagemDescarte,
   type LinhaFila,
   type LinhaGrupo,
@@ -394,7 +396,9 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
     const intervalo = deps.intervaloColetaMlMs ?? INTERVALO_COLETA_ML_PADRAO_MS;
     if (Number.isFinite(ultima) && agora - ultima < intervalo - FOLGA_COLETA_ML_MS) {
       lojasBusca = lojas.filter((l) => l.marketplace !== 'mercadolivre');
-      nota(ctx, `Mercado Livre: não coletei nesta rodada (a coleta é espaçada); a próxima é a partir de ${formatarHoraBrasilia(ultima + intervalo)}.`);
+      // "dd/mm HH:MM": no mesmo dia, só a hora ("próxima às 14:30"); em outro dia, com a data.
+      const proxima = formatarHoraBrasilia(ultima + intervalo);
+      nota(ctx, `Mercado Livre: coleta espaçada, ${proxima.startsWith(formatarHoraBrasilia(agora).slice(0, 5)) ? `próxima às ${proxima.slice(6)}` : `próxima em ${proxima}`}.`);
     } else coletaMlAgora = true;
   }
   if (lojasBusca.length) {
@@ -429,8 +433,6 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
         anterioresDestinos: [...porDestino.values()].flat(),
         categoriaAliExpress,
         categoriaMl,
-        // ML no automático: catálogo não entra (só sairia aprovado). No semi-automático tudo do ML já passa pela aprovação.
-        descartarCatalogoMl: grupo.ml_require_approval === false,
         agora: new Date(agora),
       });
       const aceitas = r.lojas.flatMap((l) => l.aceitas);
@@ -480,9 +482,10 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
 
   await gravarProgresso(ctx);
 
-  // ML com mais de 24 h na fila não sai sozinho (o preço pode ter mudado): vira "pulado" antes de reservar, inclusive os de catálogo.
+  // Anúncio único do ML com mais de 24 h na fila não sai sozinho (o preço pode ter mudado): vira "pulado" antes de reservar.
+  // Catálogo não entra aqui: o preço dele é conferido na API a cada envio (7A.7).
   const expirados = await expirarMlVelhos(deps.db, contaId, grupo.id, agora);
-  if (expirados) somarDescartes(ctx, [{ chave: 'ml_expirado', rotulo: 'Mercado Livre: preço com mais de 24 h na fila', total: expirados }]);
+  if (expirados) somarDescartes(ctx, [{ chave: 'ml_expirado', rotulo: 'Mercado Livre: anúncio com preço de mais de 24 h na fila', total: expirados }]);
 
   // 2) Reservar itens (frescos primeiro, depois os pendentes mais antigos).
   const reservados = await reservarItens(deps.db, contaId, grupo.id, ctx.runId, {
@@ -517,7 +520,8 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
     const conf = await conferirItemVelho(deps, contaId, item, grupo, { rodadaAutomatica: true });
     if (conf.acao === 'descartar') {
       await finalizarItem(deps.db, contaId, item.id, { status: 'pulado', erro: conf.motivo, agoraIso: new Date(deps.agora()).toISOString() });
-      if (conf.motivo === MOTIVO_ML_EXPIRADO) somarDescartes(ctx, [{ chave: 'ml_expirado', rotulo: 'Mercado Livre: preço com mais de 24 h na fila', total: 1 }]);
+      if (conf.chave === CHAVE_DESCARTE_CATALOGO) somarDescartes(ctx, [{ chave: CHAVE_DESCARTE_CATALOGO, rotulo: ROTULO_DESCARTE_CATALOGO, total: 1 }]);
+      else if (conf.motivo === MOTIVO_ML_EXPIRADO) somarDescartes(ctx, [{ chave: 'ml_expirado', rotulo: 'Mercado Livre: anúncio com preço de mais de 24 h na fila', total: 1 }]);
       else somarDescartes(ctx, [{ chave: 'rebusca', rotulo: 'Rebusca antes de enviar (sumiu ou mudou de preço)', total: 1 }]);
       continue;
     }

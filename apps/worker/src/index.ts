@@ -5,6 +5,7 @@ import { criarApp, criarServicoDoApp, type Deps } from './app';
 import type { PedidoRodada } from './automacoes/agendador';
 import { iniciarRelogioMemoria, iniciarRelogioPgBoss, type Relogio } from './automacoes/fila';
 import { lerConfig, type Config } from './config';
+import { criarClienteApiMl } from './marketplaces/apiMl';
 import { criarBaixarImagem } from './envio/imagem';
 import { iniciarRecuperacao } from './fila/recuperar';
 import { criarClienteTelegram, criarUploadFotoTelegram } from './telegram/api';
@@ -44,6 +45,7 @@ const depsApp: Deps = {
   linksHost: config.linksHost,
   chaveLicenca: config.licencaChave,
   intervaloColetaMlMs: config.mlColetaIntervaloHoras * 3_600_000,
+  apiMl: criarClienteApiMl({ credencial: config.meliApi }),
 };
 // Automações: o mesmo serviço atende as rotas (Rodar agora, Pausar todas) e o agendador.
 const automacoes = criarServicoDoApp(depsApp);

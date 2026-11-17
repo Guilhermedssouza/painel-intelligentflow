@@ -21,6 +21,7 @@ import { rotasRedirect } from './links/redirect';
 import { rotasPaginasPonte } from './links/rotasPaginas';
 import type { FerramentasImagem } from './telegram/envio';
 import { criarAdaptadores, type Adaptadores } from './marketplaces/registro';
+import type { ClienteApiMl } from './marketplaces/apiMl';
 import { criarRebuscador } from './marketplaces/lojaPronta';
 import { rotasAutomacoes } from './automacoes/rotas';
 import { criarServicoAutomacoes, type ServicoAutomacoes } from './automacoes/servico';
@@ -78,6 +79,8 @@ export interface Deps {
   esperarRodada?: (ms: number, sinal: AbortSignal) => Promise<void>;
   /** Prazo por chamada à loja dentro da rodada (padrão 35 s; o teste encurta). */
   timeoutMarketplaceMs?: number;
+  /** API oficial do ML para conferir o preço de catálogo (7A.7). Ausente (testes): item de catálogo fica adiado, nunca sai sem conferência. */
+  apiMl?: ClienteApiMl;
   /** Rede e prazo do link curto do Disparar (o teste troca; padrão: fetch e 5 s). */
   fetchLinkCurto?: typeof fetch;
   prazoLinkCurtoMs?: number;
@@ -107,6 +110,7 @@ export function depsDeEnvio(deps: Deps, adaptadores: Adaptadores) {
     aleatorio: deps.aleatorio ?? Math.random,
     agora,
     rebuscar: criarRebuscador(deps.db, deps.chave, adaptadores, deps.timeoutMarketplaceMs),
+    precoCatalogoMl: deps.apiMl ? (id: string) => deps.apiMl!.precoDoCatalogo(id) : undefined,
   };
 }
 

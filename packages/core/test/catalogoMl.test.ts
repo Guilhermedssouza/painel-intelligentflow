@@ -5,6 +5,9 @@ import {
   ehCatalogoMl,
   FILTROS_PADRAO,
   idProdutoCatalogoDaUrl,
+  conferivelNaApi,
+  mlExpirado,
+  precoLidoNaPaginaDoCatalogo,
   TOLERANCIA_PRECO_CATALOGO_PCT,
   type AnuncioCatalogoApi,
   type LinhaFila,
@@ -173,5 +176,29 @@ describe('idProdutoCatalogoDaUrl: o id do PRODUTO está na url, não no external
     expect(idProdutoCatalogoDaUrl('')).toBeNull();
     expect(idProdutoCatalogoDaUrl(null)).toBeNull();
     expect(idProdutoCatalogoDaUrl('https://exemplo.com/p/MLB1/../../x')).toBeNull();
+  });
+});
+
+describe('catálogo vindo da extensão: preço lido da página, sem anúncio na API para conferir', () => {
+  const ext = { marketplace: 'mercadolivre' as const, ml_catalog: true, source: 'extensao', external_id: 'MLB22480475', url: 'https://www.mercadolivre.com.br/x/p/MLB22480475' };
+  it('só é "lido da página" quando veio da extensão E o external_id é o id do produto da url', () => {
+    expect(precoLidoNaPaginaDoCatalogo(ext)).toBe(true);
+    expect(precoLidoNaPaginaDoCatalogo({ ...ext, source: 'automacao' })).toBe(false); // hub nunca é isento, nem com id igual
+    expect(precoLidoNaPaginaDoCatalogo({ ...ext, source: 'busca_manual' })).toBe(false);
+    expect(precoLidoNaPaginaDoCatalogo({ ...ext, external_id: 'MLB4592957308' })).toBe(false);
+    expect(precoLidoNaPaginaDoCatalogo({ ...ext, ml_catalog: false })).toBe(false);
+    expect(precoLidoNaPaginaDoCatalogo({ ...ext, url: 'https://www.mercadolivre.com.br/up/MLBU1' })).toBe(false);
+  });
+  it('conferivelNaApi: catálogo do hub sim; extensão e anúncio único não', () => {
+    expect(conferivelNaApi({ ...ext, source: 'automacao', external_id: 'MLB4592957308' })).toBe(true);
+    expect(conferivelNaApi(ext)).toBe(false);
+    expect(conferivelNaApi({ marketplace: 'mercadolivre', ml_catalog: false })).toBe(false);
+  });
+  it('validade de 24 h: catálogo do hub não expira; o da extensão e o anúncio único expiram', () => {
+    const T = Date.parse('2026-11-17T12:00:00Z');
+    const velho = new Date(T - 30 * 3600_000).toISOString();
+    expect(mlExpirado({ ...ext, source: 'automacao', external_id: 'MLB4592957308', created_at: velho }, T)).toBe(false);
+    expect(mlExpirado({ ...ext, created_at: velho }, T)).toBe(true);
+    expect(mlExpirado({ marketplace: 'mercadolivre', ml_catalog: false, created_at: velho }, T)).toBe(true);
   });
 });

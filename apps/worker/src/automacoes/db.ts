@@ -4,7 +4,7 @@
 // account_id dela, e tudo o que vem depois volta a usar as funções com conta.
 
 import type { DadosAutomacao, DadosConfigTetos, LinhaFila, Marketplace } from '@intelligentflow/core';
-import { CONFIG_TETOS_PADRAO, IDADE_MAX_ML_MS, MOTIVO_ML_EXPIRADO, limitarMl, ordenarFilaDeEnvio, priorizarUmMl, soSaiAprovado } from '@intelligentflow/core';
+import { CONFIG_TETOS_PADRAO, IDADE_MAX_ML_MS, MOTIVO_ML_EXPIRADO, limitarMl, mlExpirado, ordenarFilaDeEnvio, priorizarUmMl, soSaiAprovado } from '@intelligentflow/core';
 import { checar, UNICO_VIOLADO, type Db } from '../db';
 
 export interface LinhaAutomacao {
@@ -214,8 +214,8 @@ export async function ultimasRodadas(db: Db, contaId: string, desdeIso: string):
  * depois os pendentes mais antigos. Item que outro pedido pegou antes não entra.
  * - `soAprovados` (grupo com "exigir aprovação"): só 'aprovado', de qualquer loja.
  * - `mlSoAprovado` (grupo com `ml_require_approval`, modo semi-automático do ML): o ML só sai 'aprovado'; as outras lojas
- *   saem 'pendente' ou 'aprovado'. Com false (modo automático) o ML 'pendente' também sai, exceto o de catálogo
- *   (`ml_catalog`, 7A.6): esse só sai 'aprovado' em qualquer modo.
+ *   saem 'pendente' ou 'aprovado'. Com false (modo automático) o ML 'pendente' também sai, INCLUSIVE o de catálogo (7A.7): o
+ *   preço do catálogo é garantido no ENVIO (conferência na API, `conferirItemVelho`), não na reserva.
  */
 /** Item reservado pela rodada, com o status que ele tinha antes (para devolver igual se não sair). */
 export type Reservado = LinhaFila & { statusAntes: 'pendente' | 'aprovado' };
@@ -251,15 +251,15 @@ export async function reservarItens(
   };
   const aprovados = (q: ReturnType<typeof base>) => q.in('status', ['aprovado']);
   const pendentesOutras = (q: ReturnType<typeof base>) => q.in('status', ['pendente']).neq('marketplace', 'mercadolivre');
-  // Modo automático do ML: o 'pendente' sai sozinho, MENOS o de catálogo (o link abre o vencedor da compra, que pode ter outro preço).
-  const pendentesMlAnuncio = (q: ReturnType<typeof base>) => q.in('status', ['pendente']).eq('marketplace', 'mercadolivre').neq('ml_catalog', true);
+  // Modo automático do ML: o 'pendente' sai sozinho, catálogo incluso (7A.7: a conferência do preço é no envio).
+  const pendentesMl = (q: ReturnType<typeof base>) => q.in('status', ['pendente']).eq('marketplace', 'mercadolivre');
   let candidatos: LinhaFila[];
   if (d.soAprovados) {
     candidatos = await buscar(aprovados);
   } else if (d.mlSoAprovado) {
     candidatos = [...(await buscar(aprovados)), ...(await buscar(pendentesOutras))];
   } else {
-    candidatos = [...(await buscar(aprovados)), ...(await buscar(pendentesOutras)), ...(await buscar(pendentesMlAnuncio))];
+    candidatos = [...(await buscar(aprovados)), ...(await buscar(pendentesOutras)), ...(await buscar(pendentesMl))];
   }
   // `excluir`: itens do Mercado Livre que ESTA rodada acabou de coletar. A coleta não envia nada: eles esperam a próxima rodada.
   const elegiveis = candidatos.filter((c) => !d.excluir?.includes(c.id));
@@ -297,41 +297,54 @@ export async function reservarItens(
 }
 
 /**
- * Descarta (status 'pulado') os itens do Mercado Livre do grupo com mais de 24 h na fila, pendentes ou aprovados e ainda fora de
- * rodada. O preço do ML não é rebuscado, então item velho pode sair com desconto que já acabou. Sem isto os de catálogo (que
- * nunca saem sozinhos, nem chegam à checagem da reserva) ficavam para sempre. Devolve quantos descartou. Só mexe no grupo/conta dados.
+ * Descarta (status 'pulado') os ANÚNCIOS ÚNICOS do Mercado Livre do grupo com mais de 24 h na fila, pendentes ou aprovados e ainda
+ * fora de rodada. O preço do anúncio único não é rebuscado (a API oficial não lê anúncio de terceiro), então item velho pode sair
+ * com desconto que já acabou. Catálogo fica de fora (7A.7): é conferido na API antes de cada envio. Devolve quantos descartou.
  */
 export async function expirarMlVelhos(db: Db, contaId: string, groupId: string, agoraMs: number): Promise<number> {
   const corte = new Date(agoraMs - IDADE_MAX_ML_MS).toISOString();
+  const candidatos = checar(
+    await db
+      .from('queue_items')
+      .select('id, marketplace, created_at, ml_catalog, source, external_id, url')
+      .eq('account_id', contaId)
+      .eq('group_id', groupId)
+      .eq('marketplace', 'mercadolivre')
+      .in('status', ['pendente', 'aprovado'])
+      .is('run_id', null)
+      .lt('created_at', corte),
+  ) as { id: string; marketplace: 'mercadolivre'; created_at: string; ml_catalog: boolean | null; source: string; external_id: string; url: string }[];
+  // A regra de quem expira é do core (`mlExpirado`): catálogo do hub fica de fora, é conferido na API a cada envio (7A.7).
+  const ids = candidatos.filter((c) => mlExpirado(c, agoraMs)).map((c) => c.id);
+  if (!ids.length) return 0;
   const r = checar(
     await db
       .from('queue_items')
       .update({ status: 'pulado', error: MOTIVO_ML_EXPIRADO, sending_started_at: null })
       .eq('account_id', contaId)
       .eq('group_id', groupId)
-      .eq('marketplace', 'mercadolivre')
+      .in('id', ids)
       .in('status', ['pendente', 'aprovado'])
       .is('run_id', null)
-      .lt('created_at', corte)
       .select('id'),
   ) as unknown[];
   return r.length;
 }
 
-/** ML pendente/aprovado do grupo, livre e dentro da validade de 24 h (para a nota da rodada: `contarFilaMl`). */
+/** ML pendente/aprovado do grupo, livre e dentro da validade (catálogo sempre; anúncio único 24 h) — para a nota da rodada (`contarFilaMl`). */
 export async function filaMlDoGrupo(db: Db, contaId: string, groupId: string, agoraMs: number): Promise<{ id: string; status: string; ml_catalog: boolean | null }[]> {
-  const corte = new Date(agoraMs - IDADE_MAX_ML_MS).toISOString();
-  return checar(
+  const linhas = checar(
     await db
       .from('queue_items')
-      .select('id, status, ml_catalog')
+      .select('id, status, ml_catalog, created_at, source, external_id, url')
       .eq('account_id', contaId)
       .eq('group_id', groupId)
       .eq('marketplace', 'mercadolivre')
       .in('status', ['pendente', 'aprovado'])
-      .is('run_id', null)
-      .gte('created_at', corte),
-  ) as { id: string; status: string; ml_catalog: boolean | null }[];
+      .is('run_id', null),
+  ) as { id: string; status: string; ml_catalog: boolean | null; created_at: string; source: string; external_id: string; url: string }[];
+  // O que já expirou (`mlExpirado`: anúncio único e catálogo da extensão com mais de 24 h) não conta; catálogo do hub conta sempre.
+  return linhas.filter((l) => !mlExpirado({ ...l, marketplace: 'mercadolivre' }, agoraMs)).map(({ id, status, ml_catalog }) => ({ id, status, ml_catalog }));
 }
 
 /** Devolve o item à fila (não foi enviado nesta rodada: teto, parada, fim da janela). */

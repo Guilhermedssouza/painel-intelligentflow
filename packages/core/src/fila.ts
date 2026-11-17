@@ -4,6 +4,7 @@
 import { aplicarFiltros, type FiltrosGrupo, type MotivoDescarte, type OrigemDesconto } from './filtros';
 import type { LinhaGrupo } from './grupo';
 import { proximaRodada, type ConfigAgenda } from './agenda';
+import { conferivelNaApi } from './catalogoMl';
 import type { Marketplace, Offer } from './types';
 import { renderizar, type Canal, type SaidaTemplate } from './template/motor';
 
@@ -277,14 +278,14 @@ export const IDADE_REBUSCA_MS = 2 * 60 * 60_000;
 /**
  * Anúncio único do ML (`mlCatalog=false`) não tem rebusca: a API oficial com token de aplicação não lê anúncio de terceiro
  * (`GET /items/{id}` dá 403), então o preço do hub dele não é reconferido. Esse item do ML com mais que isso na fila não sai em
- * rodada automática (o dono precisa coletar de novo). ITEM DE CATÁLOGO NÃO expira por idade (17/11/2026): ele é conferido na API
- * antes de CADA envio (`avaliarConferenciaCatalogo`). "Enviar agora" manual não é bloqueado.
+ * rodada automática (o dono precisa coletar de novo). CATÁLOGO DO HUB NÃO expira por idade (17/11/2026): ele é conferido na API
+ * antes de CADA envio (`avaliarConferenciaCatalogo`). Catálogo da extensão (preço lido da página, sem anúncio na API) continua expirando. "Enviar agora" manual não é bloqueado.
  */
 export const IDADE_MAX_ML_MS = 24 * 60 * 60_000;
 
 /** Anúncio único do Mercado Livre velho demais para sair sozinho (desde a entrada na fila). Catálogo nunca expira por idade. */
-export function mlExpirado(item: Pick<LinhaFila, 'marketplace' | 'created_at'> & { ml_catalog?: boolean | null }, agoraMs: number): boolean {
-  if (item.marketplace !== 'mercadolivre' || item.ml_catalog === true) return false;
+export function mlExpirado(item: Pick<LinhaFila, 'marketplace' | 'created_at'> & { ml_catalog?: boolean | null; source?: string | null; external_id?: string | null; url?: string | null }, agoraMs: number): boolean {
+  if (item.marketplace !== 'mercadolivre' || conferivelNaApi(item)) return false;
   const base = new Date(item.created_at).getTime();
   return Number.isFinite(base) && agoraMs - base > IDADE_MAX_ML_MS;
 }

@@ -1,6 +1,6 @@
 // Ajudas dos testes da parte B: adaptador de loja falso (páginas controladas), ofertas, grupo pronto.
 
-import type { Marketplace, Offer } from '@intelligentflow/core';
+import type { AnuncioCatalogoApi, Marketplace, Offer } from '@intelligentflow/core';
 import { grupoNovo } from '@intelligentflow/core';
 import type { Busca, MarketplaceAdapter } from '../src/marketplaces/tipos';
 import { A, B, DESTINO_A, DESTINO_B } from './cenario';
@@ -104,4 +104,35 @@ export async function conectarLoja(
   const campos = loja === 'shopee' ? { app_id: '18300000001', secret: 'SEGREDOFICTICIO0123456789ABCDEF' } : { app_key: '512345', app_secret: 'SEGREDOAEFICTICIO0123456789ABCD', tracking_id: 'meutracking' };
   const r = await pedir(quem, 'POST', `/credentials/${loja}`, { campos });
   if (r.status !== 200) throw new Error(`não conectou ${loja}: ${await r.text()}`);
+}
+
+/**
+ * API oficial do ML falsa (7A.7). Para um produto de catálogo (`/p/MLB…` na url do item da fila) devolve os anúncios com os MESMOS
+ * preços do hub, ou com o `ajustar` do teste (preço diferente, sem preço, anúncio ausente). `chamadas` = ids de produto consultados.
+ */
+export function apiMlDaFila(
+  fila: () => { url?: string; external_id?: string; price_cents?: number; original_price_cents?: number | null }[],
+  ajustar?: (a: AnuncioCatalogoApi, linha: ReturnType<typeof fila>[number]) => AnuncioCatalogoApi | null,
+) {
+  const chamadas: string[] = [];
+  return {
+    chamadas,
+    async precoDoCatalogo(idProduto: string): Promise<AnuncioCatalogoApi[]> {
+      chamadas.push(idProduto);
+      const saida: AnuncioCatalogoApi[] = [];
+      for (const l of fila()) {
+        if (!l.url?.includes(`/p/${idProduto}`) || !l.external_id) continue;
+        const base: AnuncioCatalogoApi = {
+          item_id: l.external_id,
+          price: (l.price_cents ?? 0) / 100,
+          original_price: l.original_price_cents ? l.original_price_cents / 100 : null,
+          currency_id: 'BRL',
+          condition: 'new',
+        };
+        const a = ajustar ? ajustar(base, l) : base;
+        if (a) saida.push(a);
+      }
+      return saida;
+    },
+  };
 }

@@ -5,7 +5,7 @@ import { alvosMl, CATEGORIAS_ML_AUTOMATICAS, palavrasGerais, proximaCategoria } 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { criarAdaptadorMercadoLivre } from '../src/marketplaces/mercadolivre';
 import { A, DESTINO_A, cenario } from './cenario';
-import { corpoGrupo } from './ajudas';
+import { apiMlDaFila, corpoGrupo } from './ajudas';
 import { ML_CERTA, mlFalso } from './mlFalso';
 
 const T0 = Date.parse('2026-10-22T13:00:00-03:00');
@@ -72,7 +72,11 @@ describe('core: alvos e rodízio do ML', () => {
 function montar() {
   let relogio = T0;
   const f = mlFalso();
-  const c = cenario({ sendPhoto: () => ({ message_id: 11 }), sendMessage: () => ({ message_id: 12 }) } as never, { agora: () => relogio, adaptadores: f.adaptadores, esperarRodada: async () => undefined });
+  // API oficial do ML falsa que concorda com o hub (7A.7): o catálogo da fila é conferido nela antes de sair.
+  const bancoRef: { banco?: { linhas(t: string): any[] } } = {};
+  const apiMl = apiMlDaFila(() => bancoRef.banco!.linhas('queue_items'));
+  const c = cenario({ sendPhoto: () => ({ message_id: 11 }), sendMessage: () => ({ message_id: 12 }) } as never, { agora: () => relogio, adaptadores: f.adaptadores, esperarRodada: async () => undefined, apiMl });
+  bancoRef.banco = c.banco;
   const passar = (ms: number) => (relogio += ms);
   const salvar = () => c.pedir(A, 'POST', '/credentials/mercadolivre', { campos: ML_CERTA });
   const grupo = async (extra: Record<string, unknown> = {}) => {
@@ -148,7 +152,7 @@ describe('rodada: coleta espaçada do ML', () => {
     t.passar(10 * H);
     await t.rodar(id);
     expect(t.buscas().length).toBe(aposPrimeira);
-    expect(t.notas((r2 as { runId: string }).runId)).toMatch(/Mercado Livre: não coletei nesta rodada/);
+    expect(t.notas((r2 as { runId: string }).runId)).toMatch(/Mercado Livre: coleta espaçada, próxima (às|em)/);
     expect(r1).toMatchObject({ iniciada: true });
     t.passar(2 * H); // 13 h desde a 1ª coleta
     await t.rodar(id);
@@ -248,15 +252,14 @@ describe('rodada: catálogo do ML (02/11)', () => {
   const descartes = (t: ReturnType<typeof montar>, runId: string) =>
     (t.banco.linhas('automation_runs').find((x) => x.id === runId)!.discards as { chave: string; total: number }[]) ?? [];
 
-  it('ML no automático: catálogo não entra na fila e aparece nos descartes como ml_catalogo; anúncio comum entra', async () => {
+  it('17/11 (7A.7): ML no automático — o catálogo ENTRA na fila (sem descarte ml_catalogo na coleta); o preço é conferido no envio', async () => {
     const t = montar();
     await t.salvar();
     const id = await t.automacao(await t.grupo({ ml_require_approval: false, min_discount: 0 }));
     const r = (await t.rodar(id)) as { runId: string };
     const coletados = t.fila().filter((i) => i.source === 'automacao');
-    expect(coletados.length).toBeGreaterThan(0);
-    expect(coletados.some((i) => i.ml_catalog === true)).toBe(false);
-    expect(descartes(t, r.runId).find((d) => d.chave === 'ml_catalogo')?.total).toBeGreaterThan(0);
+    expect(coletados.some((i) => i.ml_catalog === true)).toBe(true);
+    expect(descartes(t, r.runId).find((d) => d.chave === 'ml_catalogo')).toBeUndefined();
   });
 
   it('ML no semi-automático: catálogo continua entrando (vai para aprovação)', async () => {
@@ -278,9 +281,8 @@ describe('rodada: nota do Mercado Livre quando nenhum ML sai (02/11)', () => {
     expect(t.notas(r1.runId)).toMatch(/Mercado Livre: \d+ entraram na fila nesta coleta/);
     t.passar(3 * H);
     const r2 = (await t.rodar(id)) as { runId: string };
-    expect(t.notas(r2.runId)).toMatch(/não coletei nesta rodada/);
+    expect(t.notas(r2.runId)).toMatch(/coleta espaçada, próxima (às|em)/);
     expect(t.notas(r2.runId)).toMatch(/aguardando aprovação na Fila/);
-    expect(t.notas(r2.runId)).toMatch(/são de catálogo|é de catálogo/);
   });
 
   it('coleta vazia e fila vazia: diz as duas coisas (antes a rodada ficava com notes = [])', async () => {

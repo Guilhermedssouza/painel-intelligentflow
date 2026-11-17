@@ -47,6 +47,18 @@ export function idProdutoCatalogoDaUrl(url: string | null | undefined): string |
   return /^\/(?:[^/]+\/)?p\/(MLB\d{1,15})(?:\/|$)/.exec(caminho)?.[1] ?? null;
 }
 
+/**
+ * Item de catálogo cujo preço foi lido da PRÓPRIA página do catálogo pela extensão do Chrome (`source: 'extensao'`): o `external_id`
+ * é o id do PRODUTO (não o de um anúncio) e o preço é o que o dono viu no navegador. A API não tem anúncio com esse id, então
+ * não há o que conferir; vale o caminho de antes (com a validade de 24 h). Item que veio do hub nunca cai aqui: o id dele é o do anúncio.
+ */
+export function precoLidoNaPaginaDoCatalogo(i: { marketplace?: string | null; ml_catalog?: boolean | null; source?: string | null; external_id?: string | null; url?: string | null }): boolean {
+  return ehCatalogoMl(i) && i.source === 'extensao' && !!i.external_id && i.external_id === idProdutoCatalogoDaUrl(i.url);
+}
+
+/** O preço deste item é conferido na API antes de cada envio (catálogo vindo do hub)? Esses itens não expiram por idade. */
+export const conferivelNaApi = (i: Parameters<typeof precoLidoNaPaginaDoCatalogo>[0]): boolean => ehCatalogoMl(i) && !precoLidoNaPaginaDoCatalogo(i);
+
 const fmt = (c: number) => `R$ ${(c / 100).toFixed(2).replace('.', ',')}`;
 
 export type ResultadoConferenciaCatalogo =
