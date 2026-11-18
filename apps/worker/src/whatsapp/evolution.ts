@@ -249,7 +249,8 @@ export function criarApiEvolution(opcoes: { url: string; apiKey: string; fetchFn
     },
 
     async enviarImagem(nome, numero, imagem) {
-      const ext = /\.(png|webp|gif)(?:[?#]|$)/i.exec(imagem.url)?.[1]?.toLowerCase() ?? 'jpg';
+      const url = urlDeImagemParaWhatsapp(imagem.url);
+      const ext = /\.(png|webp|gif)(?:[?#]|$)/i.exec(url)?.[1]?.toLowerCase() ?? 'jpg';
       const mimetype = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
       const r = await chamar<{ key?: { id?: unknown } }>(
         'POST',
@@ -258,7 +259,7 @@ export function criarApiEvolution(opcoes: { url: string; apiKey: string; fetchFn
           number: numero,
           mediatype: 'image',
           mimetype,
-          media: imagem.url,
+          media: url,
           fileName: `oferta.${ext}`,
           ...(imagem.legenda ? { caption: imagem.legenda } : {}),
         },
@@ -267,6 +268,25 @@ export function criarApiEvolution(opcoes: { url: string; apiKey: string; fetchFn
       return { id: typeof r?.key?.id === 'string' ? r.key.id : null };
     },
   };
+}
+
+/**
+ * O WhatsApp não exibe `.webp` como foto (esse formato é o da figurinha): a Evolution aceita o envio, devolve o id e a
+ * mensagem não chega. As fotos do Mercado Livre são todas `-F.webp`, e só elas falhavam no WhatsApp (18/11/2026).
+ * O mesmo endereço com `.jpg` é servido pelo ML (verificado na VPS em 18/11/2026: HTTP 200, image/jpeg).
+ * Só troca em domínio mlstatic.com; o Telegram segue com a URL original.
+ */
+export function urlDeImagemParaWhatsapp(url: string): string {
+  try {
+    const u = new URL(url);
+    if (u.protocol === 'https:' && /(^|\.)mlstatic\.com$/i.test(u.hostname) && /\.webp$/i.test(u.pathname)) {
+      u.pathname = u.pathname.replace(/\.webp$/i, '.jpg');
+      return u.toString();
+    }
+  } catch {
+    // URL inválida: segue como veio, a Evolution devolve o erro de sempre.
+  }
+  return url;
 }
 
 /** Mensagem para o painel (pt-BR) a partir do erro da Evolution. */
