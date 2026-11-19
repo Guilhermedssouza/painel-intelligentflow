@@ -1216,3 +1216,19 @@ Pedido do dono (19/11): escolher categoria por NOME (não por código MLB), ter 
 - **Amazon:** sem mudança (o seletor de categoria já existe; o adaptador de busca da Amazon ainda não existe).
 - Aviso na tela quando o grupo não tem nenhuma loja marcada.
 - NÃO provado: a qualidade da busca por palavras como "tv" e "organizador" nessas lojas; o painel (web) não tem teste automatizado.
+
+## Fase 9B.2 — Envio de imagem na Página Ponte (19/11/2026; código e testes; falta aplicar a migration e ver ao vivo)
+
+Pedido do dono (19/11): o cliente **não pode ter que hospedar a imagem** da Ponte (antes só havia o campo de link `https`). Agora o painel envia o arquivo.
+
+- **Caminho:** navegador → `POST /imagens-ponte` (corpo = bytes) → worker confere → Supabase Storage (bucket público `bridge-images`) → devolve a URL pública, que preenche `image_url`. O navegador **nunca** escreve no Storage: não há policy de insert/update/delete em `storage.objects` (migration 0037); só o worker (service_role) escreve. Mesmo padrão do resto da Ponte (regra 8).
+- **Conferência no worker** (`packages/core/src/imagemPonte.ts`, puro e testado): tipo pelos **bytes** (PNG, JPEG, WebP; o Content-Type e a extensão mandados não valem), até 1 MB, SVG/GIF/HTML recusados (SVG pode ter script). O bucket repete os limites (1 MB, 3 tipos) como segunda trava.
+- **Caminho no bucket:** `<conta>/<uuid>.<ext>`, nome único, cache de 1 ano.
+- **Cota:** 30 imagens por conta (`MAX_IMAGENS_POR_CONTA`). Ao chegar no limite, o worker apaga as mais antigas que **nenhuma página usa** (enviadas e abandonadas); se todas estiverem em uso, responde 409.
+- **Limpeza:** trocar/remover a imagem ou excluir a página apaga o arquivo antigo, **só se** for do nosso Storage, estiver na pasta **da própria conta** (`caminhoDaUrlDaConta`) e nenhuma outra página da conta o usar. Link de fora nunca é tocado; colar a URL da imagem de outra conta não deixa apagá-la. Falha ao apagar não derruba a edição.
+- **Plano:** `/imagens-ponte` é do recurso `paginas_ponte` (`recursoDaRota`), como `/paginas-ponte`.
+- **Limite de corpo:** o worker aceita 64 KB em tudo, exceto nesta rota (1 MB + folga).
+- **Painel:** botão "Enviar imagem / Trocar / Remover"; foto maior que 1 MB é reduzida no navegador (até 1600 px, JPEG, qualidade decrescente) antes do envio. O campo de link continua, escondido em "Prefere usar um link de imagem?".
+- **Testes:** core 864 e worker 1116 passando (14 novos no worker, 9 no core); typecheck dos 4 pacotes ok.
+- **NÃO provado:** nada rodou ao vivo (Storage real, CORS do envio binário, redução de imagem no navegador). O painel (web) não tem teste automatizado: a redução com canvas só foi checada por typecheck e build.
+- **Deploy:** 1. aplicar `0037_bucket_imagens_ponte.sql`; 2. atualizar o worker (a rota só existe depois); 3. subir o ZIP do painel.

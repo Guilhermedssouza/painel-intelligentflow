@@ -10,6 +10,7 @@ import { criarBaixarImagem } from './envio/imagem';
 import { iniciarRecuperacao } from './fila/recuperar';
 import { criarClienteTelegram, criarUploadFotoTelegram } from './telegram/api';
 import { criarApiEvolution } from './whatsapp/evolution';
+import { criarArmazenamentoSupabase } from './links/armazenamento';
 
 let config: Config;
 try {
@@ -43,6 +44,7 @@ const depsApp: Deps = {
   evolution: config.evolution ? criarApiEvolution(config.evolution) : undefined,
   urlWebhookWa: config.urlWebhookWa,
   linksHost: config.linksHost,
+  armazenamentoImagens: criarArmazenamentoSupabase(supabase, config.supabaseUrl),
   chaveLicenca: config.licencaChave,
   intervaloColetaMlMs: config.mlColetaIntervaloHoras * 3_600_000,
   apiMl: criarClienteApiMl({ credencial: config.meliApi }),

@@ -45,3 +45,26 @@ export async function chamarWorker<T = object>(caminho: string, corpo?: unknown,
     return { ok: false, erro: 'Não consegui falar com o worker. Ele está no ar? Tente de novo em instantes.' };
   }
 }
+
+/**
+ * Envia a imagem da Página Ponte (corpo = os bytes). O worker confere o tipo real e o limite e devolve a URL pública.
+ * Nunca lança: erro de rede vira { ok: false, erro }.
+ */
+export async function enviarImagemPonte(imagem: Blob): Promise<RespostaWorker<{ url: string }>> {
+  if (!base) return { ok: false, erro: 'O endereço do worker (VITE_WORKER_URL) não está configurado no painel.' };
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) return { ok: false, erro: 'Sua sessão expirou. Entre de novo.' };
+  try {
+    const r = await fetch(`${base}/imagens-ponte`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream' },
+      body: imagem,
+    });
+    const json = (await r.json().catch(() => null)) as RespostaWorker<{ url: string }> | null;
+    if (json && typeof json.ok === 'boolean') return json;
+    return { ok: false, erro: `O worker respondeu de um jeito inesperado (HTTP ${r.status}).` };
+  } catch {
+    return { ok: false, erro: 'Não consegui falar com o worker. Ele está no ar? Tente de novo em instantes.' };
+  }
+}
