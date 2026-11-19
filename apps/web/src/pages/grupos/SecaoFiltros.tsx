@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CATALOGO_CATEGORIAS_ML, CATEGORIAS_AMAZON, FILTROS_RECOMENDADOS, MAX_CATEGORIAS_ML, PLACEHOLDER_KEYWORDS_BLOQUEADAS, SELO_GRUPO_GERAL, temLojaComVendas, type CategoriaMl, type Marketplace, type TipoPromocaoMl } from '@intelligentflow/core';
+import { CATALOGO_CATEGORIAS_ML, CATEGORIAS_AMAZON, FILTROS_RECOMENDADOS, MAX_CATEGORIAS_ML, MAX_TEMAS_POR_GRUPO, TEMAS_PALAVRAS, alternarTema, palavrasDoCampo, temaMarcado, PLACEHOLDER_KEYWORDS_BLOQUEADAS, SELO_GRUPO_GERAL, temLojaComVendas, type CategoriaMl, type Marketplace, type TipoPromocaoMl } from '@intelligentflow/core';
 import { BookOpen, ChevronDown, Lock, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -22,7 +22,13 @@ function Campo({ id, rotulo, ajuda, children }: { id: string; rotulo: string; aj
 /** Bloco do Mercado Livre: só aparece com a loja no grupo (ainda não dá para selecionar: Fase 7). Não chama a API do ML. */
 function BlocoMercadoLivre({ f, set }: { f: EstadoForm; set: (p: Partial<EstadoForm>) => void }) {
   return (
-    <div className="space-y-3 rounded-lg border p-3">
+    <div className="space-y-3 rounded-lg border-2 border-brand-cyan/50 bg-brand-cyan/5 p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="rounded-full bg-brand-cyan/20 px-2 py-0.5 text-xs font-medium">Mercado Livre</span>
+        <p className="text-xs text-muted-foreground">
+          Diferente das outras lojas: aqui você escolhe <strong>categorias oficiais</strong> (não palavras), e a coleta tem limite próprio de chamadas para proteger sua conta de afiliado.
+        </p>
+      </div>
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-3">
           <div>
@@ -123,6 +129,36 @@ function BlocoCategoriasMl({ f, set }: { f: EstadoForm; set: (p: Partial<EstadoF
           </details>
         </>
       )}
+    </div>
+  );
+}
+
+/** Shopee e AliExpress buscam por PALAVRA: o tema é uma palavra pronta que vai para as "Keywords obrigatórias" (que são também as palavras buscadas). */
+function BlocoTemas({ f, set, lojas }: { f: EstadoForm; set: (p: Partial<EstadoForm>) => void; lojas: string }) {
+  const total = palavrasDoCampo(f.keywords_required).length;
+  return (
+    <div className="space-y-3 rounded-lg border p-3">
+      <div>
+        <p className="text-sm font-medium">Temas ({lojas})</p>
+        <p className="text-xs text-muted-foreground">
+          Essas lojas buscam por palavra, não por categoria. Marque os temas que você quer (até {MAX_TEMAS_POR_GRUPO}); cada um vira uma palavra de busca. Nada marcado = grupo geral (mais vendidos, ou um tema por rodada na AliExpress).
+        </p>
+      </div>
+      <div className="grid gap-1.5 sm:grid-cols-2" role="group" aria-label={`Temas ${lojas}`}>
+        {TEMAS_PALAVRAS.map((t) => {
+          const on = temaMarcado(f.keywords_required, t.palavra);
+          const cheio = !on && total >= MAX_TEMAS_POR_GRUPO;
+          return (
+            <label key={t.palavra} className={`flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm ${on ? 'border-brand-cyan/60 bg-brand-cyan/10' : ''} ${cheio ? 'opacity-50' : 'cursor-pointer'}`}>
+              <input type="checkbox" checked={on} disabled={cheio} onChange={() => set({ keywords_required: alternarTema(f.keywords_required, t.palavra) })} />
+              <span>{t.nome}</span>
+            </label>
+          );
+        })}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {total === 0 ? 'Nenhum tema marcado: vale o modo geral.' : `${total} de ${MAX_TEMAS_POR_GRUPO} palavra(s) de busca.`} Palavras próprias entram no campo "Keywords obrigatórias" abaixo.
+      </p>
     </div>
   );
 }
@@ -277,10 +313,11 @@ export function SecaoFiltros({
 
           {temLoja('mercadolivre') && <BlocoMercadoLivre f={f} set={set} />}
           {temLoja('amazon') && <BlocoAmazon f={f} set={set} />}
-          {temShopee && (
-            <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
-              <strong>Shopee:</strong> a busca é só por palavra-chave (as "Keywords obrigatórias" abaixo). A escolha por categoria chega quando confirmarmos a origem dos ids de categoria com a conta real.
-            </p>
+          {(temShopee || temLoja('aliexpress')) && (
+            <BlocoTemas f={f} set={set} lojas={[temShopee ? 'Shopee' : '', temLoja('aliexpress') ? 'AliExpress' : ''].filter(Boolean).join(' e ')} />
+          )}
+          {f.marketplaces.length === 0 && (
+            <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">Marque as lojas do grupo na seção acima: as categorias e os temas de cada loja aparecem aqui.</p>
           )}
 
           <Campo
