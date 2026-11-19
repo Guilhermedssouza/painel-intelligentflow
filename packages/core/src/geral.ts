@@ -85,9 +85,13 @@ export function alvosMlDaColeta(categorias: readonly CategoriaMl[] | null | unde
  * (`categoriaMl`, do rodízio de `alvosMl`) ou, sem categoria, só mais vendidos. AliExpress: a categoria da vez.
  * Outras lojas ainda não têm modo geral (Fases 6 e 7): lista vazia.
  */
-export function palavrasGerais(m: Marketplace, categoriaAliExpress: string, categoriaMl?: string): { palavra: string; origem: string; categoria?: string }[] {
+export function palavrasGerais(m: Marketplace, categoriaAliExpress: string, categoriaMl?: string | readonly string[]): { palavra: string; origem: string; categoria?: string }[] {
   if (m === 'shopee') return [{ palavra: '', origem: ORIGEM_GERAL_SHOPEE }];
-  if (m === 'mercadolivre') return categoriaMl ? [{ palavra: '', origem: categoriaMl, categoria: categoriaMl }] : [{ palavra: '', origem: ORIGEM_GERAL_MERCADOLIVRE }];
+  if (m === 'mercadolivre') {
+    // Uma categoria ou várias (a coleta visita cada uma com UMA página: mesma quantidade de chamadas, mais variedade).
+    const lista = (typeof categoriaMl === 'string' ? [categoriaMl] : [...(categoriaMl ?? [])]).filter(Boolean);
+    return lista.length ? lista.map((c) => ({ palavra: '', origem: c, categoria: c })) : [{ palavra: '', origem: ORIGEM_GERAL_MERCADOLIVRE }];
+  }
   if (m === 'aliexpress') return [{ palavra: categoriaAliExpress, origem: categoriaAliExpress }];
   return [];
 }

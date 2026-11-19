@@ -119,8 +119,10 @@ describe('validarGrupo (servidor e painel)', () => {
     const c = ctx({ marketplacesConectados: ['mercadolivre', 'amazon', 'shopee'] });
     expect(erros(valido({ marketplaces: ['mercadolivre'], ml_categories: [{ id: 'MLB1051', subs: ['MLB1055'] }] }), c)).toEqual([]);
     expect(erros(valido({ marketplaces: ['mercadolivre'], ml_categories: [{ id: 'xx', subs: [] }] }), c).join(' ')).toMatch(/Mercado Livre/);
-    const quatro = ['MLB1', 'MLB2', 'MLB3', 'MLB4'].map((id) => ({ id, subs: [] }));
-    expect(erros(valido({ marketplaces: ['mercadolivre'], ml_categories: quatro }), c).join(' ')).toMatch(/até 3/);
+    const onze = Array.from({ length: 11 }, (_, i) => ({ id: `MLB${i + 1}`, subs: [] }));
+    expect(erros(valido({ marketplaces: ['mercadolivre'], ml_categories: onze }), c).join(' ')).toMatch(/até 10/);
+    const dez = onze.slice(0, 10);
+    expect(erros(valido({ marketplaces: ['mercadolivre'], ml_categories: dez }), c)).toEqual([]);
     expect(erros(valido({ marketplaces: ['amazon'], amazon_category: '999' }), c).join(' ')).toMatch(/Amazon/);
     // loja desligada no grupo: o campo continua sendo validado (lixo é erro) em vez de ser jogado fora em silêncio
     expect(erros(valido({ marketplaces: ['shopee'], ml_categories: 'lixo' }), c).join(' ')).toMatch(/Mercado Livre/);

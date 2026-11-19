@@ -62,6 +62,8 @@ export interface EntradaBusca {
   categoriaAliExpress?: string;
   /** Modo geral: categoria (ou subcategoria) do Mercado Livre desta busca (rodízio de `alvosMl`). Ausente = mais vendidos geral. */
   categoriaMl?: string;
+  /** Mercado Livre, modo geral: categorias desta coleta (cada uma com 1 página). Tem prioridade sobre `categoriaMl`. */
+  categoriasMl?: string[];
   agora: Date;
 }
 
@@ -112,7 +114,7 @@ export function buscasDaLoja(
   grupo: Pick<LinhaGrupo, 'keywords_required'>,
   m: Marketplace,
   categoriaAliExpress?: string,
-  categoriaMl?: string,
+  categoriaMl?: string | readonly string[],
 ): { palavra: string; origem: string; categoria?: string }[] {
   if (ehGrupoGeral(grupo)) return palavrasGerais(m, categoriaAliExpress ?? proximaCategoria(null), categoriaMl);
   return palavrasDeBusca(grupo).map((p) => ({ palavra: p, origem: normalizarTexto(p) }));
@@ -136,7 +138,7 @@ async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Pro
     });
   const resultado: ResultadoLoja = { marketplace: loja.marketplace, vieram: 0, aceitas: [], descartes: [], avisos: [] };
 
-  const buscas = buscasDaLoja(grupo, loja.marketplace, e.categoriaAliExpress, e.categoriaMl);
+  const buscas = buscasDaLoja(grupo, loja.marketplace, e.categoriaAliExpress, e.categoriasMl?.length ? e.categoriasMl : e.categoriaMl);
   if (!buscas.length) {
     resultado.erro = ehGrupoGeral(grupo)
       ? 'Esta loja ainda não tem modo geral. Preencha "Keywords obrigatórias" no grupo.'
@@ -157,8 +159,10 @@ async function buscarLoja(e: EntradaBusca, loja: LojaDaBusca, meta: number): Pro
   const maxChamadas = loja.marketplace === 'mercadolivre' ? MAX_PAGINAS_ML : MAX_CHAMADAS_POR_LOJA;
   // Uma palavra só (modo geral ou grupo de nicho de 1 palavra) e nenhuma aprovada até a 3ª página: vai mais fundo.
   const podeAprofundar = loja.marketplace !== 'mercadolivre' && buscas.length === 1;
+  // Mercado Livre com mais de uma categoria na coleta: 1 página de cada (as mesmas 2 chamadas, em vez de 2 páginas da mesma categoria).
+  const paginasPorBusca = loja.marketplace === 'mercadolivre' && buscas.length > 1 ? 1 : MAX_PAGINAS;
   busca: for (const { palavra, origem, categoria } of buscas) {
-    for (let pagina = 1; pagina <= MAX_PAGINAS || (podeAprofundar && aprovadas === 0 && pagina <= MAX_PAGINAS_SEM_APROVADA); pagina++) {
+    for (let pagina = 1; pagina <= paginasPorBusca || (podeAprofundar && aprovadas === 0 && pagina <= MAX_PAGINAS_SEM_APROVADA); pagina++) {
       if (chamadas >= maxChamadas) break busca;
       chamadas++;
       let pagina_: Offer[];

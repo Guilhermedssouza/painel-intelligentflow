@@ -13,6 +13,9 @@ export type ModoGrupo = 'manual' | 'automatico';
 export type ModoImagem = 'foto' | 'card' | 'nenhuma';
 export type TipoPromocaoMl = 'todas' | 'relampago' | 'do_dia';
 
+/** Teto de categorias por grupo. Não aumenta as chamadas ao ML: a coleta tem teto próprio (2 chamadas), qualquer que seja a lista. */
+export const MAX_CATEGORIAS_ML = 10;
+
 export interface CategoriaMl {
   id: string;
   subs: string[];
@@ -350,7 +353,7 @@ export function validarGrupo(entrada: unknown, ctx: ContextoValidacaoGrupo): Res
   if (e.ml_categories !== undefined) {
     const ok =
       Array.isArray(e.ml_categories) &&
-      e.ml_categories.length <= 3 &&
+      e.ml_categories.length <= MAX_CATEGORIAS_ML &&
       e.ml_categories.every(
         (c) =>
           ehObjeto(c) &&
@@ -360,7 +363,7 @@ export function validarGrupo(entrada: unknown, ctx: ContextoValidacaoGrupo): Res
           c.subs.length <= 5 &&
           c.subs.every((s) => typeof s === 'string' && /^MLB\d{1,10}$/.test(s)),
       );
-    if (!ok) erros.push('Categorias do Mercado Livre: até 3 categorias, com até 5 subcategorias cada (ex.: MLB1051).');
+    if (!ok) erros.push(`Categorias do Mercado Livre: até ${MAX_CATEGORIAS_ML} categorias, com até 5 subcategorias cada (ex.: MLB1051).`);
     else ml_categories = (e.ml_categories as CategoriaMl[]).map((c) => ({ id: c.id, subs: [...new Set(c.subs)] }));
   }
   const ml_promotion_type = e.ml_promotion_type === undefined ? base.ml_promotion_type : e.ml_promotion_type;
