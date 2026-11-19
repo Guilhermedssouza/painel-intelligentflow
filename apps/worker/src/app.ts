@@ -1,3 +1,4 @@
+import { MAX_IMAGEM_BYTES } from '@intelligentflow/core';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
@@ -19,6 +20,7 @@ import { rotasMonitoramento } from './monitoramento/rotas';
 import { rotasLinks } from './links/rotas';
 import { rotasRedirect } from './links/redirect';
 import { rotasPaginasPonte } from './links/rotasPaginas';
+import type { ArmazenamentoImagens } from './links/armazenamento';
 import type { FerramentasImagem } from './telegram/envio';
 import { criarAdaptadores, type Adaptadores } from './marketplaces/registro';
 import type { ClienteApiMl } from './marketplaces/apiMl';
@@ -84,6 +86,8 @@ export interface Deps {
   /** Rede e prazo do link curto do Disparar (o teste troca; padrão: fetch e 5 s). */
   fetchLinkCurto?: typeof fetch;
   prazoLinkCurtoMs?: number;
+  /** Storage das imagens das Páginas Ponte. Sem ele, o envio de imagem responde 503 (o campo de link continua valendo). */
+  armazenamentoImagens?: ArmazenamentoImagens;
   /** Host público do redirecionador de links (LINKS_HOST, ex.: go.intelligentflow.app.br). Sem ele, o redirecionador fica desligado. */
   linksHost?: string;
   /** Cliques por IP por minuto no redirecionador (padrão 60; o teste baixa). */
@@ -154,7 +158,13 @@ export function criarApp(deps: Deps): Hono {
   }
 
   app.use('*', secureHeaders());
-  app.use('*', bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.json({ ok: false, erro: 'Requisição grande demais.' }, 413) }));
+  // 64 KB para tudo, menos o envio de imagem da Página Ponte (até 1 MB + folga; a rota dá a mensagem certa para o que passar do limite).
+  app.use('*', (c, next) =>
+    bodyLimit({
+      maxSize: c.req.path === '/imagens-ponte' ? MAX_IMAGEM_BYTES + 1024 : 64 * 1024,
+      onError: (ctx) => ctx.json({ ok: false, erro: 'Requisição grande demais.' }, 413),
+    })(c, next),
+  );
 
   app.get('/health', (c) => {
     c.header('cache-control', 'no-store');
@@ -239,7 +249,7 @@ export function criarApp(deps: Deps): Hono {
   painel.route('/', rotasAutomacoes({ db: deps.db, agora, servico, segundoPlano }));
   painel.route('/', rotasHistorico({ db: deps.db }));
   painel.route('/', rotasLinks({ db: deps.db, agora, linksHost: deps.linksHost }));
-  painel.route('/', rotasPaginasPonte({ db: deps.db, agora }));
+  painel.route('/', rotasPaginasPonte({ db: deps.db, agora, armazenamento: deps.armazenamentoImagens }));
   painel.route('/', rotasMonitoramento({ db: deps.db, agora }));
   painel.route('/', rotasCampanhas({ db: deps.db, agora }));
   painel.route('/', rotasAssinatura({ db: deps.db, chaveLicenca: deps.chaveLicenca, agora, limites: limitesLicenca }));

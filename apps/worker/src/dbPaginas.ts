@@ -35,6 +35,12 @@ export async function listarPaginas(db: Db, contaId: string): Promise<(LinhaPagi
   return paginas.map((p) => ({ ...p, links_em_uso: uso.get(p.id) ?? 0 }));
 }
 
+/** Imagens que as páginas da conta usam hoje (para não apagar do Storage uma imagem ainda em uso). */
+export async function imagensEmUso(db: Db, contaId: string): Promise<Set<string>> {
+  const linhas = checar(await db.from('bridge_pages').select('image_url').eq('account_id', contaId).limit(MAX_PAGINAS_POR_CONTA)) as { image_url: string | null }[];
+  return new Set(linhas.map((l) => l.image_url).filter((u): u is string => !!u));
+}
+
 export async function contarPaginas(db: Db, contaId: string): Promise<number> {
   const r = await db.from('bridge_pages').select('id', { count: 'exact', head: true }).eq('account_id', contaId);
   checar(r);

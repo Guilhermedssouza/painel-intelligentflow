@@ -72,6 +72,7 @@ describe('recursos', () => {
     expect(recursoDaRota('DELETE', '/links/abc')).toBeNull();
     expect(recursoDaRota('POST', '/paginas-ponte')).toBe('paginas_ponte');
     expect(recursoDaRota('POST', '/paginas-ponte/abc')).toBe('paginas_ponte');
+    expect(recursoDaRota('POST', '/imagens-ponte')).toBe('paginas_ponte');
     expect(recursoDaRota('POST', '/groups')).toBeNull();
   });
 });

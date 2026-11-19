@@ -21,6 +21,7 @@ export * from './urlProduto';
 export * from './avisos';
 export * from './links';
 export * from './paginaPonte';
+export * from './imagemPonte';
 export * from './suporte';
 export * from './ajudaMarkdown';
 export * from './admin';

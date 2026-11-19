@@ -4,6 +4,7 @@ import type { ClienteApiMl } from '../src/marketplaces/apiMl';
 import { randomBytes } from 'node:crypto';
 import type { AdminAuth } from '../src/admin/auth';
 import { criarApp, criarServicoDoApp, type Deps } from '../src/app';
+import type { ArmazenamentoImagens } from '../src/links/armazenamento';
 import { cifrar, paraBytea } from '../src/cripto';
 import { contextoToken } from '../src/telegram/rotas';
 import { hashSegredo } from '../src/telegram/segredo';
@@ -48,6 +49,7 @@ export function cenario(
     fetchLinkCurto?: typeof fetch;
     prazoLinkCurtoMs?: number;
     linksHost?: string;
+    armazenamentoImagens?: ArmazenamentoImagens;
     limiteCliquesPorMinuto?: number;
     /** Supabase Auth falso da administração (ver admin.test.ts). */
     admin?: AdminAuth;
@@ -135,6 +137,7 @@ export function cenario(
     fetchLinkCurto: opcoes.fetchLinkCurto,
     prazoLinkCurtoMs: opcoes.prazoLinkCurtoMs,
     linksHost: opcoes.linksHost,
+    armazenamentoImagens: opcoes.armazenamentoImagens,
     limiteCliquesPorMinuto: opcoes.limiteCliquesPorMinuto,
     estadoAgendador: opcoes.estadoAgendador,
     chaveLicenca: opcoes.chaveLicenca === null ? undefined : (opcoes.chaveLicenca ?? CHAVE_LICENCA_TESTE),

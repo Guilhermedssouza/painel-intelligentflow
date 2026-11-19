@@ -9,8 +9,8 @@ import {
   validarPaginaPonte,
   type TemaPonte,
 } from '@intelligentflow/core';
-import { Loader2, PanelsTopLeft, Pencil, Plus, Trash2 } from 'lucide-react';
-import { useCallback, useMemo, useState } from 'react';
+import { ImagePlus, Loader2, PanelsTopLeft, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Bloqueado } from '@/components/Bloqueado';
 import { Carregando } from '@/components/Carregando';
 import { Confirmar } from '@/components/Confirmar';
@@ -23,7 +23,8 @@ import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useConsulta } from '@/lib/useConsulta';
-import { chamarWorker, workerNaoConfigurado } from '@/lib/worker';
+import { prepararImagem } from '@/lib/imagem';
+import { chamarWorker, enviarImagemPonte, workerNaoConfigurado } from '@/lib/worker';
 
 export interface PaginaPonteLinha {
   id: string;
@@ -55,6 +56,24 @@ function Formulario({ pagina, aoFechar, aoSalvar }: { pagina: PaginaPonteLinha |
   const [ga, setGa] = useState(pagina?.ga_id ?? '');
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [enviandoImagem, setEnviandoImagem] = useState(false);
+  const [erroImagem, setErroImagem] = useState<string | null>(null);
+  const seletor = useRef<HTMLInputElement>(null);
+
+  async function escolherImagem(arquivo: File | undefined) {
+    if (!arquivo) return;
+    setErroImagem(null);
+    setEnviandoImagem(true);
+    const pronta = await prepararImagem(arquivo);
+    if (!pronta.ok) {
+      setEnviandoImagem(false);
+      return setErroImagem(pronta.erro);
+    }
+    const r = await enviarImagemPonte(pronta.blob);
+    setEnviandoImagem(false);
+    if (!r.ok) return setErroImagem(r.erro);
+    setImagem(r.url);
+  }
 
   const corpo = { title: titulo, body: texto, button_text: botao, image_url: imagem, theme: tema, meta_pixel_id: pixel, ga_id: ga };
 
@@ -105,9 +124,28 @@ function Formulario({ pagina, aoFechar, aoSalvar }: { pagina: PaginaPonteLinha |
             <Input id="pp-botao" value={botao} maxLength={MAX_BOTAO_PONTE} onChange={(e) => setBotao(e.target.value)} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="pp-imagem">Imagem (opcional)</Label>
-            <Input id="pp-imagem" value={imagem} maxLength={500} placeholder="https://… (link de uma imagem já hospedada)" onChange={(e) => setImagem(e.target.value)} />
-            <p className="text-xs text-muted-foreground">Ainda não há envio de arquivo: cole o link https de uma imagem. Ela também aparece na prévia do WhatsApp e do Telegram.</p>
+            <Label>Imagem (opcional)</Label>
+            <input ref={seletor} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => { void escolherImagem(e.target.files?.[0]); e.target.value = ''; }} />
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="outline" size="sm" disabled={enviandoImagem} onClick={() => seletor.current?.click()}>
+                {enviandoImagem ? <Loader2 className="animate-spin" /> : <ImagePlus />} {imagem ? 'Trocar imagem' : 'Enviar imagem'}
+              </Button>
+              {imagem && !enviandoImagem && (
+                <Button type="button" variant="ghost" size="sm" onClick={() => { setImagem(''); setErroImagem(null); }}>
+                  <X /> Remover
+                </Button>
+              )}
+            </div>
+            {erroImagem && (
+              <p role="alert" className="text-xs text-destructive">
+                {erroImagem}
+              </p>
+            )}
+            <p className="text-xs text-muted-foreground">PNG, JPG ou WebP, até 1 MB (imagem maior é reduzida sozinha). Tamanho ideal: 1200 × 630. Ela também aparece na prévia do WhatsApp e do Telegram.</p>
+            <details className="text-xs text-muted-foreground">
+              <summary className="cursor-pointer">Prefere usar um link de imagem?</summary>
+              <Input id="pp-imagem" className="mt-1.5" value={imagem} maxLength={500} placeholder="https://… (link de uma imagem já hospedada)" onChange={(e) => setImagem(e.target.value)} />
+            </details>
           </div>
           <div className="space-y-1.5">
             <Label>Cores</Label>
