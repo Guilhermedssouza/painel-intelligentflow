@@ -1,5 +1,6 @@
-import { CATEGORIAS_AMAZON, PLACEHOLDER_KEYWORDS_BLOQUEADAS, SELO_GRUPO_GERAL, temLojaComVendas, type CategoriaMl, type Marketplace, type TipoPromocaoMl } from '@intelligentflow/core';
-import { BookOpen, ChevronDown, Lock, Plus, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { CATALOGO_CATEGORIAS_ML, CATEGORIAS_AMAZON, FILTROS_RECOMENDADOS, MAX_CATEGORIAS_ML, PLACEHOLDER_KEYWORDS_BLOQUEADAS, SELO_GRUPO_GERAL, temLojaComVendas, type CategoriaMl, type Marketplace, type TipoPromocaoMl } from '@intelligentflow/core';
+import { BookOpen, ChevronDown, Lock, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -20,8 +21,6 @@ function Campo({ id, rotulo, ajuda, children }: { id: string; rotulo: string; aj
 
 /** Bloco do Mercado Livre: só aparece com a loja no grupo (ainda não dá para selecionar: Fase 7). Não chama a API do ML. */
 function BlocoMercadoLivre({ f, set }: { f: EstadoForm; set: (p: Partial<EstadoForm>) => void }) {
-  const cats = f.ml_categories;
-  const mudar = (i: number, c: CategoriaMl) => set({ ml_categories: cats.map((x, j) => (i === j ? c : x)) });
   return (
     <div className="space-y-3 rounded-lg border p-3">
       <div className="space-y-2">
@@ -42,37 +41,88 @@ function BlocoMercadoLivre({ f, set }: { f: EstadoForm; set: (p: Partial<EstadoF
           <p className="text-xs text-muted-foreground">O preço vem do marketplace e pode diferir do que aparece na página do produto.</p>
         )}
       </div>
-      <div>
-        <p className="text-sm font-medium">Categorias e Subcategorias do Mercado Livre</p>
-        <p className="text-xs text-muted-foreground">Até 3 categorias principais, até 5 subcategorias cada. O robô alterna entre elas a cada disparo. Use os códigos MLB (ex.: MLB1051).</p>
-        <p className="mt-1 text-xs text-warning">
-          Atenção: código errado NÃO dá erro. O Mercado Livre ignora e devolve os mais vendidos gerais. Teste o código em Marketplaces → Testar busca e confira o primeiro produto. O rodízio só vale em grupo sem palavras-chave; a coleta do Mercado Livre acontece no máximo a cada 12 horas.
-        </p>
-      </div>
-      {cats.map((c, i) => (
-        <div key={i} className="grid gap-2 sm:grid-cols-[10rem_1fr_auto]">
-          <Input aria-label={`Categoria ${i + 1}`} placeholder="MLB1051" value={c.id} onChange={(e) => mudar(i, { ...c, id: e.target.value.trim() })} />
-          <Input
-            aria-label={`Subcategorias da categoria ${i + 1}`}
-            placeholder="MLB1055, MLB1056 (até 5)"
-            value={c.subs.join(', ')}
-            onChange={(e) => mudar(i, { ...c, subs: e.target.value.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 5) })}
-          />
-          <Button type="button" variant="ghost" size="icon" aria-label="Remover categoria" onClick={() => set({ ml_categories: cats.filter((_, j) => j !== i) })}>
-            <Trash2 />
-          </Button>
-        </div>
-      ))}
-      {cats.length < 3 && (
-        <Button type="button" variant="outline" size="sm" onClick={() => set({ ml_categories: [...cats, { id: '', subs: [] }] })}>
-          <Plus /> Adicionar categoria
-        </Button>
-      )}
+      <BlocoCategoriasMl f={f} set={set} />
       <Campo id="ml-promo" rotulo="Tipo de promoção" ajuda="Indisponível por enquanto: depende da página de ofertas do Mercado Livre, que ainda não é uma fonte estável.">
         <Select id="ml-promo" value={f.ml_promotion_type} disabled onChange={(e) => set({ ml_promotion_type: e.target.value as TipoPromocaoMl })}>
           <option value="todas">Indisponível por enquanto</option>
         </Select>
       </Campo>
+    </div>
+  );
+}
+
+/** Categorias do ML por NOME. Recomendado = o robô alterna entre todas (2 por coleta); Personalizado = o cliente marca as que quer. */
+function BlocoCategoriasMl({ f, set }: { f: EstadoForm; set: (p: Partial<EstadoForm>) => void }) {
+  const cats = f.ml_categories;
+  const idsCatalogo = new Set(CATALOGO_CATEGORIAS_ML.map((c) => c.id));
+  const marcada = (id: string) => cats.some((c) => c.id === id);
+  const [personalizado, setPersonalizado] = useState(cats.length > 0);
+  const extras = cats.map((c, i) => ({ c, i })).filter(({ c }) => !idsCatalogo.has(c.id));
+  const alternar = (id: string) => {
+    if (marcada(id)) set({ ml_categories: cats.filter((c) => c.id !== id) });
+    else if (cats.length < MAX_CATEGORIAS_ML) set({ ml_categories: [...cats, { id, subs: [] }] });
+  };
+  const mudar = (i: number, c: CategoriaMl) => set({ ml_categories: cats.map((x, j) => (i === j ? c : x)) });
+  const escolher = (v: boolean) => {
+    setPersonalizado(v);
+    if (!v) set({ ml_categories: [] });
+  };
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-sm font-medium">Categorias do Mercado Livre</p>
+          <p className="text-xs text-muted-foreground">A cada coleta o robô visita 2 categorias (1 página de cada) e segue a lista na coleta seguinte. A coleta é no máximo a cada 12 horas.</p>
+        </div>
+        <div role="group" aria-label="Recomendado ou personalizado" className="inline-flex rounded-md bg-muted p-0.5 text-sm">
+          {[false, true].map((v) => (
+            <button key={String(v)} type="button" aria-pressed={personalizado === v} onClick={() => escolher(v)} className={`rounded px-3 py-1 ${personalizado === v ? 'bg-card font-medium shadow-sm' : 'text-muted-foreground'}`}>
+              {v ? 'Personalizado' : 'Recomendado'}
+            </button>
+          ))}
+        </div>
+      </div>
+      {!personalizado ? (
+        <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
+          <strong>Recomendado:</strong> o robô alterna entre {CATALOGO_CATEGORIAS_ML.length} categorias para misturar os assuntos: {CATALOGO_CATEGORIAS_ML.map((c) => c.nome).join(', ')}.
+        </p>
+      ) : (
+        <>
+          <div className="grid gap-1.5 sm:grid-cols-2" role="group" aria-label="Categorias do Mercado Livre">
+            {CATALOGO_CATEGORIAS_ML.map((c) => {
+              const on = marcada(c.id);
+              const cheio = !on && cats.length >= MAX_CATEGORIAS_ML;
+              return (
+                <label key={c.id} className={`flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm ${on ? 'border-brand-cyan/60 bg-brand-cyan/10' : ''} ${cheio ? 'opacity-50' : 'cursor-pointer'}`}>
+                  <input type="checkbox" checked={on} disabled={cheio} onChange={() => alternar(c.id)} />
+                  <span>{c.nome}</span>
+                </label>
+              );
+            })}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {cats.length === 0 ? 'Nenhuma marcada: vale o rodízio recomendado.' : `${cats.length} de ${MAX_CATEGORIAS_ML} marcada(s). Marque ao menos 2 para misturar assuntos.`}
+          </p>
+          <details className="text-xs">
+            <summary className="cursor-pointer text-muted-foreground">Avançado: usar um código MLB que não está na lista</summary>
+            <p className="mt-1 text-warning">Código errado NÃO dá erro: o Mercado Livre devolve os mais vendidos gerais. Teste em Marketplaces → Testar busca antes de usar.</p>
+            {extras.map(({ c, i }) => (
+              <div key={i} className="mt-2 grid gap-2 sm:grid-cols-[10rem_1fr_auto]">
+                <Input aria-label={`Código extra ${i + 1}`} placeholder="MLB1051" value={c.id} onChange={(e) => mudar(i, { ...c, id: e.target.value.trim() })} />
+                <Input aria-label={`Subcategorias do código extra ${i + 1}`} placeholder="MLB1055, MLB1056 (até 5)" value={c.subs.join(', ')} onChange={(e) => mudar(i, { ...c, subs: e.target.value.split(',').map((x) => x.trim()).filter(Boolean).slice(0, 5) })} />
+                <Button type="button" variant="ghost" size="icon" aria-label="Remover código extra" onClick={() => set({ ml_categories: cats.filter((_, j) => j !== i) })}>
+                  <Trash2 />
+                </Button>
+              </div>
+            ))}
+            {cats.length < MAX_CATEGORIAS_ML && (
+              <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => set({ ml_categories: [...cats, { id: '', subs: [] }] })}>
+                <Plus /> Adicionar código
+              </Button>
+            )}
+          </details>
+        </>
+      )}
     </div>
   );
 }
@@ -122,6 +172,25 @@ export function SecaoFiltros({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">Filtros de oferta</h3>
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            title="Desconto de 10% a 80% (desconto obrigatório), nota 4 e 50 avaliações. Depois você pode ajustar cada campo."
+            onClick={() => {
+              set({
+                filters_enabled: true,
+                min_discount_pct: String(FILTROS_RECOMENDADOS.min_discount_pct),
+                max_discount_pct: String(FILTROS_RECOMENDADOS.max_discount_pct),
+                min_rating: String(FILTROS_RECOMENDADOS.min_rating),
+                min_reviews: String(FILTROS_RECOMENDADOS.min_reviews),
+                accept_without_discount: FILTROS_RECOMENDADOS.accept_without_discount,
+              });
+              aoRecolher(false);
+            }}
+          >
+            <Sparkles /> Usar filtros recomendados
+          </Button>
           <Button type="button" variant="outline" size="sm" onClick={aoAbrirGuia}>
             <BookOpen /> Guia de Regras
           </Button>

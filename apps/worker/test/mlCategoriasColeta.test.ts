@@ -102,21 +102,36 @@ function montar() {
 const CATEGORIAS = [{ id: 'MLB1051', subs: ['MLB1055', 'MLB1056'] }, { id: 'MLB1000', subs: [] }];
 
 describe('rodada: categorias do ML no modo geral (rodízio)', () => {
-  it('a cada coleta usa o próximo alvo (subs, depois a categoria sem subs) e volta ao primeiro; origem = o código', async () => {
+  it('a cada coleta usa os DOIS próximos alvos (1 página de cada) e continua de onde parou; origem = o código', async () => {
     const t = montar();
     await t.salvar();
     const id = await t.automacao(await t.grupo({ ml_categories: CATEGORIAS }));
     t.zerar();
-    const usadas: unknown[] = [];
-    for (let i = 0; i < 4; i++) {
+    const usadas: unknown[][] = [];
+    for (let i = 0; i < 3; i++) {
       t.passar(13 * H);
       const antes = t.buscas().length;
       await t.rodar(id);
-      usadas.push(t.buscas()[antes]!.filters);
+      usadas.push(t.buscas().slice(antes).map((b) => b.filters));
     }
     const cat = (v: string) => [{ id: 'category', value: v }, { id: 'best_seller', value: true }];
-    expect(usadas).toEqual([cat('MLB1055'), cat('MLB1056'), cat('MLB1000'), cat('MLB1055')]);
+    // alvos = MLB1055, MLB1056, MLB1000: coleta 1 = 1055+1056, coleta 2 = 1000+1055, coleta 3 = 1056+1000
+    expect(usadas).toEqual([[cat('MLB1055'), cat('MLB1056')], [cat('MLB1000'), cat('MLB1055')], [cat('MLB1056'), cat('MLB1000')]]);
     expect(new Set(t.fila().map((i) => i.origin))).toContain('MLB1055');
+  });
+
+  it('duas categorias por coleta NÃO aumentam as chamadas: no máximo 2 ao hub, com offset 0 em cada (1 página de cada)', async () => {
+    const t = montar();
+    await t.salvar();
+    t.f.estado.paginasCheias = true;
+    const id = await t.automacao(await t.grupo({ ml_categories: CATEGORIAS }));
+    t.zerar();
+    await t.rodar(id);
+    const b = t.buscas();
+    expect(b.length).toBeLessThanOrEqual(2);
+    expect(b.every((x) => x.offset === 0)).toBe(true);
+    expect(b).toHaveLength(2);
+    expect(b[0]!.filters).not.toEqual(b[1]!.filters);
   });
 
   it('02/11: sem categorias no grupo usa o rodízio automático (CATEGORIAS_ML_AUTOMATICAS), não os mesmos mais vendidos gerais', async () => {
@@ -129,10 +144,11 @@ describe('rodada: categorias do ML no modo geral (rodízio)', () => {
       t.passar(13 * H);
       const antes = t.buscas().length;
       await t.rodar(id);
-      usadas.push(t.buscas()[antes]!.filters);
+      usadas.push(...t.buscas().slice(antes).map((b) => b.filters));
     }
     const cat = (v: string) => [{ id: 'category', value: v }, { id: 'best_seller', value: true }];
-    expect(usadas).toEqual([cat(CATEGORIAS_ML_AUTOMATICAS[0]!), cat(CATEGORIAS_ML_AUTOMATICAS[1]!)]);
+    // 2 coletas × 2 categorias: as 4 primeiras do rodízio automático, em ordem
+    expect(usadas).toEqual([0, 1, 2, 3].map((i) => cat(CATEGORIAS_ML_AUTOMATICAS[i]!)));
   });
 });
 

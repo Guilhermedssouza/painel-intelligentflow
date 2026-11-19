@@ -1196,3 +1196,15 @@ Antes de postar item de **catálogo do hub**, confere-se o preço do anúncio (`
 ### Deploy
 
 1. Criar a aplicação em developers.mercadolivre.com.br e pôr `MELI_API_CLIENT_ID` e `MELI_API_CLIENT_SECRET` no `.env` da VPS (as duas). 2. Atualizar o worker. 3. Sem as variáveis o catálogo fica adiado com o motivo "a API oficial não está configurada" (nada sai errado).
+
+## Fase 7A.8 — Mercado Livre: categorias por nome, duas por coleta e filtros recomendados (19/11/2026; código e testes; nada chamado ao vivo)
+
+Pedido do dono (19/11): escolher categoria por NOME (não por código MLB), ter um modo "Recomendado" e um "Personalizado", misturar assuntos na fila, **sem aumentar as chamadas ao ML** e com desconto sempre obrigatório.
+
+- **Coleta do ML:** em vez de 2 páginas da MESMA categoria, a coleta visita 2 categorias do rodízio com 1 página (offset 0) de cada. O teto continua 2 chamadas ao hub por coleta (`MAX_PAGINAS_ML`); o rodízio anda 2 alvos por coleta. Com 1 alvo só (ou 1 categoria), segue como antes (até 2 páginas). Efeito colateral aceito: se a 1ª categoria já enche a meta, a 2ª não é chamada e o rodízio pula por ela.
+- **Catálogo por nome** (`packages/core/src/categoriasMl.ts`): os 10 códigos do rodízio automático, conferidos ao vivo em 02/11/2026. Subcategorias (fones, televisores…) ficam **vazias de propósito** até serem conferidas: `apps/worker/scripts/ml-categorias-spike.ts` (só leitura, sem credencial) lista os filhos pela árvore pública e cada código escolhido tem de ser confirmado em Marketplaces → Testar busca antes de entrar no catálogo (código errado não dá erro no hub).
+- **Teto de categorias por grupo:** 3 → 10 (`MAX_CATEGORIAS_ML`). Não aumenta chamadas: o teto da coleta é próprio e independe do tamanho da lista.
+- **Tela Grupos:** categorias do ML com caixinhas por nome; chave Recomendado (grupo sem categorias = rodízio das 10) / Personalizado (o cliente marca); código MLB só em "Avançado". Botão "Usar filtros recomendados" (`FILTROS_RECOMENDADOS`: desconto 10–80%, nota 4, 50 avaliações, `accept_without_discount` desligado = desconto obrigatório). O filtro de desconto é em %, não em reais.
+- **Testes:** core 852, worker 1102 passando; typecheck dos 4 pacotes e build do painel ok. Teste novo: 2 categorias por coleta = exatamente 2 chamadas, offset 0 em cada, filtros diferentes.
+- **NÃO provado:** nada rodou ao vivo; o painel (web) não tem teste automatizado, só typecheck e build. **Mais produtos por chamada:** o hub devolve 18 por página fixo (`ITENS_POR_PAGINA_HUB`); não há parâmetro de tamanho confirmado e não vamos inventar um. Descoberta: o dono abre o hub no Chrome (DevTools → Rede) e vê se a requisição de busca carrega algum campo de quantidade.
+- Migration: nenhuma.

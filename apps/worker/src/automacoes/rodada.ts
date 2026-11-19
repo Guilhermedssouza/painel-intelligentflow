@@ -409,11 +409,15 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
     }
     // Modo geral do ML: a cada coleta, a próxima categoria/subcategoria do grupo (mesmo mecanismo do rodízio da AliExpress).
     let categoriaMl: string | undefined;
+    let categoriasMl: string[] | undefined;
     // Sem categorias no grupo, o rodízio automático (CATEGORIAS_ML_AUTOMATICAS) no lugar dos mesmos mais vendidos gerais.
     const alvos = alvosMlDaColeta(grupo.ml_categories);
     if (coletaMlAgora && ehGrupoGeral(grupo) && alvos.length) {
+      // Duas categorias por coleta, 1 página de cada: o teto de 2 chamadas ao hub não muda, e a fila fica mais variada.
       categoriaMl = proximaCategoria(estado.categoria_ml ?? null, alvos);
-      estado.categoria_ml = categoriaMl;
+      const segunda = alvos.length > 1 ? proximaCategoria(categoriaMl, alvos) : null;
+      categoriasMl = segunda ? [categoriaMl, segunda] : [categoriaMl];
+      estado.categoria_ml = segunda ?? categoriaMl;
     }
     if (coletaMlAgora) estado.coleta_ml = { ...(estado.coleta_ml ?? {}), [grupo.id]: agoraIso };
     if (categoriaAliExpress || coletaMlAgora) {
@@ -433,6 +437,7 @@ async function rodadaDoGrupo(ctx: Contexto, grupo: LinhaGrupo, lojasDoGrupo: Mar
         anterioresDestinos: [...porDestino.values()].flat(),
         categoriaAliExpress,
         categoriaMl,
+        ...(categoriasMl ? { categoriasMl } : {}),
         agora: new Date(agora),
       });
       const aceitas = r.lojas.flatMap((l) => l.aceitas);

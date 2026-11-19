@@ -14,6 +14,7 @@ export * from './convite';
 export * from './monitoramento';
 export * from './extensao';
 export * from './geral';
+export * from './categoriasMl';
 export * from './agenda';
 export * from './rodada';
 export * from './urlProduto';
