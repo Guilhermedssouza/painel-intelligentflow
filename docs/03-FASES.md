@@ -1208,3 +1208,11 @@ Pedido do dono (19/11): escolher categoria por NOME (não por código MLB), ter 
 - **Testes:** core 852, worker 1102 passando; typecheck dos 4 pacotes e build do painel ok. Teste novo: 2 categorias por coleta = exatamente 2 chamadas, offset 0 em cada, filtros diferentes.
 - **NÃO provado:** nada rodou ao vivo; o painel (web) não tem teste automatizado, só typecheck e build. **Mais produtos por chamada:** o hub devolve 18 por página fixo (`ITENS_POR_PAGINA_HUB`); não há parâmetro de tamanho confirmado e não vamos inventar um. Descoberta: o dono abre o hub no Chrome (DevTools → Rede) e vê se a requisição de busca carrega algum campo de quantidade.
 - Migration: nenhuma.
+
+### 7A.8 (continuação, 19/11/2026) — temas por nome em todas as lojas que dão para fazer sem inventar
+
+- **Shopee e AliExpress** buscam por PALAVRA (sem id de categoria confirmado: regra 2). Novo bloco "Temas" com nomes (fones, televisões, celulares, smartwatch…); cada tema marcado entra nas "Keywords obrigatórias" do grupo (até 5, teto `MAX_PALAVRAS` do worker), preservando palavras digitadas. Nada marcado = grupo geral, como antes. Sem migration, sem mudança no worker.
+- **Mercado Livre** destacado na tela (borda e selo) e com a explicação de que usa categorias oficiais e limite próprio de chamadas.
+- **Amazon:** sem mudança (o seletor de categoria já existe; o adaptador de busca da Amazon ainda não existe).
+- Aviso na tela quando o grupo não tem nenhuma loja marcada.
+- NÃO provado: a qualidade da busca por palavras como "tv" e "organizador" nessas lojas; o painel (web) não tem teste automatizado.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CATALOGO_CATEGORIAS_ML, CATALOGO_COBRE_AUTOMATICAS, CATEGORIAS_ML_AUTOMATICAS, FILTROS_RECOMENDADOS, MAX_CATEGORIAS_ML, nomeCategoriaMl, palavrasGerais } from '../src';
+import { CATALOGO_CATEGORIAS_ML, CATALOGO_COBRE_AUTOMATICAS, CATEGORIAS_ML_AUTOMATICAS, FILTROS_RECOMENDADOS, MAX_CATEGORIAS_ML, MAX_TEMAS_POR_GRUPO, TEMAS_PALAVRAS, alternarTema, nomeCategoriaMl, palavrasDoCampo, palavrasGerais, temaMarcado } from '../src';
 
 describe('catálogo de categorias do ML por nome', () => {
   it('cobre todos os códigos do rodízio automático, sem repetir id nem nome', () => {
@@ -22,5 +22,31 @@ describe('catálogo de categorias do ML por nome', () => {
     ]);
     expect(palavrasGerais('mercadolivre', 'x', 'MLB1051')).toEqual([{ palavra: '', origem: 'MLB1051', categoria: 'MLB1051' }]);
     expect(palavrasGerais('mercadolivre', 'x', [])).toEqual([{ palavra: '', origem: 'mais vendidos' }]);
+  });
+});
+
+
+describe('temas por nome (Shopee e AliExpress)', () => {
+  it('alternarTema marca e desmarca preservando as palavras digitadas pelo cliente', () => {
+    let t = 'fone, panela de pressão';
+    expect(temaMarcado(t, 'fone')).toBe(true);
+    t = alternarTema(t, 'tv');
+    expect(t).toBe('fone, panela de pressão, tv');
+    t = alternarTema(t, 'fone');
+    expect(t).toBe('panela de pressão, tv');
+    expect(temaMarcado(t, 'fone')).toBe(false);
+  });
+  it('compara sem acento e sem diferenciar maiúsculas', () => {
+    expect(temaMarcado('Organizador, TV', 'organizador')).toBe(true);
+    expect(alternarTema('Câmera', 'camera')).toBe('');
+  });
+  it('campo vazio ou só com vírgulas não gera palavra', () => {
+    expect(palavrasDoCampo(' , ,')).toEqual([]);
+    expect(alternarTema('', 'fone')).toBe('fone');
+  });
+  it('temas sem repetir palavra e dentro do teto de palavras buscadas pelo worker', () => {
+    expect(new Set(TEMAS_PALAVRAS.map((t) => t.palavra)).size).toBe(TEMAS_PALAVRAS.length);
+    expect(new Set(TEMAS_PALAVRAS.map((t) => t.nome)).size).toBe(TEMAS_PALAVRAS.length);
+    expect(MAX_TEMAS_POR_GRUPO).toBe(5);
   });
 });
