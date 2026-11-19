@@ -77,7 +77,7 @@ function BlocoCategoriasMl({ f, set }: { f: EstadoForm; set: (p: Partial<EstadoF
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="text-sm font-medium">Categorias do Mercado Livre</p>
+          <p className="text-sm font-medium">Categorias do Mercado Livre <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground">opcional</span></p>
           <p className="text-xs text-muted-foreground">A cada coleta o robô visita 2 categorias (1 página de cada) e segue a lista na coleta seguinte. A coleta é no máximo a cada 12 horas.</p>
         </div>
         <div role="group" aria-label="Recomendado ou personalizado" className="inline-flex rounded-md bg-muted p-0.5 text-sm">
@@ -90,7 +90,7 @@ function BlocoCategoriasMl({ f, set }: { f: EstadoForm; set: (p: Partial<EstadoF
       </div>
       {!personalizado ? (
         <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
-          <strong>Recomendado:</strong> o robô alterna entre {CATALOGO_CATEGORIAS_ML.length} categorias para misturar os assuntos: {CATALOGO_CATEGORIAS_ML.map((c) => c.nome).join(', ')}.
+          <strong>Recomendado (você não escolhe o assunto):</strong> o robô segue uma ordem fixa por {CATALOGO_CATEGORIAS_ML.length} categorias, 2 por coleta, para misturar: {CATALOGO_CATEGORIAS_ML.map((c) => c.nome).join(', ')}. Não é sorteio, mas você não controla o que entra. Para controlar, use Personalizado e marque as suas.
         </p>
       ) : (
         <>
@@ -107,7 +107,7 @@ function BlocoCategoriasMl({ f, set }: { f: EstadoForm; set: (p: Partial<EstadoF
             })}
           </div>
           <p className="text-xs text-muted-foreground">
-            {cats.length === 0 ? 'Nenhuma marcada: vale o rodízio recomendado.' : `${cats.length} de ${MAX_CATEGORIAS_ML} marcada(s). Marque ao menos 2 para misturar assuntos.`}
+            {cats.length === 0 ? 'Nenhuma marcada: o robô volta ao modo Recomendado (você não escolhe o assunto).' : `${cats.length} de ${MAX_CATEGORIAS_ML} marcada(s). Marque ao menos 2 para misturar assuntos.`}
           </p>
           <details className="text-xs">
             <summary className="cursor-pointer text-muted-foreground">Avançado: usar um código MLB que não está na lista</summary>
@@ -139,9 +139,9 @@ function BlocoTemas({ f, set, lojas }: { f: EstadoForm; set: (p: Partial<EstadoF
   return (
     <div className="space-y-3 rounded-lg border p-3">
       <div>
-        <p className="text-sm font-medium">Temas ({lojas})</p>
+        <p className="text-sm font-medium">Temas ({lojas}) <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground">opcional</span></p>
         <p className="text-xs text-muted-foreground">
-          Essas lojas buscam por palavra, não por categoria. Marque os temas que você quer (até {MAX_TEMAS_POR_GRUPO}); cada um vira uma palavra de busca. Nada marcado = grupo geral (mais vendidos, ou um tema por rodada na AliExpress).
+          Essas lojas buscam por palavra, não por categoria. Marque os temas que você quer (até {MAX_TEMAS_POR_GRUPO}); cada um vira uma palavra de busca. Se você não marcar nenhum, o assunto fica por conta do robô: Shopee traz os mais vendidos em geral e a AliExpress usa um tema de uma lista fixa por rodada. Marcando, só entram os seus temas.
         </p>
       </div>
       <div className="grid gap-1.5 sm:grid-cols-2" role="group" aria-label={`Temas ${lojas}`}>
@@ -157,7 +157,7 @@ function BlocoTemas({ f, set, lojas }: { f: EstadoForm; set: (p: Partial<EstadoF
         })}
       </div>
       <p className="text-xs text-muted-foreground">
-        {total === 0 ? 'Nenhum tema marcado: vale o modo geral.' : `${total} de ${MAX_TEMAS_POR_GRUPO} palavra(s) de busca.`} Palavras próprias entram no campo "Keywords obrigatórias" abaixo.
+        {total === 0 ? 'Nenhum tema marcado: o assunto fica por conta do robô (modo geral).' : `${total} de ${MAX_TEMAS_POR_GRUPO} palavra(s) de busca.`} Palavras próprias entram no campo "Keywords obrigatórias" abaixo.
       </p>
     </div>
   );
