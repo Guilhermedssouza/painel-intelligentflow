@@ -10,7 +10,7 @@ const url = process.env.PG_TESTE_URL;
 describe.skipIf(!url)('pg-boss no Postgres (integração)', () => {
   it('sobe no schema pgboss com RLS, grava o cron e entrega a rodada', async () => {
     const recebidas: unknown[] = [];
-    let r = await iniciarRelogioPgBoss(url!, { tick: async () => undefined, rodada: async (p) => void recebidas.push(p) });
+    let r = await iniciarRelogioPgBoss(url!, { tick: async () => undefined, rodada: async (p) => void recebidas.push(p), pollingS: 1, pollingCronS: 5 });
     await r.enfileirarRodada({ contaId: 'c', automacaoId: 'a1', programada: 1 });
     for (let i = 0; i < 40 && !recebidas.length; i++) await new Promise((ok) => setTimeout(ok, 250));
     expect(recebidas).toEqual([{ contaId: 'c', automacaoId: 'a1', programada: 1 }]);
