@@ -6,7 +6,7 @@
 // - Resumo para a tela: core/resumoMonitoramento.
 
 import { createHmac } from 'node:crypto';
-import { resumoMonitoramento, type EventoMembro, type EventoParticipantes, type FotoParticipantes, type ResumoMonitoramento } from '@intelligentflow/core';
+import { PERIODOS_MONITORAMENTO, resumoMonitoramento, type EventoMembro, type EventoParticipantes, type FotoParticipantes, type ResumoMonitoramento } from '@intelligentflow/core';
 import { checar, whatsappPorConta, type CanalWhatsapp, type Db } from '../db';
 import { log } from '../log';
 import type { ApiEvolution } from '../whatsapp/evolution';
@@ -140,10 +140,18 @@ export async function gruposMonitorados(db: Db, contaId: string): Promise<GrupoM
   ) as GrupoMonitorado[];
 }
 
-export async function resumoDoGrupo(db: Db, contaId: string, grupo: GrupoMonitorado, dias: number, agora: number): Promise<ResumoMonitoramento & { eventosTruncados: boolean }> {
-  const desde = new Date(agora - Math.max(dias, DIAS_EVENTOS) * 86_400_000).toISOString();
-  const eventos = checar(
-    await db
+export type ResumoComAviso = ResumoMonitoramento & { eventosTruncados: boolean };
+
+/**
+ * Resumo de TODOS os períodos da tela (7 e 30 dias) com UMA leitura de eventos e UMA de fotos, feitas em paralelo.
+ * Os dois períodos usam a mesma janela de eventos (a de 61 dias, por causa da retenção D30), então ler duas vezes
+ * seria gastar banda do Supabase à toa. A tela troca de período sem voltar ao servidor.
+ */
+export async function resumosDoGrupo(db: Db, contaId: string, grupo: GrupoMonitorado, agora: number): Promise<Record<number, ResumoComAviso>> {
+  const maior = Math.max(...PERIODOS_MONITORAMENTO);
+  const desde = new Date(agora - Math.max(maior, DIAS_EVENTOS) * 86_400_000).toISOString();
+  const [rEventos, rFotos] = await Promise.all([
+    db
       .from('group_member_events')
       .select('action, participant_hash, at')
       .eq('account_id', contaId)
@@ -151,18 +159,25 @@ export async function resumoDoGrupo(db: Db, contaId: string, grupo: GrupoMonitor
       .gte('at', desde)
       .order('at', { ascending: false })
       .limit(MAX_EVENTOS),
-  ) as EventoMembro[];
-  const fotos = checar(
-    await db
+    db
       .from('group_daily_stats')
       .select('day, participants')
       .eq('destination_id', grupo.id)
-      .gte('day', diaBrt(agora - (dias + 120) * 86_400_000))
+      .gte('day', diaBrt(agora - (maior + 120) * 86_400_000))
       .order('day')
       .limit(400),
-  ) as FotoParticipantes[];
-  return {
-    ...resumoMonitoramento({ eventos, fotos, participantesAtual: grupo.participants ?? null, agoraMs: agora, dias }),
-    eventosTruncados: eventos.length >= MAX_EVENTOS,
-  };
+  ]);
+  const eventos = checar(rEventos) as EventoMembro[];
+  const fotos = checar(rFotos) as FotoParticipantes[];
+  const truncado = eventos.length >= MAX_EVENTOS;
+  const out: Record<number, ResumoComAviso> = {};
+  for (const dias of PERIODOS_MONITORAMENTO) {
+    out[dias] = { ...resumoMonitoramento({ eventos, fotos, participantesAtual: grupo.participants ?? null, agoraMs: agora, dias }), eventosTruncados: truncado };
+  }
+  return out;
+}
+
+export async function resumoDoGrupo(db: Db, contaId: string, grupo: GrupoMonitorado, dias: number, agora: number): Promise<ResumoComAviso> {
+  const todos = await resumosDoGrupo(db, contaId, grupo, agora);
+  return todos[dias] ?? todos[PERIODOS_MONITORAMENTO[0]]!;
 }
