@@ -3,6 +3,7 @@ import { Ban, Check, Copy, Dices, Gift, Loader2, NotebookPen, RotateCcw, Search,
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/auth/AuthProvider';
 import { Carregando } from '@/components/Carregando';
+import { AdminCustos } from '@/components/AdminCustos';
 import { AdminLicencas } from '@/components/AdminLicencas';
 import { Confirmar } from '@/components/Confirmar';
 import { EmptyState } from '@/components/EmptyState';
@@ -74,6 +75,7 @@ export function Admin() {
         <div className="space-y-6">
           <NovaConta planos={lista.planos} aoCriar={carregar} />
           <AdminLicencas aoMudar={carregar} />
+          <AdminCustos />
           <Contas lista={lista} params={params} aoMudarParams={setParams} aoMudar={carregar} />
         </div>
       )}

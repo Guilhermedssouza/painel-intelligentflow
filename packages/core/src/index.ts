@@ -36,3 +36,4 @@ export * from './bonusTextos';
 export * from './clientes';
 export * from './campanhas-visao';
 export * from './monitoramento-visao';
+export * from './custos';
