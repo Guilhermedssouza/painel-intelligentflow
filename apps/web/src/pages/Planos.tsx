@@ -61,7 +61,7 @@ export function Planos() {
 
   return (
     <>
-      <PageHeader titulo="Planos" subtitulo="Garantia de 7 dias: se não gostar, devolvemos o valor pago." />
+      <PageHeader titulo="Planos" subtitulo="Escolha o plano da sua conta." />
       {conta?.plan_id === 'owner' && (
         <p className="mb-4 text-sm text-muted-foreground">Sua conta está no plano Dono, com todos os recursos liberados.</p>
       )}
