@@ -35,8 +35,8 @@ function ocorrencias(texto: string): { achado: string; frase: string }[] {
 
 describe('L1 Planos', () => {
   const planos = readFileSync(join(RAIZ, 'apps/web/src/pages/Planos.tsx'), 'utf8');
-  it('o subtítulo é a garantia de 7 dias e devolução do valor pago', () => {
-    expect(planos).toContain('subtitulo="Garantia de 7 dias: se não gostar, devolvemos o valor pago."');
+  it('o subtítulo é neutro: a garantia de 7 dias fica em Contato e reembolso e nos Termos (decisão de 23/11/2026)', () => {
+    expect(planos).toContain('subtitulo="Escolha o plano da sua conta."');
   });
   it('a frase falsa saiu', () => {
     expect(planos).not.toMatch(/Teste grátis por 7 dias|Cancele quando quiser/);
