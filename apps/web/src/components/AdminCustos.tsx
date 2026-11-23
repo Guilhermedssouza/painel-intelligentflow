@@ -93,12 +93,15 @@ export function AdminCustos() {
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Resumo titulo="Custo fixo por mês" valor={reais(r.custoFixoCentavos)} nota="VPS + Supabase + Hostgator" />
           <Resumo titulo="Contas para pagar o custo" valor={r.contasParaEquilibrio === null ? 'não fecha' : String(r.contasParaEquilibrio)} nota={`líquido médio ${reais(r.liquidoMedioCentavos)} por conta`} alerta={r.equilibrioAcimaDaCapacidade || r.contasParaEquilibrio === null} />
-          <Resumo titulo="Contas que cabem (mix)" valor={String(r.contasNoMix)} nota={`${num1(r.horasUteis)} h/dia úteis de rodada`} />
-          <Resumo titulo="Sobra no limite" valor={reais(r.lucroNoLimiteCentavos)} nota={r.custoPorContaNoLimiteCentavos === null ? '' : `custo de ${reais(r.custoPorContaNoLimiteCentavos)} por conta`} alerta={r.lucroNoLimiteCentavos < 0} />
+          <Resumo titulo="Teto teórico de contas (mix)" valor={String(r.contasNoMix)} nota="média do dia, sem contar a fila no horário de pico" />
+          <Resumo titulo="Sobra no teto teórico" valor={reais(r.lucroNoLimiteCentavos)} nota={r.custoPorContaNoLimiteCentavos === null ? '' : `custo de ${reais(r.custoPorContaNoLimiteCentavos)} por conta`} alerta={r.lucroNoLimiteCentavos < 0} />
         </div>
         {r.equilibrioAcimaDaCapacidade && (
           <p className="text-sm text-destructive">Com estes valores o equilíbrio ({r.contasParaEquilibrio} contas) passa do que cabe ({r.contasNoMix}). Só fecha com mais capacidade ou preço maior.</p>
         )}
+        <p className="text-xs text-muted-foreground">
+          O teto teórico supõe as rodadas espalhadas pelo dia. Na prática várias automações começam no mesmo minuto e formam fila. Até o teste de carga, conte com cerca de metade desse número.
+        </p>
 
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -115,8 +118,8 @@ export function AdminCustos() {
               {r.planos.map((pl, i) => (
                 <tr key={pl.id} className="border-b last:border-0">
                   <td className="py-2 pr-3 font-medium">{pl.nome}</td>
-                  <td className="py-2 pr-3">{reais(p.planos[i]!.precoCentavos)}</td>
-                  <td className="py-2 pr-3">{reais(pl.liquidoCentavos)}</td>
+                  <td className="whitespace-nowrap py-2 pr-3">{reais(p.planos[i]!.precoCentavos)}</td>
+                  <td className="whitespace-nowrap py-2 pr-3">{reais(pl.liquidoCentavos)}</td>
                   <td className="py-2 pr-3">{num1(pl.horasPorConta)}</td>
                   <td className="py-2 pr-3">{pl.contasSoDestePlano}</td>
                 </tr>
@@ -140,7 +143,7 @@ export function AdminCustos() {
             <tbody>
               <tr>
                 {[2, 5, 10, 20].map((n) => (
-                  <td key={n} className="py-2 pr-3">
+                  <td key={n} className="whitespace-nowrap py-2 pr-3">
                     {reais(custoPorConta(r.custoFixoCentavos, n) ?? 0)}
                   </td>
                 ))}
