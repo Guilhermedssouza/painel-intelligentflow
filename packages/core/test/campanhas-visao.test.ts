@@ -57,6 +57,10 @@ describe('diagnosticoCampanha', () => {
     expect(info?.titulo).toContain('15,88');
     expect(info?.texto).toContain('igual ou maior');
   });
+  it('link sem visitas mas com entradas avisa que a entrada não é do link', () => {
+    const t = diagnosticoCampanha({ ...base, visitas: 0, botao: 0, entradas: 3 }, ctx).map((a) => a.titulo);
+    expect(t).toContain('Este link não recebeu visitas no período');
+  });
   it('link excluído é o único achado', () => {
     expect(diagnosticoCampanha({ ...base, visitas: null, botao: null }, ctx)).toHaveLength(1);
   });

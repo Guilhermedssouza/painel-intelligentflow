@@ -62,6 +62,8 @@ export function CartoesResumo({ r }: { r: Totais }) {
 export function Funil({ r }: { r: Pick<Totais, 'visitas' | 'botao' | 'entradas'> }) {
   const etapas = funilCampanha(r);
   if (etapas.length === 0) return null;
+  // Sem visitas, escalar pelo maior número faria 'entraram' parecer a etapa principal: as barras ficam vazias e o número fala.
+  const semVisitas = etapas[0]!.valor === 0;
   const maximo = Math.max(1, ...etapas.map((e) => e.valor));
   const icones: Record<string, LucideIcon> = { visitas: Eye, botao: MousePointerClick, entradas: UserPlus };
   return (
@@ -78,7 +80,7 @@ export function Funil({ r }: { r: Pick<Totais, 'visitas' | 'botao' | 'entradas'>
               {e.taxaDaAnterior !== null && <span className="ml-1 text-xs text-muted-foreground">({taxa(e.taxaDaAnterior)})</span>}
             </span>
             <div className="col-span-2 h-6 overflow-hidden rounded-md bg-secondary sm:order-2 sm:col-span-1">
-              <div className="h-full rounded-md bg-gradient-to-r from-brand-blue to-brand-cyan" style={{ width: `${Math.max(e.valor > 0 ? 2 : 0, (e.valor / maximo) * 100)}%` }} />
+              <div className="h-full rounded-md bg-gradient-to-r from-brand-blue to-brand-cyan" style={{ width: semVisitas ? '0%' : `${Math.max(e.valor > 0 ? 2 : 0, (e.valor / maximo) * 100)}%` }} />
             </div>
           </li>
         );

@@ -56,6 +56,13 @@ export function diagnosticoCampanha(
     a.push({ tom: 'problema', titulo: 'O link desta campanha foi excluído', texto: 'Sem o link não dá para contar visitas nem cliques. Edite a campanha e escolha outro link.' });
     return a;
   }
+  if (r.visitas === 0 && r.entradas > 0 && ctx.status !== 'agendada') {
+    a.push({
+      tom: 'info',
+      titulo: 'Este link não recebeu visitas no período',
+      texto: 'As entradas contadas vieram do grupo, não deste link: de indicação, de outro link ou de outra campanha. Não dá para atribuí-las ao anúncio por aqui.',
+    });
+  }
   if (ctx.grupos === 0) {
     a.push({ tom: 'problema', titulo: 'Nenhum grupo marcado', texto: 'Sem grupo, as entradas ficam sempre em zero. Edite a campanha e marque o grupo que o link abre.' });
   }
