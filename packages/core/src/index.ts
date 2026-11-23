@@ -34,3 +34,4 @@ export * from './garantia';
 export * from './bonus';
 export * from './bonusTextos';
 export * from './clientes';
+export * from './campanhas-visao';

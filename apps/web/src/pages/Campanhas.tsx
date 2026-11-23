@@ -1,8 +1,9 @@
-import { AVISO_ESTIMATIVA_CAMPANHA, centavosDeTexto, formatarCentavos, MAX_GRUPOS_CAMPANHA, validarCampanha, type MotivoSemCusto, type PontoCampanha, type ResumoCampanha } from '@intelligentflow/core';
+import { AVISO_ESTIMATIVA_CAMPANHA, centavosDeTexto, diagnosticoCampanha, formatarCentavos, MAX_GRUPOS_CAMPANHA, statusCampanha, validarCampanha, type ResumoCampanha } from '@intelligentflow/core';
 import { BarChart3, Info, Loader2, Pencil, Plus, Target, Trash2, TriangleAlert } from 'lucide-react';
 import { useCallback, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Bloqueado } from '@/components/Bloqueado';
+import { CartoesResumo, Diagnostico, Funil, GraficoDiario, StatusBadge } from '@/components/CampanhaVisao';
 import { Carregando } from '@/components/Carregando';
 import { Confirmar } from '@/components/Confirmar';
 import { EmptyState } from '@/components/EmptyState';
@@ -62,7 +63,6 @@ interface DetalheDados {
 
 const brDia = (dia: string) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}/${dia.slice(0, 4)}`;
 const brDiaCurto = (dia: string) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
-const SEM_CUSTO: Record<MotivoSemCusto, string> = { sem_entradas: 'sem entradas no período', sem_gasto: 'sem gasto lançado' };
 
 async function carregar(): Promise<Lista> {
   const r = await chamarWorker<Lista>('/campanhas', undefined, 'GET');
@@ -86,27 +86,6 @@ function Alerta({ children }: { children: ReactNode }) {
       <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
       <div className="min-w-0">{children}</div>
     </div>
-  );
-}
-
-function Numeros({ r }: { r: Totais }) {
-  const itens: [string, string, string?][] = [
-    ['Gasto', r.gasto_centavos > 0 ? formatarCentavos(r.gasto_centavos) : '—', r.gasto_centavos > 0 ? undefined : 'sem gasto lançado'],
-    ['Visitas ao link', r.visitas === null ? '—' : String(r.visitas), r.visitas === null ? 'link excluído' : undefined],
-    ['Cliques no botão', r.botao === null ? '—' : String(r.botao), r.botao === null ? 'link excluído' : 'da página ponte'],
-    ['Entradas no grupo', String(r.entradas)],
-    ['Custo por entrada (estimado)', r.custo_por_entrada_centavos === null ? '—' : formatarCentavos(r.custo_por_entrada_centavos), r.motivo_sem_custo ? SEM_CUSTO[r.motivo_sem_custo] : 'gasto ÷ entradas'],
-  ];
-  return (
-    <dl className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-      {itens.map(([rotulo, valor, nota], i) => (
-        <div key={rotulo} className={`rounded-md bg-secondary px-3 py-2 ${i === itens.length - 1 ? 'col-span-2 sm:col-span-1' : ''}`}>
-          <dt className="text-xs text-muted-foreground">{rotulo}</dt>
-          <dd className="text-lg font-semibold tabular-nums">{valor}</dd>
-          {nota && <dd className="text-xs text-muted-foreground">{nota}</dd>}
-        </div>
-      ))}
-    </dl>
   );
 }
 
@@ -210,7 +189,7 @@ function Formulario({ campanha, links, grupos, aoFechar, aoSalvar }: { campanha:
   );
 }
 
-function TabelaDiaria({ serie, custoDiario }: { serie: PontoCampanha[]; custoDiario: boolean }) {
+function TabelaDiaria({ serie, custoDiario }: { serie: ResumoCampanha['serie']; custoDiario: boolean }) {
   if (serie.length === 0) return <p className="text-sm text-muted-foreground">A campanha ainda não começou.</p>;
   const dinheiro = (c: number | null) => (c === null ? '—' : formatarCentavos(c));
   return (
@@ -292,8 +271,23 @@ function Detalhe({ campanha, aoFechar, aoMudar }: { campanha: CampanhaLinha; aoF
       {erro && <p className="text-sm text-destructive">{erro}</p>}
       {dados && (
         <div className="space-y-5">
+          <Diagnostico
+            achados={diagnosticoCampanha(dados.resumo, {
+              status: statusCampanha(campanha, hoje),
+              grupos: dados.grupos.length,
+              semMonitoramento: dados.monitoramento_incompleto.filter((m) => m.desde === null).length,
+            })}
+          />
+          <CartoesResumo r={dados.resumo} />
+          <section>
+            <h3 className="mb-2 text-sm font-medium">Do anúncio até o grupo</h3>
+            <Funil r={dados.resumo} />
+          </section>
+          <section>
+            <h3 className="mb-2 text-sm font-medium">Dia a dia</h3>
+            <GraficoDiario serie={dados.resumo.serie} />
+          </section>
           <AvisoEstimativa />
-          <Numeros r={dados.resumo} />
 
           {(dados.sobreposicoes.length > 0 || dados.monitoramento_incompleto.length > 0 || dados.grupos_removidos > 0 || dados.truncado) && (
             <div className="space-y-2">
@@ -362,13 +356,15 @@ function Detalhe({ campanha, aoFechar, aoMudar }: { campanha: CampanhaLinha; aoF
             )}
           </section>
 
-          <section>
-            <h3 className="mb-2 text-sm font-medium">Dia a dia</h3>
-            <TabelaDiaria serie={dados.resumo.serie} custoDiario={dados.resumo.custo_diario} />
-            <p className="mt-2 text-xs text-muted-foreground">
-              Visitas e cliques no botão são do link {dados.link ? <span className="font-mono">/{dados.link.slug}</span> : '(excluído)'}, sem robôs de prévia. Não são pessoas únicas. Entradas vêm do Monitoramento e contam cada vez que alguém entra, inclusive quem saiu e voltou.
-            </p>
-          </section>
+          <details className="rounded-lg border px-3 py-2">
+            <summary className="cursor-pointer text-sm font-medium">Ver a tabela dia a dia</summary>
+            <div className="mt-2">
+              <TabelaDiaria serie={dados.resumo.serie} custoDiario={dados.resumo.custo_diario} />
+              <p className="mt-2 text-xs text-muted-foreground">
+                Visitas e cliques no botão são do link {dados.link ? <span className="font-mono">/{dados.link.slug}</span> : '(excluído)'}, sem robôs de prévia. Não são pessoas únicas. Entradas vêm do Monitoramento e contam cada vez que alguém entra, inclusive quem saiu e voltou.
+              </p>
+            </div>
+          </details>
         </div>
       )}
     </Dialog>
@@ -424,7 +420,10 @@ function Conteudo() {
             <Card key={c.id}>
               <CardHeader className="flex-row flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <CardTitle className="truncate">{c.name}</CardTitle>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <CardTitle className="truncate">{c.name}</CardTitle>
+                    <StatusBadge status={statusCampanha(c, diaBrasilia())} />
+                  </div>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {brDia(c.starts_on)} a {brDia(c.ends_on)}
                   </p>
@@ -455,7 +454,8 @@ function Conteudo() {
                     </Badge>
                   )}
                 </div>
-                <Numeros r={c.resumo} />
+                <CartoesResumo r={c.resumo} />
+                <Funil r={c.resumo} />
               </CardContent>
             </Card>
           ))}
