@@ -126,6 +126,11 @@ describe('POST /monitoramento/resumo', () => {
     expect(j.grupos.map((g: any) => g.id)).toEqual([GRUPO_WA_A]);
     expect(j.resumo).toMatchObject({ dias: 7, entradas: 2, saidas: 1, saldo: 1, participantes: 12 });
     expect(j.resumo.serie).toHaveLength(7);
+    // os dois períodos vêm numa resposta só (a tela troca de 7 para 30 dias sem nova chamada) e o pedido bate com `resumo`
+    expect(Object.keys(j.resumos).sort()).toEqual(['30', '7']);
+    expect(j.resumos['7']).toEqual(j.resumo);
+    expect(j.resumos['30'].serie).toHaveLength(30);
+    expect(j.resumos['30']).toMatchObject({ dias: 30, entradas: 2, saidas: 1 });
   });
 
   it('grupo da outra conta → 404; a B não vê eventos da A', async () => {
