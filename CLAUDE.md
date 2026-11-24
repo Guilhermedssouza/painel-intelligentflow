@@ -44,6 +44,17 @@ docs/           → especificação, arquitetura, fases
 7. Atualize `docs/` quando uma decisão mudar. Decisão sem registro some na próxima sessão.
 8. Toda migration que criar tabela deve, na mesma migration, ativar RLS e, se a tabela for preenchida só pelo worker ou por Edge Function, rodar `revoke insert, update, delete, truncate on <tabela> from anon, authenticated`. Isso vale também para tabelas criadas por bibliotecas (ex.: pg-boss): coloque-as em um schema próprio fora do `public`.
 
+## Variáveis do agendador (worker)
+
+Opcionais, definidas só no `.env` da VPS (`deploy/vps/.env`; modelo em `apps/worker/.env.example`). Valor vazio, não inteiro ou fora da faixa → usa o padrão e avisa no log, sem derrubar o worker. O valor em uso aparece no log na subida.
+
+| Variável | Faixa | Padrão | O que faz |
+|---|---|---|---|
+| `RODADAS_SIMULTANEAS` | 1–32 | 4 | Quantas rodadas rodam ao mesmo tempo no processo (gargalo medido no teste de carga de 24/11: é a vaga, não CPU nem memória). |
+| `JITTER_MAX_SEGUNDOS` | 0–600 | 120 | Atraso aleatório, estável por automação+hora, no início de cada rodada agendada. 0 desliga. Nunca passa do fim da hora, da janela nem da rodada seguinte. |
+
+Voltar ao comportamento antigo: `RODADAS_SIMULTANEAS=4` e `JITTER_MAX_SEGUNDOS=0`.
+
 ## Identidade visual do painel
 
 - Nome no topo: **IntelligentFlow** (wordmark em texto, sem ícone copiado de ninguém).

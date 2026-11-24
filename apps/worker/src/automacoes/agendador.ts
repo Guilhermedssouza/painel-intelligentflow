@@ -12,7 +12,7 @@
 // recuperarRodadas (ao subir o worker): rodada 'rodando' ficou presa (o processo caiu) → 'interrompida' com motivo;
 //   item que já saiu em algum destino nessa rodada → 'enviado'; o resto volta para a fila.
 
-import { decidirTick, type ConfigAgenda } from '@intelligentflow/core';
+import { decidirTick, janelaAtual, proximaRodada, type ConfigAgenda } from '@intelligentflow/core';
 import { abrirAlerta, resolverAlerta } from '../alertas';
 import { motivoSemDisparo } from '../assinatura';
 import { whatsappPorConta, type Db } from '../db';
@@ -20,6 +20,7 @@ import { avaliarAvisos } from './avisos';
 import { finalizarItem } from '../dbFila';
 import { grupoDaConta } from '../dbGrupos';
 import { log } from '../log';
+import { atrasoJitterMs, folgaAteFimDaHora } from './parametros';
 import {
   automacoesAtivasDoSistema,
   configuracoes,
@@ -45,6 +46,8 @@ export interface DepsAgendador {
   agora: () => number;
   /** Põe a rodada na fila (pg-boss) ou roda em segundo plano (modo sem DATABASE_URL). */
   enfileirarRodada: (p: PedidoRodada) => Promise<void>;
+  /** Jitter no início das rodadas agendadas, em segundos (JITTER_MAX_SEGUNDOS). Ausente ou 0 = sem jitter. */
+  jitterMaxSeg?: number;
   /** Teste diário das credenciais que expiram (Mercado Livre). Ausente = não testa. */
   testeDiario?: () => Promise<void>;
   /** Transmissões agendadas que venceram (enviadas em segundo plano, sem segurar o tick). Ausente = não verifica. */
@@ -79,6 +82,18 @@ export async function tick(deps: DepsAgendador): Promise<{ enfileiradas: PedidoR
       const proxima = a.next_cycle_at ? Date.parse(a.next_cycle_at) : null;
       const d = decidirTick(config, proxima, agora);
       if (d.acao === 'esperar') continue;
+      // Jitter: a rodada vencida espera o atraso desta automação nesta hora. Nada é gravado enquanto espera (a agenda
+      // fica como está e o próximo tick reavalia, com o mesmo atraso), então não há rodada duplicada nem perdida.
+      // O atraso é limitado pelo fim da hora, pelo fim da janela e pela rodada seguinte: nunca empurra para fora delas.
+      if (d.acao === 'rodar' && deps.jitterMaxSeg && deps.jitterMaxSeg > 0) {
+        const fimJanela = janelaAtual(config, d.programada)?.fimMs;
+        const limite = Math.min(
+          folgaAteFimDaHora(d.programada),
+          fimJanela === undefined ? Infinity : fimJanela - d.programada - 1,
+          proximaRodada(config, d.programada) - d.programada - 1,
+        );
+        if (agora < d.programada + atrasoJitterMs(a.id, d.programada, deps.jitterMaxSeg, limite)) continue;
+      }
       await gravarProximaRodada(deps.db, a.account_id, a.id, new Date(d.proxima).toISOString());
       if (d.acao !== 'rodar') continue;
       if (!pausadas.has(a.account_id)) pausadas.set(a.account_id, (await configuracoes(deps.db, a.account_id)).paused_all);

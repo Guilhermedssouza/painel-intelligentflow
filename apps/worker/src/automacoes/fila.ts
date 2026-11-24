@@ -12,14 +12,15 @@
 import { PgBoss } from 'pg-boss';
 import { log } from '../log';
 import type { PedidoRodada } from './agendador';
+import { lerRodadasSimultaneas, RODADAS_SIMULTANEAS_PADRAO } from './parametros';
 
 export const SCHEMA_PGBOSS = 'pgboss';
 export const FILA_TICK = 'if-tick';
 export const FILA_RODADA = 'if-rodada';
 /** Rodada mais longa que isso é dada como perdida pelo pg-boss (a recuperação do boot fecha a linha da rodada). */
 export const EXPIRA_RODADA_S = 4 * 3600;
-/** Rodadas ao mesmo tempo neste processo (automações diferentes). */
-export const RODADAS_SIMULTANEAS = 4;
+/** Rodadas ao mesmo tempo neste processo (automações diferentes): padrão; o valor em uso vem de RODADAS_SIMULTANEAS. */
+export const RODADAS_SIMULTANEAS = RODADAS_SIMULTANEAS_PADRAO;
 
 /**
  * Intervalos do pg-boss (redução de egress do Supabase, 21/11/2026). Antes eram os padrões da biblioteca: consulta a cada 2 s
@@ -60,6 +61,8 @@ export interface OpcoesRelogio {
   /** Só para teste de integração (esperar 30 s por rodada deixaria o teste lento). */
   pollingS?: number;
   pollingCronS?: number;
+  /** Rodadas ao mesmo tempo. Ausente = lê RODADAS_SIMULTANEAS do ambiente (padrão 4). */
+  rodadasSimultaneas?: number;
 }
 
 /**
@@ -77,6 +80,7 @@ exception when undefined_object then null; -- Postgres sem os papéis do Supabas
 end $$`;
 
 export async function iniciarRelogioPgBoss(connectionString: string, o: OpcoesRelogio): Promise<Relogio> {
+  const rodadasSimultaneas = o.rodadasSimultaneas ?? lerRodadasSimultaneas(process.env, (m) => log.aviso(`[agendador] ${m}`));
   const boss = new PgBoss(opcoesPgBoss(connectionString, o.pollingCronS));
   boss.on('error', (e) => log.erro(`[pg-boss] ${(e as Error).message}`));
   await boss.start();
@@ -89,10 +93,10 @@ export async function iniciarRelogioPgBoss(connectionString: string, o: OpcoesRe
   await boss.work(FILA_TICK, { pollingIntervalSeconds }, async () => {
     await o.tick();
   });
-  await boss.work<PedidoRodada>(FILA_RODADA, { localConcurrency: RODADAS_SIMULTANEAS, pollingIntervalSeconds }, async (jobs) => {
+  await boss.work<PedidoRodada>(FILA_RODADA, { localConcurrency: rodadasSimultaneas, pollingIntervalSeconds }, async (jobs) => {
     for (const j of jobs) await o.rodada(j.data);
   });
-  log.info(`[agendador] pg-boss no schema "${SCHEMA_PGBOSS}": tick a cada minuto (consulta a fila a cada ${pollingIntervalSeconds} s), até ${RODADAS_SIMULTANEAS} rodadas ao mesmo tempo`);
+  log.info(`[agendador] pg-boss no schema "${SCHEMA_PGBOSS}": tick a cada minuto (consulta a fila a cada ${pollingIntervalSeconds} s), até ${rodadasSimultaneas} rodadas (RODADAS_SIMULTANEAS) ao mesmo tempo`);
   return {
     tipo: 'pgboss',
     enfileirarRodada: async (p) => {

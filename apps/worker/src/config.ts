@@ -1,4 +1,6 @@
+import { lerJitterMaxSegundos, lerRodadasSimultaneas } from './automacoes/parametros';
 import { lerChave } from './cripto';
+import { log } from './log';
 
 export interface Config {
   porta: number;
@@ -21,6 +23,10 @@ export interface Config {
   meliApi?: { clientId: string; clientSecret: string };
   /** Chave do HMAC das licenças de acesso (LICENSE_HMAC_KEY, ≥ 32 caracteres). Sem ela as rotas de licença respondem 503. */
   licencaChave?: string;
+  /** Rodadas ao mesmo tempo (RODADAS_SIMULTANEAS, 1–32, padrão 4). */
+  rodadasSimultaneas: number;
+  /** Jitter máximo no início das rodadas, em segundos (JITTER_MAX_SEGUNDOS, 0–600, padrão 120; 0 desliga). */
+  jitterMaxSegundos: number;
 }
 
 export const LICENCA_CHAVE_MIN = 32;
@@ -59,5 +65,7 @@ export function lerConfig(env: NodeJS.ProcessEnv = process.env): Config {
     mlColetaIntervaloHoras: lerHoras(env.ML_COLETA_INTERVALO_HORAS, 12),
     meliApi: meliId && meliSecret ? { clientId: meliId, clientSecret: meliSecret } : undefined,
     licencaChave,
+    rodadasSimultaneas: lerRodadasSimultaneas(env, (m) => log.aviso(`[config] ${m}`)),
+    jitterMaxSegundos: lerJitterMaxSegundos(env, (m) => log.aviso(`[config] ${m}`)),
   };
 }
