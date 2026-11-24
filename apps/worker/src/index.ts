@@ -47,11 +47,13 @@ const depsApp: Deps = {
   armazenamentoImagens: criarArmazenamentoSupabase(supabase, config.supabaseUrl),
   chaveLicenca: config.licencaChave,
   intervaloColetaMlMs: config.mlColetaIntervaloHoras * 3_600_000,
+  jitterMaxSeg: config.jitterMaxSegundos,
   apiMl: criarClienteApiMl({ credencial: config.meliApi }),
 };
 // Automações: o mesmo serviço atende as rotas (Rodar agora, Pausar todas) e o agendador.
 const automacoes = criarServicoDoApp(depsApp);
 const app = criarApp({ ...depsApp, automacoes, estadoAgendador: () => estadoAgendador });
+console.log(`[worker] agendador: RODADAS_SIMULTANEAS=${config.rodadasSimultaneas}, JITTER_MAX_SEGUNDOS=${config.jitterMaxSegundos}${config.jitterMaxSegundos === 0 ? ' (jitter desligado)' : ''}`);
 if (!config.licencaChave) console.warn('[worker] LICENSE_HMAC_KEY não definida: cadastro e renovação por licença desligados (as demais rotas seguem normais).');
 if (!config.evolution) console.warn('[worker] EVOLUTION_API_KEY não definida: WhatsApp desligado (Telegram segue normal).');
 
@@ -70,7 +72,7 @@ async function iniciarAgendador() {
     tick: () => automacoes.tick(),
     rodada: (p: PedidoRodada) => automacoes.rodar(p.contaId, p.automacaoId, 'agenda', p.programada),
   };
-  relogio = config.databaseUrl ? await iniciarRelogioPgBoss(config.databaseUrl, opcoes) : iniciarRelogioMemoria(opcoes);
+  relogio = config.databaseUrl ? await iniciarRelogioPgBoss(config.databaseUrl, { ...opcoes, rodadasSimultaneas: config.rodadasSimultaneas }) : iniciarRelogioMemoria(opcoes);
   automacoes.usarFila(relogio.enfileirarRodada);
 }
 function tentarAgendador() {

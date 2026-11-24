@@ -10,6 +10,7 @@ import type { Offer } from '@intelligentflow/core';
 import { describe, expect, it, vi } from 'vitest';
 import { segundoPlanoQueRegistra } from '../src/app';
 import { Paradas } from '../src/automacoes/paradas';
+import { atrasoJitterMs } from '../src/automacoes/parametros';
 import { log } from '../src/log';
 import { comPrazo, comTimeout, ErroTempoEsgotado } from '../src/marketplaces/comTimeout';
 import { ErroTelegram } from '../src/telegram/api';
@@ -32,6 +33,8 @@ interface Opcoes {
   aoEsperar?: (ms: number) => Promise<void> | void;
   /** Prazo por chamada à loja dentro da rodada (Fase 4B); o teste encurta para não esperar 35 s. */
   timeoutMarketplaceMs?: number;
+  /** Jitter no início das rodadas agendadas (JITTER_MAX_SEGUNDOS). Padrão dos testes: sem jitter. */
+  jitterMaxSeg?: number;
 }
 
 async function montar(o: Opcoes = {}) {
@@ -44,6 +47,7 @@ async function montar(o: Opcoes = {}) {
     gruposWa: true,
     adaptadores: { shopee: loja, ...(o.aliexpress ? { aliexpress: o.aliexpress } : {}) },
     timeoutMarketplaceMs: o.timeoutMarketplaceMs,
+    jitterMaxSeg: o.jitterMaxSeg,
     esperarRodada: async (ms) => {
       esperasRodada.push(ms);
       await o.aoEsperar?.(ms);
@@ -305,6 +309,35 @@ describe('modo geral na rodada', () => {
 });
 
 describe('agendador (tick) e boot', () => {
+  it('jitter: a rodada vencida espera o atraso estável da automação, sai UMA vez e a agenda não se mexe enquanto espera', async () => {
+    const t = await montar({ jitterMaxSeg: 600 });
+    const id = await t.automacao(await t.grupo(), { items_per_round_tg: 1, send_whatsapp: false });
+    const auto = () => t.banco.linhas('automations').find((a) => a.id === id)!;
+    const programada = Date.parse('2026-10-07T11:00:00-03:00');
+    const atraso = atrasoJitterMs(id, programada, 600, 10 * MIN); // limite = 10 min, só para o teste conferir o teto
+    t.passar(60 * MIN); // 11:00:00 em ponto
+    const proximaAntes = auto().next_cycle_at;
+    if (atraso > 0) {
+      expect((await t.automacoes.tick()).enfileiradas).toHaveLength(0);
+      expect(auto().next_cycle_at).toBe(proximaAntes); // nada gravado enquanto espera
+    }
+    t.passar(10 * MIN); // 11:10: passou de qualquer atraso possível (máx. 600 s)
+    const r = await t.automacoes.tick();
+    expect(r.enfileiradas).toEqual([{ contaId: A.conta, automacaoId: id, programada }]);
+    expect(auto().next_cycle_at).toBe(new Date(Date.parse('2026-10-07T14:00:00-03:00')).toISOString());
+    expect((await t.automacoes.tick()).enfileiradas).toHaveLength(0); // sem duplicar
+    await t.aguardarEnvios();
+    expect(t.postsTg()).toHaveLength(1);
+  });
+
+  it('jitter 0 (padrão): roda no primeiro tick depois do horário, como antes', async () => {
+    const t = await montar({ jitterMaxSeg: 0 });
+    const id = await t.automacao(await t.grupo(), { items_per_round_tg: 1, send_whatsapp: false });
+    t.passar(60 * MIN);
+    expect((await t.automacoes.tick()).enfileiradas).toHaveLength(1);
+    expect(id).toBeTruthy();
+  });
+
   it('next_cycle_at ancorado: ligar às 10:00 com 3h agenda 11:00; o tick só roda quando vence, uma vez', async () => {
     const t = await montar();
     const id = await t.automacao(await t.grupo(), { items_per_round_tg: 1, send_whatsapp: false });
