@@ -57,6 +57,12 @@ export function cenario(
     estadoAgendador?: () => 'iniciando' | 'rodando' | 'falhou';
     /** Plano da conta A (padrão 'owner', ilimitado, como a conta do dono). A B é sempre 'owner'. */
     planoA?: 'owner' | 'trial' | 'basico' | 'profissional';
+    /** ADMIN_EXIGE_AAL2 (padrão desligado). */
+    adminExigeAal2?: boolean;
+    /** Troca o validador de token (testes do aal usam o de verdade, com um Supabase falso). */
+    validarToken?: Deps['validarToken'];
+    /** aal da sessão de cada JWT do cenário (padrão aal1: só senha). */
+    aal?: 'aal1' | 'aal2';
     /** Chave do HMAC das licenças (padrão: uma chave de teste; null = sem chave, rotas de licença dão 503). */
     chaveLicenca?: string | null;
   } = {},
@@ -117,7 +123,8 @@ export function cenario(
   const usuarios: Record<string, string> = { [A.jwt]: A.user, [B.jwt]: B.user };
   const depsApp: Deps = {
     db: banco,
-    validarToken: async (jwt) => usuarios[jwt] ?? null,
+    validarToken: opcoes.validarToken ?? (async (jwt) => (usuarios[jwt] ? { userId: usuarios[jwt]!, aal: opcoes.aal ?? 'aal1' } : null)),
+    adminExigeAal2: opcoes.adminExigeAal2,
     admin: opcoes.admin,
     chamarTelegram: tg.chamar,
     chave,

@@ -42,6 +42,14 @@ from license_keys l left join accounts a on a.id = l.redeemed_account_id
 order by l.created_at desc limit 20;
 ```
 
+## Trava do /admin com autenticador (`ADMIN_EXIGE_AAL2`, 27/11/2026)
+- **O que faz:** com a variável ligada, toda rota `/admin` do worker só aceita sessão `aal2` (senha + código de 6 números do aplicativo autenticador). Sessão só com senha (`aal1`) recebe 403 com `mfa_necessario`, e o painel pede o código na própria página `/admin`. O login não muda: o código nunca é pedido lá.
+- **Como o worker decide:** o `aal` é a claim do **mesmo token** que o `exigirConta` já validou com `auth.getUser` (`apps/worker/src/sessao.ts`). Token forjado ou expirado dá 401 antes de qualquer leitura da claim. Quem não é administrador continua com o 403 de sempre, sem pista do MFA.
+- **Cadastro:** Configurações → "Autenticador da Administração" (só aparece para administrador). Lê o QR Code, confirma com o código; remover também pede o código. Usa o MFA nativo do Supabase Auth (TOTP): **sem migration**. O TOTP precisa estar habilitado no projeto (Authentication → Sign In / Providers → Multi-Factor).
+- **Flag:** `ADMIN_EXIGE_AAL2` no `.env` da VPS. Vazia ou `0` = desligada (padrão). `1` = ligada. Mudou, recrie o worker.
+- **Risco de se trancar:** com a flag ligada e sem o aplicativo (celular perdido, fator removido) o `/admin` não abre. O resto do painel, os disparos e as automações não dependem disso. Saída: Configurações (não exige código para cadastrar um fator novo se não houver nenhum); se o fator antigo ainda existe e o celular sumiu, esvazie a flag e recrie o worker, ou apague o fator no Supabase (Authentication → Users → o usuário → Factors).
+- **Rollout:** (1) merge e deploy com a flag desligada; (2) cadastrar o autenticador na tela nova; (3) testar o `/admin` com o código (com a flag desligada o painel mostra um cartão opcional "Confirmar com o autenticador"); (4) só então ligar a flag e recriar o worker. **Rollback:** deixar a flag vazia e recriar o worker.
+
 ## O que NÃO existe de propósito
 - **Limite por plano no worker.** Hoje nenhum plano limita grupos, lojas ou disparos (Fase 10). "Cortesia" e "Teste" se comportam igual na prática, mudando só o que a interface mostra.
 - **Cadastro público.** Continua desligado no Supabase (`Allow new users to sign up`). O cadastro por licença usa a API de administração do Supabase, não o cadastro público. Cobrança automática (Mercado Pago) é o item 4b.

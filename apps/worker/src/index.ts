@@ -5,6 +5,7 @@ import { criarApp, criarServicoDoApp, type Deps } from './app';
 import type { PedidoRodada } from './automacoes/agendador';
 import { iniciarRelogioMemoria, iniciarRelogioPgBoss, type Relogio } from './automacoes/fila';
 import { lerConfig, type Config } from './config';
+import { criarValidarToken } from './sessao';
 import { criarClienteApiMl } from './marketplaces/apiMl';
 import { criarBaixarImagem } from './envio/imagem';
 import { iniciarRecuperacao } from './fila/recuperar';
@@ -27,13 +28,9 @@ const supabase = createClient(config.supabaseUrl, config.serviceRoleKey, {
 
 const depsApp: Deps = {
   db: supabase,
-  // Valida o JWT no próprio Supabase Auth (assinatura, validade e sessão não revogada).
-  validarToken: async (jwt) => {
-    const { data, error } = await supabase.auth.getUser(jwt);
-    if (!error) return data.user?.id ?? null;
-    if (error.status && error.status < 500) return null; // token inválido/expirado → 401
-    throw new Error(`Supabase Auth indisponível: ${error.message}`); // rede/servidor → 500, não "sessão expirou"
-  },
+  // Valida o JWT no próprio Supabase Auth (assinatura, validade e sessão não revogada) e lê o aal do mesmo token (sessao.ts).
+  validarToken: criarValidarToken(supabase),
+  adminExigeAal2: config.adminExigeAal2,
   admin: criarAdminAuth(supabase),
   chamarTelegram: criarClienteTelegram(),
   imagem: { baixar: criarBaixarImagem(), upload: criarUploadFotoTelegram() },
@@ -52,6 +49,7 @@ const depsApp: Deps = {
 // Automações: o mesmo serviço atende as rotas (Rodar agora, Pausar todas) e o agendador.
 const automacoes = criarServicoDoApp(depsApp);
 const app = criarApp({ ...depsApp, automacoes, estadoAgendador: () => estadoAgendador });
+console.log(`[worker] ADMIN_EXIGE_AAL2: ${config.adminExigeAal2 ? 'LIGADO (o /admin exige o código do autenticador)' : 'desligado'}`);
 if (!config.licencaChave) console.warn('[worker] LICENSE_HMAC_KEY não definida: cadastro e renovação por licença desligados (as demais rotas seguem normais).');
 if (!config.evolution) console.warn('[worker] EVOLUTION_API_KEY não definida: WhatsApp desligado (Telegram segue normal).');
 

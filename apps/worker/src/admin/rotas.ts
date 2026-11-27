@@ -53,11 +53,12 @@ import {
 import { fichaDaConta, fichasDaPlataforma, historicoDaConta, salvarFicha, usoDasContas } from './clientes';
 import { apagarInstanciaDaConta, avisoDaInstancia } from './instancia';
 import { log } from '../log';
+import { MENSAGEM_MFA_NECESSARIO } from '../sessao';
 import { rotasAdminLicencas } from './licencas';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function rotasAdmin(deps: { db: Db; admin?: AdminAuth; evolution?: ApiEvolution; agora?: () => number; chaveLicenca?: string }): Hono<ComConta> {
+export function rotasAdmin(deps: { db: Db; admin?: AdminAuth; exigeAal2?: boolean; evolution?: ApiEvolution; agora?: () => number; chaveLicenca?: string }): Hono<ComConta> {
   const app = new Hono<ComConta>();
   const agora = deps.agora ?? Date.now;
 
@@ -65,6 +66,11 @@ export function rotasAdmin(deps: { db: Db; admin?: AdminAuth; evolution?: ApiEvo
   app.use('/admin/*', async (c, next) => {
     if (!(await ehAdminDaPlataforma(deps.db, c.get('userId')))) {
       return c.json({ ok: false, erro: 'Você não tem permissão para acessar esta área.' }, 403);
+    }
+    // ADMIN_EXIGE_AAL2: depois de provar que é administrador (quem não é continua com o 403 de sempre, sem pista do MFA).
+    // O aal vem do mesmo token que o exigirConta validou com getUser (sessao.ts).
+    if (deps.exigeAal2 && c.get('aal') !== 'aal2') {
+      return c.json({ ok: false, erro: MENSAGEM_MFA_NECESSARIO, mfa_necessario: true }, 403);
     }
     if (!deps.admin) return c.json({ ok: false, erro: 'A administração não está configurada no worker.' }, 503);
     await next();

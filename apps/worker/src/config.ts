@@ -19,6 +19,8 @@ export interface Config {
   mlColetaIntervaloHoras: number;
   /** API OFICIAL do Mercado Livre (7A.7): credencial do SISTEMA para conferir o preço de catálogo. Sem ela, item de catálogo não é postado. */
   meliApi?: { clientId: string; clientSecret: string };
+  /** ADMIN_EXIGE_AAL2: as rotas /admin exigem sessão aal2 (senha + autenticador). Padrão desligado; vazio = desligado. */
+  adminExigeAal2: boolean;
   /** Chave do HMAC das licenças de acesso (LICENSE_HMAC_KEY, ≥ 32 caracteres). Sem ela as rotas de licença respondem 503. */
   licencaChave?: string;
 }
@@ -29,6 +31,17 @@ export const LICENCA_CHAVE_MIN = 32;
 function lerHoras(valor: string | undefined, padrao: number): number {
   const n = Number(valor);
   return valor && Number.isFinite(n) && n > 0 ? n : padrao;
+}
+
+/**
+ * Flag ligada/desligada. Vazio, 0, false, nao/não/off = desligada (é o rollback). 1, true, sim, on = ligada.
+ * Qualquer outro texto = LIGADA (falha para o lado seguro: o /admin fica mais trancado, não mais aberto) e avisa no log.
+ */
+export function lerFlag(valor: string | undefined, nome: string): boolean {
+  const v = (valor ?? '').trim().toLowerCase();
+  if (['', '0', 'false', 'nao', 'não', 'off'].includes(v)) return false;
+  if (!['1', 'true', 'sim', 'on'].includes(v)) console.warn(`[worker] ${nome} com valor não reconhecido: tratado como LIGADO. Use 1/true para ligar e vazio para desligar.`);
+  return true;
 }
 
 /** Lê e valida o ambiente. Falta algo → erro com a lista do que falta (o container para e mostra no log). */
@@ -58,6 +71,7 @@ export function lerConfig(env: NodeJS.ProcessEnv = process.env): Config {
     linksHost: env.LINKS_HOST?.trim().toLowerCase() || undefined,
     mlColetaIntervaloHoras: lerHoras(env.ML_COLETA_INTERVALO_HORAS, 12),
     meliApi: meliId && meliSecret ? { clientId: meliId, clientSecret: meliSecret } : undefined,
+    adminExigeAal2: lerFlag(env.ADMIN_EXIGE_AAL2, 'ADMIN_EXIGE_AAL2'),
     licencaChave,
   };
 }

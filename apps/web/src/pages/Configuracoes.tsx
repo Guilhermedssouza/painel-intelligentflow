@@ -2,6 +2,7 @@ import { Loader2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { useAuth } from '@/auth/AuthProvider';
+import { CartaoAutenticador } from '@/components/CartaoAutenticador';
 import { PageHeader } from '@/components/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -165,6 +166,7 @@ export function Configuracoes() {
 
         <Perfil />
         <Seguranca />
+        <CartaoAutenticador />
 
         <Card className="lg:col-span-2">
           <CardHeader>
