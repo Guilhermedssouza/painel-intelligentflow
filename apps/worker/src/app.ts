@@ -57,6 +57,8 @@ export interface Deps {
   versao: string;
   origens?: string[];
   agora?: () => number;
+  /** ADMIN_EXIGE_AAL2: as rotas /admin só aceitam sessão aal2 (senha + autenticador). Padrão desligado. */
+  adminExigeAal2?: boolean;
   /** Chave do HMAC das licenças (LICENSE_HMAC_KEY). Sem ela as rotas de licença respondem 503. */
   chaveLicenca?: string;
   /** Cliente da Evolution API. Sem ele, as rotas /wa respondem 503 e o Telegram segue normal. */
@@ -253,7 +255,7 @@ export function criarApp(deps: Deps): Hono {
   painel.route('/', rotasMonitoramento({ db: deps.db, agora }));
   painel.route('/', rotasCampanhas({ db: deps.db, agora }));
   painel.route('/', rotasAssinatura({ db: deps.db, chaveLicenca: deps.chaveLicenca, agora, limites: limitesLicenca }));
-  painel.route('/', rotasAdmin({ db: deps.db, admin: deps.admin, evolution: deps.evolution, agora, chaveLicenca: deps.chaveLicenca }));
+  painel.route('/', rotasAdmin({ db: deps.db, admin: deps.admin, exigeAal2: deps.adminExigeAal2, evolution: deps.evolution, agora, chaveLicenca: deps.chaveLicenca }));
   app.route('/', painel);
 
   app.notFound((c) => c.json({ ok: false, erro: 'rota não encontrada' }, 404));

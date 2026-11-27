@@ -1232,3 +1232,13 @@ Pedido do dono (19/11): o cliente **não pode ter que hospedar a imagem** da Pon
 - **Testes:** core 864 e worker 1116 passando (14 novos no worker, 9 no core); typecheck dos 4 pacotes ok.
 - **NÃO provado:** nada rodou ao vivo (Storage real, CORS do envio binário, redução de imagem no navegador). O painel (web) não tem teste automatizado: a redução com canvas só foi checada por typecheck e build.
 - **Deploy:** 1. aplicar `0037_bucket_imagens_ponte.sql`; 2. atualizar o worker (a rota só existe depois); 3. subir o ZIP do painel.
+
+## Trava do /admin com autenticador — `ADMIN_EXIGE_AAL2` (27/11/2026; código e testes; nada conferido no Supabase real)
+
+- [x] Worker: `apps/worker/src/sessao.ts` (`criarValidarToken`): `getUser(jwt)` e, só se aceito, o `aal` do **mesmo token**. `exigirConta` guarda `aal` no contexto; `rotasAdmin` recusa (403 `mfa_necessario`) quando a flag está ligada e `aal !== 'aal2'`, depois de provar que é administrador. Flag `ADMIN_EXIGE_AAL2` em `config.ts` (padrão desligada; valor desconhecido liga e avisa).
+- [x] Painel: cadastro do autenticador em Configurações (só administrador), código pedido só no `/admin` e em Configurações, nunca no login; sem autenticador e com a trava ligada o `/admin` redireciona a Configurações. MFA nativo do Supabase, sem migration.
+- [x] Testes (`apps/worker/test/aal.test.ts`): JWT com payload `aal2` e assinatura inválida → 401 antes de qualquer consulta ao banco; `userId` vem do getUser, não do payload; aal1 → 403; aal2 → 200; não-administrador sem pista do MFA; todas as rotas `/admin`; flag desligada não muda nada. Conferido por mutação (ler a claim sem o getUser derruba 4 testes).
+- [ ] Sem runner de teste no `apps/web`: a parte do painel foi verificada só por typecheck e build; roteiro manual no PR.
+- [ ] **Pendente (Guilherme):** deploy com a flag desligada → cadastrar o autenticador → testar o `/admin` com o código → ligar a flag e recriar o worker. Rollback: flag vazia + recriar o worker.
+- **Decisão nossa:** valor não reconhecido na flag conta como LIGADO (falha para o lado seguro: só tranca o `/admin`, não derruba o worker).
+

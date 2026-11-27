@@ -58,3 +58,11 @@ Já existe um padrão travado para os posts de Telegram do canal "Ofertas e Prom
 - desconto < 10% ou > 80% → descarta (anti-desconto falso)
 - nota < 4.0 ou avaliações < 50 → descarta (quando a loja informa)
 - bloco de cupom sempre presente (com cupom / "aplique os cupons da loja")
+
+## Trava do /admin com autenticador (`ADMIN_EXIGE_AAL2`)
+
+- Variável do worker (`.env` da VPS; modelo em `apps/worker/.env.example`). **Vazia ou `0` = desligada (padrão e rollback).** `1` = toda rota `/admin` exige sessão `aal2` (senha + código TOTP); sem isso responde 403 com `mfa_necessario`. Valor fora de `1/true/0/false/vazio` conta como ligada e avisa no log.
+- O `aal` é lido em `apps/worker/src/sessao.ts` do **mesmo token** que o `exigirConta` validou com `auth.getUser`; nunca de um parse separado do header. JWT forjado com `aal2` e assinatura inválida cai no 401 antes (`apps/worker/test/aal.test.ts`).
+- O código é pedido só no `/admin` e em Configurações, nunca no login. O cadastro do autenticador (MFA nativo do Supabase) só aparece para administrador. Sem migration e sem segredo no código nem nos logs.
+- Mudar a flag exige recriar o worker (`docker compose … up -d --force-recreate if-worker`). Detalhes e rollout em `docs/ADMINISTRACAO.md`.
+

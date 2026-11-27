@@ -8,11 +8,12 @@ import { MENSAGEM_ASSINATURA_VENCIDA, MENSAGEM_CONTA_SUSPENSA, podeUsarRecurso, 
 import { lerAssinatura } from './assinatura';
 import { contaDoUsuario, type Db } from './db';
 import { planoDaConta } from './plano';
+import type { NivelAal, ValidarToken } from './sessao';
 
-/** Devolve o id do usuário se o token for uma sessão válida, ou null. */
-export type ValidarToken = (jwt: string) => Promise<string | null>;
+export type { ValidarToken } from './sessao';
 
-export type ComConta = { Variables: { contaId: string; userId: string } };
+/** `aal`: nível da sessão, lido do MESMO token que o getUser aceitou (ver sessao.ts). */
+export type ComConta = { Variables: { contaId: string; userId: string; aal: NivelAal | null } };
 
 /** Única coisa que uma conta com a assinatura bloqueada ainda pode fazer: ver a situação e colar uma licença nova. */
 export function rotaLiberadaComAssinaturaVencida(metodo: string, caminho: string): boolean {
@@ -27,9 +28,10 @@ export function exigirConta(deps: { db: Db; validarToken: ValidarToken; agora?: 
     if (tipo?.toLowerCase() !== 'bearer' || !jwt) {
       return c.json({ ok: false, erro: 'Faça login para continuar.' }, 401);
     }
-    const userId = await deps.validarToken(jwt);
-    if (!userId) return c.json({ ok: false, erro: 'Sua sessão expirou. Entre de novo.' }, 401);
+    const sessao = await deps.validarToken(jwt);
+    if (!sessao) return c.json({ ok: false, erro: 'Sua sessão expirou. Entre de novo.' }, 401);
 
+    const { userId, aal } = sessao;
     const contaId = await contaDoUsuario(deps.db, userId);
     if (!contaId) return c.json({ ok: false, erro: 'Nenhuma conta vinculada a este usuário.' }, 403);
     // Conta suspensa pela Administração: nenhuma rota do painel funciona (30/10/2026).
@@ -41,6 +43,7 @@ export function exigirConta(deps: { db: Db; validarToken: ValidarToken; agora?: 
     }
 
     c.set('userId', userId);
+    c.set('aal', aal);
     c.set('contaId', contaId);
     await next();
   };

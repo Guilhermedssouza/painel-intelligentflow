@@ -1,9 +1,11 @@
 import { confirmaExclusao, formatarDia, gerarSenha, MOTIVO_SUSPENSAO_MAX, rotuloEstadoAssinatura, validarAjusteVencimento } from '@intelligentflow/core';
 import { Ban, Check, Copy, Dices, Gift, Loader2, NotebookPen, RotateCcw, Search, ShieldCheck, Trash2, TriangleAlert, UserPlus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { Navigate } from 'react-router';
 import { useAuth } from '@/auth/AuthProvider';
 import { Carregando } from '@/components/Carregando';
 import { AdminLicencas } from '@/components/AdminLicencas';
+import { CampoCodigo } from '@/components/CampoCodigo';
 import { Confirmar } from '@/components/Confirmar';
 import { EmptyState } from '@/components/EmptyState';
 import { PageHeader } from '@/components/PageHeader';
@@ -16,6 +18,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { Select } from '@/components/ui/select';
 import { type AlertasAdmin, type ContaAdmin, type EntradaHistoricoAdmin, type ParamsLista, type PlanoAdmin, useEhAdmin } from '@/lib/admin';
 import { formatarDataHora } from '@/lib/datas';
+import { confirmarCodigo, useMfa } from '@/lib/mfa';
 import { chamarWorker } from '@/lib/worker';
 
 interface Lista {
@@ -40,6 +43,9 @@ export function Admin() {
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [params, setParams] = useState<ParamsLista>(SEM_PARAMS);
+  // O worker recusa com mfa_necessario quando ADMIN_EXIGE_AAL2 está ligada e a sessão só tem senha (aal1).
+  const [mfaNecessario, setMfaNecessario] = useState(false);
+  const mfa = useMfa(ehAdmin);
 
   const carregar = useCallback(async () => {
     const qs = new URLSearchParams();
@@ -48,6 +54,10 @@ export function Admin() {
     if (r.ok) {
       setLista({ contas: r.contas, planos: r.planos, alertas: r.alertas, total: r.total, truncado: r.truncado, aviso: r.aviso });
       setErro(null);
+      setMfaNecessario(false);
+    } else if ((r as { mfa_necessario?: boolean }).mfa_necessario) {
+      setErro(null);
+      setMfaNecessario(true);
     } else {
       setErro(r.erro);
     }
@@ -66,10 +76,58 @@ export function Admin() {
   }
   if (carregando && !lista) return <Carregando />;
 
+  // Trava ligada e sessão só com senha: pede o código aqui (nunca no login). Sem autenticador cadastrado, leva a Configurações.
+  if (mfaNecessario) {
+    if (mfa.carregando) return <Carregando />;
+    if (!mfa.fatores.length) return <Navigate to="/configuracoes#autenticador" state={{ deAdmin: true }} replace />;
+    return (
+      <>
+        <PageHeader titulo="Administração" subtitulo="Confirme o código do autenticador para entrar." />
+        <Card className="max-w-md">
+          <CardHeader>
+            <CardTitle>Código do autenticador</CardTitle>
+            <CardDescription>Abra o aplicativo de códigos e digite os 6 números.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <CampoCodigo
+              id="codigo-admin"
+              rotuloBotao="Entrar na Administração"
+              aoEnviar={async (codigo) => {
+                const r = await confirmarCodigo(mfa.fatores[0]!.id, codigo);
+                if (r.ok) {
+                  setCarregando(true);
+                  await mfa.recarregar();
+                  await carregar();
+                }
+                return r;
+              }}
+            />
+          </CardContent>
+        </Card>
+      </>
+    );
+  }
+
   return (
     <>
       <PageHeader titulo="Administração" subtitulo="Crie a conta de outra pessoa e escolha o plano dela. Só você enxerga esta página." />
       {erro && <p className="mb-4 text-sm text-destructive">{erro}</p>}
+      {/* Trava desligada: o código é opcional aqui (serve para testar o autenticador antes de ligar ADMIN_EXIGE_AAL2). */}
+      {mfa.fatores.length > 0 && mfa.nivel === 'aal1' && (
+        <Card className="mb-6 max-w-md">
+          <CardHeader>
+            <CardTitle>Confirmar com o autenticador</CardTitle>
+            <CardDescription>Opcional enquanto a trava do /admin estiver desligada.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <CampoCodigo id="codigo-admin-opcional" variante="outline" rotuloBotao="Confirmar código" aoEnviar={async (codigo) => {
+              const r = await confirmarCodigo(mfa.fatores[0]!.id, codigo);
+              if (r.ok) await mfa.recarregar();
+              return r;
+            }} />
+          </CardContent>
+        </Card>
+      )}
       {lista && (
         <div className="space-y-6">
           <NovaConta planos={lista.planos} aoCriar={carregar} />
