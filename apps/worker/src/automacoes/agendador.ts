@@ -55,6 +55,8 @@ export interface DepsAgendador {
   monitoramento?: () => Promise<unknown>;
   /** Devolução do plano pago depois do bônus (de hora em hora; a própria função decide se já é hora). Ausente = não faz. */
   bonus?: () => Promise<unknown>;
+  /** CORTE_AVISOS_DIFERENCA: avaliarAvisos lê os alertas abertos uma vez e só age na diferença. */
+  corteAvisosDiferenca?: boolean;
 }
 
 export const CODIGO_ALERTA_WA = 'wa_desconectado';
@@ -93,7 +95,7 @@ export async function tick(deps: DepsAgendador): Promise<{ enfileiradas: PedidoR
       log.erro(`[agendador] automação ${a.id}: ${(e as Error).message}`);
     }
   }
-  await avaliarAvisos(deps.db, ligadas, agora).catch((e) => log.erro(`[agendador] avisos: ${(e as Error).message}`));
+  await avaliarAvisos(deps.db, ligadas, agora, deps.corteAvisosDiferenca).catch((e) => log.erro(`[agendador] avisos: ${(e as Error).message}`));
   await monitorarWhatsapp(deps).catch((e) => log.erro(`[agendador] monitor do WhatsApp: ${(e as Error).message}`));
   await deps.testeDiario?.().catch((e) => log.erro(`[agendador] teste diário das credenciais: ${(e as Error).message}`));
   await deps.transmissoes?.().catch((e) => log.erro(`[agendador] transmissões agendadas: ${(e as Error).message}`));

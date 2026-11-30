@@ -4,16 +4,27 @@
 // Já existem e NÃO passam por aqui: wa_desconectado, ml_sessao_expirada, ml_credencial_recusada, automacao_pausada:<id>.
 
 import { APROVACAO_PENDENTE_MS, aprovacaoPendente, CODIGOS_AVISO, filaVazia, mensagemAprovacaoPendente, janelaAtual, mensagemSemDestinoEfetivo, mlAprovadosParados, ML_APROVADO_PARADO_MS, rodadaComErro, semDestinoEfetivo, semGrupoAtivo, semMarketplace, type AutomacaoParaDestino } from '@intelligentflow/core';
-import { abrirAlerta, resolverAlerta, type NovoAlerta } from '../alertas';
+import { abrirAlerta, alertasAbertos, resolverAlerta, type NovoAlerta } from '../alertas';
 import { checar, type Db } from '../db';
 import { log } from '../log';
 import { configuracoes, idsGruposDaAutomacao, type LinhaAutomacao } from './db';
 
 const SEIS_HORAS_MS = 6 * 60 * 60_000;
 
+/** Conjunto fixo dos códigos avaliados por avaliarAvisosDaConta. Outros códigos (automacao_pausada:*, ml_sessao_expirada, etc.) NÃO são tocados. */
+const CODIGOS_AVALIADOS = new Set(Object.values(CODIGOS_AVISO));
+
 async function aplicar(db: Db, contaId: string, code: string, abrir: boolean, aviso: Omit<NovoAlerta, 'code'>, iso: string): Promise<void> {
   if (!abrir) return resolverAlerta(db, contaId, code, iso);
   if (await abrirAlerta(db, contaId, { ...aviso, code }, iso)) log.aviso(`[avisos] ${code} aberto: conta=${contaId}`);
+}
+
+/** Variante que só chama o banco quando há divergência entre o estado desejado e os alertas já abertos. */
+async function aplicarComDiferenca(db: Db, contaId: string, code: string, abrir: boolean, aviso: Omit<NovoAlerta, 'code'>, iso: string, abertos: Set<string>): Promise<void> {
+  const jaAberto = abertos.has(code);
+  if (abrir && jaAberto) return;
+  if (!abrir && !jaAberto) return;
+  return aplicar(db, contaId, code, abrir, aviso, iso);
 }
 
 async function contasDoSistema(db: Db, ligadas: LinhaAutomacao[]): Promise<string[]> {
@@ -56,25 +67,28 @@ async function destinosAtivosPorGrupo(db: Db, contaId: string, grupoIds: string[
 }
 
 /** Avalia as regras novas de UMA conta. `ligadas` = automações ligadas (dispatch_enabled) dessa conta. */
-export async function avaliarAvisosDaConta(db: Db, contaId: string, ligadas: LinhaAutomacao[], agora: number): Promise<void> {
+export async function avaliarAvisosDaConta(db: Db, contaId: string, ligadas: LinhaAutomacao[], agora: number, abertos?: Set<string>): Promise<void> {
   const iso = new Date(agora).toISOString();
+  const ap = abertos
+    ? (code: string, abrir: boolean, aviso: Omit<NovoAlerta, 'code'>) => aplicarComDiferenca(db, contaId, code, abrir, aviso, iso, abertos)
+    : (code: string, abrir: boolean, aviso: Omit<NovoAlerta, 'code'>) => aplicar(db, contaId, code, abrir, aviso, iso);
 
   // sem_marketplace / sem_grupo_ativo
   const lojas = checar(await db.from('marketplace_credentials').select('marketplace').eq('account_id', contaId).eq('status', 'conectado').limit(50)) as unknown[];
-  await aplicar(db, contaId, CODIGOS_AVISO.semMarketplace, semMarketplace(lojas.length), {
+  await ap(CODIGOS_AVISO.semMarketplace, semMarketplace(lojas.length), {
     level: 'critico',
     message: 'Nenhuma loja conectada: sem marketplace o sistema não busca ofertas. Conecte ao menos uma loja.',
     action_label: 'Conectar marketplace',
     action_href: '/marketplaces',
-  }, iso);
+  });
 
   const grupos = checar(await db.from('dispatch_groups').select('id, name, ml_require_approval, require_approval').eq('account_id', contaId).eq('active', true).limit(500)) as { id: string; name: string; ml_require_approval: boolean | null; require_approval: boolean | null }[];
-  await aplicar(db, contaId, CODIGOS_AVISO.semGrupoAtivo, semGrupoAtivo(grupos.length), {
+  await ap(CODIGOS_AVISO.semGrupoAtivo, semGrupoAtivo(grupos.length), {
     level: 'info',
     message: 'Nenhum grupo de disparo ativo: crie ou ative um grupo para começar a enviar ofertas.',
     action_label: 'Criar grupo',
     action_href: '/grupos',
-  }, iso);
+  });
 
   // rodada_com_erro: a última rodada terminada de cada automação ligada
   const status: string[] = [];
@@ -83,12 +97,12 @@ export async function avaliarAvisosDaConta(db: Db, contaId: string, ligadas: Lin
     if (s) status.push(s);
   }
   const erro = rodadaComErro(status);
-  await aplicar(db, contaId, CODIGOS_AVISO.rodadaComErro, erro.abrir, {
+  await ap(CODIGOS_AVISO.rodadaComErro, erro.abrir, {
     level: 'critico',
     message: erro.automacoes === 1 ? 'A última rodada de 1 automação terminou com erro. Veja o detalhe na tela Automações.' : `A última rodada de ${erro.automacoes} automações terminou com erro. Veja o detalhe na tela Automações.`,
     action_label: 'Ver automações',
     action_href: '/automacoes',
-  }, iso);
+  });
 
   // fila_vazia: ligada, dentro da janela, sem envio há 6 h (a contagem começa quando a janela abre)
   const pausadaGeral = ligadas.length ? (await configuracoes(db, contaId)).paused_all : false;
@@ -99,12 +113,12 @@ export async function avaliarAvisosDaConta(db: Db, contaId: string, ligadas: Lin
     const ultimo = await ultimoEnvioMs(db, contaId, a.id);
     if (filaVazia({ ligada: true, pausadaGeral, janela, agoraMs: agora, ultimoEnvioMs: ultimo })) vazias++;
   }
-  await aplicar(db, contaId, CODIGOS_AVISO.filaVazia, vazias > 0, {
+  await ap(CODIGOS_AVISO.filaVazia, vazias > 0, {
     level: 'atencao',
     message: `Nenhum post saiu nas últimas ${SEIS_HORAS_MS / 3_600_000} horas, dentro do horário da automação. A fila pode estar vazia ou as buscas não estão achando ofertas que passem nos filtros.`,
     action_label: 'Ver automações',
     action_href: '/automacoes',
-  }, iso);
+  });
 
   // ml_aprovados_parados
   const exigem = grupos.filter((g) => g.ml_require_approval !== false).map((g) => g.id);
@@ -133,12 +147,12 @@ export async function avaliarAvisosDaConta(db: Db, contaId: string, ligadas: Lin
       }
     }
   }
-  await aplicar(db, contaId, CODIGOS_AVISO.mlAprovadosParados, mlAprovadosParados({ gruposQueExigemAprovacao: exigem.length, aprovadosAntigos: antigos, enviosMlUltimas3h: envios, automacaoNaJanela: naJanela }), {
+  await ap(CODIGOS_AVISO.mlAprovadosParados, mlAprovadosParados({ gruposQueExigemAprovacao: exigem.length, aprovadosAntigos: antigos, enviosMlUltimas3h: envios, automacaoNaJanela: naJanela }), {
     level: 'atencao',
     message: 'Há itens do Mercado Livre aprovados esperando há mais de 3 horas e nenhum do Mercado Livre saiu nesse tempo. Confira a Produção.',
     action_label: 'Ver produção',
     action_href: '/producao',
-  }, iso);
+  });
 
   // aprovacao_pendente (5C): grupo com "exigir aprovação" e ofertas pendentes há mais de 6 h (nada sai sem o dono aprovar).
   // Não depende de janela nem de automação: a espera é do dono, a qualquer hora.
@@ -152,12 +166,12 @@ export async function avaliarAvisosDaConta(db: Db, contaId: string, ligadas: Lin
   }
   const maisEsperando = exigemTodas.filter((g) => esperando.has(g.id)).sort((a, b) => (esperando.get(b.id) ?? 0) - (esperando.get(a.id) ?? 0))[0];
   const totalEsperando = [...esperando.values()].reduce((x, y) => x + y, 0);
-  await aplicar(db, contaId, CODIGOS_AVISO.aprovacaoPendente, aprovacaoPendente(totalEsperando), {
+  await ap(CODIGOS_AVISO.aprovacaoPendente, aprovacaoPendente(totalEsperando), {
     level: 'atencao',
     message: mensagemAprovacaoPendente(totalEsperando, maisEsperando?.name ?? '', Math.max(0, esperando.size - 1)),
     action_label: 'Ver produção',
     action_href: '/producao',
-  }, iso);
+  });
 
   // sem_destino_efetivo: automação ligada (e sem pausa) em que nenhum grupo tem destino que ela realmente usa
   const ativas = ligadas.filter((a) => a.dispatch_enabled && !a.paused_at);
@@ -179,19 +193,26 @@ export async function avaliarAvisosDaConta(db: Db, contaId: string, ligadas: Lin
     grupos: (idsPorAuto.get(a.id) ?? []).filter((g) => nomes.has(g)).map((g) => ({ nome: nomes.get(g)!, telegramAtivo: porGrupo.get(g)?.tg ?? false, whatsappAtivo: porGrupo.get(g)?.wa ?? false })),
   }));
   const sd = semDestinoEfetivo(entradas);
-  await aplicar(db, contaId, CODIGOS_AVISO.semDestinoEfetivo, sd.abrir, {
+  await ap(CODIGOS_AVISO.semDestinoEfetivo, sd.abrir, {
     level: 'critico',
     message: mensagemSemDestinoEfetivo(sd.grupo ?? ''),
     action_label: 'Ver grupos',
     action_href: '/grupos',
-  }, iso);
+  });
 }
 
 /** Todas as contas, uma de cada vez; erro numa conta não derruba as outras. */
-export async function avaliarAvisos(db: Db, ligadas: LinhaAutomacao[], agora: number): Promise<void> {
+export async function avaliarAvisos(db: Db, ligadas: LinhaAutomacao[], agora: number, corteAvisosDiferenca = false): Promise<void> {
   for (const contaId of await contasDoSistema(db, ligadas)) {
-    await avaliarAvisosDaConta(db, contaId, ligadas.filter((a) => a.account_id === contaId), agora).catch((e) =>
-      log.erro(`[avisos] conta ${contaId}: ${(e as Error).message}`),
-    );
+    try {
+      let abertos: Set<string> | undefined;
+      if (corteAvisosDiferenca) {
+        const todos = await alertasAbertos(db, contaId);
+        abertos = new Set([...todos].filter((c) => CODIGOS_AVALIADOS.has(c)));
+      }
+      await avaliarAvisosDaConta(db, contaId, ligadas.filter((a) => a.account_id === contaId), agora, abertos);
+    } catch (e) {
+      log.erro(`[avisos] conta ${contaId}: ${(e as Error).message}`);
+    }
   }
 }

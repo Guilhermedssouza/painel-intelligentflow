@@ -65,6 +65,8 @@ export function cenario(
     aal?: 'aal1' | 'aal2';
     /** Chave do HMAC das licenças (padrão: uma chave de teste; null = sem chave, rotas de licença dão 503). */
     chaveLicenca?: string | null;
+    /** CORTE_AVISOS_DIFERENCA: avaliarAvisos lê os alertas abertos uma vez e só age na diferença. */
+    corteAvisosDiferenca?: boolean;
   } = {},
 ) {
   const chave = randomBytes(32);
@@ -148,6 +150,7 @@ export function cenario(
     limiteCliquesPorMinuto: opcoes.limiteCliquesPorMinuto,
     estadoAgendador: opcoes.estadoAgendador,
     chaveLicenca: opcoes.chaveLicenca === null ? undefined : (opcoes.chaveLicenca ?? CHAVE_LICENCA_TESTE),
+    corteAvisosDiferenca: opcoes.corteAvisosDiferenca,
   };
   const automacoes = criarServicoDoApp(depsApp);
   const app = criarApp({ ...depsApp, automacoes });

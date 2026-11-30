@@ -45,11 +45,14 @@ const depsApp: Deps = {
   chaveLicenca: config.licencaChave,
   intervaloColetaMlMs: config.mlColetaIntervaloHoras * 3_600_000,
   apiMl: criarClienteApiMl({ credencial: config.meliApi }),
+  corteAvisosDiferenca: config.corteAvisosDiferenca,
 };
 // Automações: o mesmo serviço atende as rotas (Rodar agora, Pausar todas) e o agendador.
 const automacoes = criarServicoDoApp(depsApp);
 const app = criarApp({ ...depsApp, automacoes, estadoAgendador: () => estadoAgendador });
 console.log(`[worker] ADMIN_EXIGE_AAL2: ${config.adminExigeAal2 ? 'LIGADO (o /admin exige o código do autenticador)' : 'desligado'}`);
+console.log(`[worker] CORTE_AVISOS_DIFERENCA: ${config.corteAvisosDiferenca ? 'LIGADO' : 'desligado'}`);
+
 if (!config.licencaChave) console.warn('[worker] LICENSE_HMAC_KEY não definida: cadastro e renovação por licença desligados (as demais rotas seguem normais).');
 if (!config.evolution) console.warn('[worker] EVOLUTION_API_KEY não definida: WhatsApp desligado (Telegram segue normal).');
 

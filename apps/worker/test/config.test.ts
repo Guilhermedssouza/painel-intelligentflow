@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lerConfig } from '../src/config';
+import { lerConfig, lerFlagOtimizacao } from '../src/config';
 
 const BASE = {
   SUPABASE_URL: 'https://x.supabase.co',
@@ -39,5 +39,23 @@ describe('lerConfig — licenças de acesso (item 4a)', () => {
     const boa = 'a'.repeat(32);
     expect(lerConfig({ ...BASE, LICENSE_HMAC_KEY: boa }).licencaChave).toBe(boa);
     expect(() => lerConfig({ ...BASE, LICENSE_HMAC_KEY: 'a'.repeat(31) })).toThrow(/LICENSE_HMAC_KEY curta demais/);
+  });
+});
+
+describe('lerFlagOtimizacao — padrão desligado, valor inválido = false', () => {
+  it('vazio, 0, false, nao, não, off → false', () => {
+    for (const v of [undefined, '', '0', 'false', 'nao', 'não', 'off']) expect(lerFlagOtimizacao(v, 'TESTE')).toBe(false);
+  });
+  it('1, true, sim, on → true', () => {
+    for (const v of ['1', 'true', 'sim', 'on']) expect(lerFlagOtimizacao(v, 'TESTE')).toBe(true);
+  });
+  it('valor não reconhecido → false (diferente de lerFlag que trata como true)', () => {
+    expect(lerFlagOtimizacao('banana', 'TESTE')).toBe(false);
+    expect(lerFlagOtimizacao('YES', 'TESTE')).toBe(false);
+  });
+  it('CORTE_AVISOS_DIFERENCA lida por lerConfig', () => {
+    expect(lerConfig({ ...BASE }).corteAvisosDiferenca).toBe(false);
+    expect(lerConfig({ ...BASE, CORTE_AVISOS_DIFERENCA: '1' }).corteAvisosDiferenca).toBe(true);
+    expect(lerConfig({ ...BASE, CORTE_AVISOS_DIFERENCA: 'banana' }).corteAvisosDiferenca).toBe(false);
   });
 });
