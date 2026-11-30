@@ -36,7 +36,7 @@ export function criarServicoAutomacoes(
   const transmissoes = () =>
     iniciarTransmissoesVencidas({ db: deps.db, chave: deps.chave, chamarTelegram: deps.chamarTelegram, evolution: deps.evolution, agora: deps.agora, esperar: deps.esperar, segundoPlano: deps.segundoPlano });
   const convites = () => iniciarConvitesDevidos({ db: deps.db, evolution: deps.evolution, agora: deps.agora, esperar: deps.esperar, segundoPlano: deps.segundoPlano });
-  const monitor = criarMonitoramento({ db: deps.db, evolution: deps.evolution, chave: deps.chave, urlWebhook: deps.urlWebhook, agora: deps.agora });
+  const monitor = criarMonitoramento({ db: deps.db, evolution: deps.evolution, chave: deps.chave, urlWebhook: deps.urlWebhookWa, agora: deps.agora });
   const monitoramento = () => monitor.tick();
   const bonus = criarJobBonus({ db: deps.db, agora: deps.agora });
   const testeDiario = criarTesteDiarioMl({ db: deps.db, chave: deps.chave, adaptadores: deps.adaptadores, agora: deps.agora });

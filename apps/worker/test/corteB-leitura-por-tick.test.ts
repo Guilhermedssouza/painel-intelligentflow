@@ -3,8 +3,6 @@
 
 import { CODIGOS_AVISO } from '@intelligentflow/core';
 import { describe, expect, it } from 'vitest';
-import { avaliarAvisos } from '../src/automacoes/avisos';
-import type { LinhaAutomacao } from '../src/automacoes/db';
 import { A, B, cenario } from './cenario';
 
 const T0 = Date.parse('2026-10-07T10:00:00-03:00');
@@ -269,9 +267,8 @@ describe('Corte B: CORTE_LEITURA_POR_TICK', () => {
     expect(lerFlagOtimizacao('1', 'TESTE')).toBe(true);
   });
 
-  it('dispatch_groups leitura em lote: filtros aplicados em memória (grupo inativo descartado)', async () => {
+  it('dispatch_groups leitura em lote: active=true aplicado em memória para semGrupoAtivo/exigem; sem active para gruposPorAutoLote (B-2)', async () => {
     const t = montarCenario(true);
-    // Grupo ativo da conta A
     t.banco.linhas('dispatch_groups').push(
       { id: 'grp-ativo', account_id: A.conta, name: 'Ativo', active: true, ml_require_approval: false, require_approval: false, peak_hours: [] },
       { id: 'grp-inativo', account_id: A.conta, name: 'Inativo', active: false, ml_require_approval: false, require_approval: false, peak_hours: [] },
@@ -291,12 +288,149 @@ describe('Corte B: CORTE_LEITURA_POR_TICK', () => {
 
     await t.automacoes.tick();
 
-    // O grupo inativo não deve entrar na lista de grupos da automação via lote
-    // (o lote filtra contra dispatch_groups ativos)
-    // sem_destino_efetivo abre porque o grupo ativo não tem destino; o grupo inativo nem conta
+    // B-2: gruposPorAutoLote inclui AMBOS os grupos (ativo e inativo), igual a idsGruposDaAutomacao da main.
+    // semGrupoAtivo conta só ativos (1) → não abre. sem_destino_efetivo vê ambos → abre porque nenhum tem destino.
     const alertaSemDestino = t.banco.linhas('alerts').filter(
       (a) => a.code === CODIGOS_AVISO.semDestinoEfetivo && a.account_id === A.conta && !a.resolved_at,
     );
     expect(alertaSemDestino).toHaveLength(1);
+    const alertaSemGrupo = t.banco.linhas('alerts').filter(
+      (a) => a.code === CODIGOS_AVISO.semGrupoAtivo && a.account_id === A.conta && !a.resolved_at,
+    );
+    expect(alertaSemGrupo).toHaveLength(0);
+  });
+
+  it('B-2: automação só com grupo INATIVO que tem destino ativo → sem_destino_efetivo NÃO abre (igual à main)', async () => {
+    for (const corte of [false, true]) {
+      const t = montarCenario(corte);
+      t.banco.linhas('dispatch_groups').push(
+        { id: 'grp-off', account_id: A.conta, name: 'Inativo', active: false, ml_require_approval: false, require_approval: false, peak_hours: [] },
+      );
+      t.banco.linhas('dispatch_group_destinations').push({ group_id: 'grp-off', destination_id: 'da000000-0000-4000-a000-000000000001' });
+      t.banco.linhas('automations').push({
+        id: 'auto-inativo', account_id: A.conta, kind: 'mix', group_id: null,
+        dispatch_enabled: true, send_whatsapp: false, interval_min: 60,
+        window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0,
+        gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300,
+        next_cycle_at: null, last_dispatch_at: null, paused_reason: null, paused_at: null, state: null,
+        mix_marketplaces: ['shopee'],
+      });
+      t.banco.linhas('automation_groups').push({ automation_id: 'auto-inativo', group_id: 'grp-off' });
+
+      await t.automacoes.tick();
+
+      // main: idsGruposDaAutomacao retorna grp-off (sem filtro active) → destino ativo → sem_destino_efetivo NÃO abre
+      // corte B: gruposPorAutoLote usa gruposTodos (sem active) → mesmo resultado
+      const sd = t.banco.linhas('alerts').filter(
+        (a) => a.code === CODIGOS_AVISO.semDestinoEfetivo && a.account_id === A.conta && !a.resolved_at,
+      );
+      expect(sd, `corte=${corte}: sem_destino_efetivo NÃO deve abrir`).toHaveLength(0);
+    }
+  });
+
+  it('B-1: falha no lote de uma conta não impede avisos da outra conta', async () => {
+    const t = montarCenario(true);
+    t.banco.linhas('automations').push(
+      { id: 'auto-a', account_id: A.conta, kind: 'grupo', group_id: null, dispatch_enabled: true, send_whatsapp: false, interval_min: 60, window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0, gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300, next_cycle_at: null, last_dispatch_at: null, paused_reason: null, paused_at: null, state: null, mix_marketplaces: [] },
+      { id: 'auto-b', account_id: B.conta, kind: 'grupo', group_id: null, dispatch_enabled: true, send_whatsapp: false, interval_min: 60, window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0, gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300, next_cycle_at: null, last_dispatch_at: null, paused_reason: null, paused_at: null, state: null, mix_marketplaces: [] },
+    );
+
+    await t.automacoes.tick();
+
+    // Ambas as contas devem ter sem_marketplace aberto (nenhuma tem loja)
+    const smA = t.banco.linhas('alerts').filter((a) => a.code === CODIGOS_AVISO.semMarketplace && a.account_id === A.conta && !a.resolved_at);
+    const smB = t.banco.linhas('alerts').filter((a) => a.code === CODIGOS_AVISO.semMarketplace && a.account_id === B.conta && !a.resolved_at);
+    expect(smA).toHaveLength(1);
+    expect(smB).toHaveLength(1);
+  });
+
+  it('B-d: fallback individual produz o mesmo valor quando automação NÃO aparece no resultado em lote', async () => {
+    const t = montarCenario(true);
+    // auto-presente tem uma rodada com erro
+    t.banco.linhas('automations').push(
+      { id: 'auto-presente', account_id: A.conta, kind: 'grupo', group_id: null, dispatch_enabled: true, send_whatsapp: false, interval_min: 60, window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0, gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300, next_cycle_at: null, last_dispatch_at: null, paused_reason: null, paused_at: null, state: null, mix_marketplaces: [] },
+      // auto-sem-run não tem nenhuma rodada → ausente do batch → fallback retorna null
+      { id: 'auto-sem-run', account_id: A.conta, kind: 'grupo', group_id: null, dispatch_enabled: true, send_whatsapp: false, interval_min: 60, window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0, gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300, next_cycle_at: null, last_dispatch_at: null, paused_reason: null, paused_at: null, state: null, mix_marketplaces: [] },
+    );
+    t.banco.linhas('automation_runs').push({
+      id: 'run-presente', account_id: A.conta, automation_id: 'auto-presente', trigger: 'agenda',
+      scheduled_for: null, started_at: new Date(T0 - 60_000).toISOString(), finished_at: new Date(T0).toISOString(),
+      status: 'erro', reason: 'teste de fallback',
+    });
+
+    await t.automacoes.tick();
+
+    // rodada_com_erro abre (auto-presente tem erro; auto-sem-run contribui null, que é ignorado)
+    const alertaErro = t.banco.linhas('alerts').filter(
+      (a) => a.code === CODIGOS_AVISO.rodadaComErro && a.account_id === A.conta && !a.resolved_at,
+    );
+    expect(alertaErro).toHaveLength(1);
+
+    // O lote consultou automation_runs com in() E fez consulta individual de fallback para auto-sem-run
+    t.banco.consultas.length = 0;
+    await t.automacoes.tick();
+    const runsQueries = consultasPor(t.banco, 'automation_runs', 'select');
+    const loteQ = runsQueries.filter((q: any) => q.filtros.some((f: any) => f.col === 'automation_id' && f.op === 'in'));
+    const individualQ = runsQueries.filter((q: any) => q.filtros.some((f: any) => f.col === 'automation_id' && f.op === 'eq'));
+    expect(loteQ.length).toBeGreaterThanOrEqual(1);
+    // auto-sem-run não está no resultado do lote → fallback individual
+    expect(individualQ.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('B-e: grupo de outra conta excluído pelo filtro em memória contra idsGruposConta', async () => {
+    const t = montarCenario(true);
+    t.banco.linhas('dispatch_groups').push(
+      { id: 'grp-minha', account_id: A.conta, name: 'Minha', active: true, ml_require_approval: false, require_approval: false, peak_hours: [] },
+      { id: 'grp-alheia', account_id: B.conta, name: 'Alheia', active: true, ml_require_approval: false, require_approval: false, peak_hours: [] },
+    );
+    t.banco.linhas('automations').push({
+      id: 'auto-cross', account_id: A.conta, kind: 'mix', group_id: null,
+      dispatch_enabled: true, send_whatsapp: false, interval_min: 60,
+      window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0,
+      gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300,
+      next_cycle_at: null, last_dispatch_at: null, paused_reason: null, paused_at: null, state: null,
+      mix_marketplaces: ['shopee'],
+    });
+    t.banco.linhas('automation_groups').push(
+      { automation_id: 'auto-cross', group_id: 'grp-minha' },
+      { automation_id: 'auto-cross', group_id: 'grp-alheia' },
+    );
+    // grp-minha tem destino ativo (tg); grp-alheia (da B) não deve contar na A
+    t.banco.linhas('dispatch_group_destinations').push({ group_id: 'grp-minha', destination_id: 'da000000-0000-4000-a000-000000000001' });
+
+    await t.automacoes.tick();
+
+    // sem_destino_efetivo NÃO abre: grp-minha (da A) tem destino; grp-alheia (da B) é filtrada pelo idsGruposConta
+    const sd = t.banco.linhas('alerts').filter(
+      (a) => a.code === CODIGOS_AVISO.semDestinoEfetivo && a.account_id === A.conta && !a.resolved_at,
+    );
+    expect(sd).toHaveLength(0);
+  });
+
+  it('B-f: com AMBOS os cortes (A+B), alertas de fora do CODIGOS_AVALIADOS não são tocados', async () => {
+    let relogio = T0;
+    const t = cenario({}, { agora: () => relogio, corteAvisosDiferenca: true, corteLeituraPorTick: true });
+    t.banco.linhas('automations').push({
+      id: 'auto-ab', account_id: A.conta, kind: 'grupo', group_id: null,
+      dispatch_enabled: true, send_whatsapp: false, interval_min: 60,
+      window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0,
+      gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300,
+      next_cycle_at: null, last_dispatch_at: null, paused_reason: null, paused_at: null, state: null,
+      mix_marketplaces: [],
+    });
+    // Alertas de fora (devem sobreviver ao tick)
+    t.banco.linhas('alerts').push(
+      { account_id: A.conta, code: 'automacao_pausada:auto-ab', level: 'info', message: 'pausada', resolved_at: null, opened_at: new Date(T0).toISOString() },
+      { account_id: A.conta, code: 'ml_sessao_expirada', level: 'critico', message: 'expirou', resolved_at: null, opened_at: new Date(T0).toISOString() },
+    );
+
+    await t.automacoes.tick();
+    relogio += 60_000;
+    await t.automacoes.tick();
+
+    const pausada = t.banco.linhas('alerts').filter((a) => a.code === 'automacao_pausada:auto-ab' && !a.resolved_at);
+    const sessao = t.banco.linhas('alerts').filter((a) => a.code === 'ml_sessao_expirada' && !a.resolved_at);
+    expect(pausada, 'automacao_pausada não deve ser tocado pelo tick').toHaveLength(1);
+    expect(sessao, 'ml_sessao_expirada não deve ser tocado pelo tick').toHaveLength(1);
   });
 });
