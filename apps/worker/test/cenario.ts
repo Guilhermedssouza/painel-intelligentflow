@@ -67,6 +67,8 @@ export function cenario(
     chaveLicenca?: string | null;
     /** CORTE_AVISOS_DIFERENCA: avaliarAvisos lê os alertas abertos uma vez e só age na diferença. */
     corteAvisosDiferenca?: boolean;
+    /** CORTE_COLUNAS (padrão desligado). */
+    corteColunas?: boolean;
   } = {},
 ) {
   const chave = randomBytes(32);
@@ -151,6 +153,7 @@ export function cenario(
     estadoAgendador: opcoes.estadoAgendador,
     chaveLicenca: opcoes.chaveLicenca === null ? undefined : (opcoes.chaveLicenca ?? CHAVE_LICENCA_TESTE),
     corteAvisosDiferenca: opcoes.corteAvisosDiferenca,
+    corteColunas: opcoes.corteColunas,
   };
   const automacoes = criarServicoDoApp(depsApp);
   const app = criarApp({ ...depsApp, automacoes });

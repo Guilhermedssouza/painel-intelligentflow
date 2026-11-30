@@ -96,6 +96,8 @@ export interface Deps {
   limiteCliquesPorMinuto?: number;
   /** Intervalo mínimo entre coletas do Mercado Livre por grupo (padrão 12 h). */
   intervaloColetaMlMs?: number;
+  /** CORTE_COLUNAS: monitorarWhatsapp lê só status; configDaAutomacao lê só peak_hours. Padrão desligado. */
+  corteColunas?: boolean;
   /**
    * Estado do agendador para o /health. 'falhou' devolve 503: sem isso o container ficava "healthy" com o agendador parado
    * (visto em 30/10 com a senha do banco errada) e nenhuma rodada acontecia. Ausente = não informado (testes, só envio manual).
@@ -124,7 +126,7 @@ export function depsDeEnvio(deps: Deps, adaptadores: Adaptadores) {
 
 export function criarServicoDoApp(deps: Deps): ServicoAutomacoes {
   const adaptadores = deps.adaptadores ?? criarAdaptadores();
-  return criarServicoAutomacoes({ ...depsDeEnvio(deps, adaptadores), adaptadores, esperarRodada: deps.esperarRodada, segundoPlano: deps.segundoPlano, timeoutMarketplaceMs: deps.timeoutMarketplaceMs, intervaloColetaMlMs: deps.intervaloColetaMlMs, urlWebhookWa: (deps.urlWebhookWa ?? 'http://if-worker:3000').replace(/\/+$/, ''), corteAvisosDiferenca: deps.corteAvisosDiferenca });
+  return criarServicoAutomacoes({ ...depsDeEnvio(deps, adaptadores), adaptadores, esperarRodada: deps.esperarRodada, segundoPlano: deps.segundoPlano, timeoutMarketplaceMs: deps.timeoutMarketplaceMs, intervaloColetaMlMs: deps.intervaloColetaMlMs, urlWebhookWa: (deps.urlWebhookWa ?? 'http://if-worker:3000').replace(/\/+$/, ''), corteAvisosDiferenca: deps.corteAvisosDiferenca, corteColunas: deps.corteColunas });
 }
 
 const iniciadoEm = Date.now();
