@@ -59,6 +59,8 @@ export function cenario(
     planoA?: 'owner' | 'trial' | 'basico' | 'profissional';
     /** ADMIN_EXIGE_AAL2 (padrão desligado). */
     adminExigeAal2?: boolean;
+    /** CORTE_LEITURA_POR_TICK: avaliarAvisos lê automation_runs, dispatches e automation_groups em lote. */
+    corteLeituraPorTick?: boolean;
     /** Troca o validador de token (testes do aal usam o de verdade, com um Supabase falso). */
     validarToken?: Deps['validarToken'];
     /** aal da sessão de cada JWT do cenário (padrão aal1: só senha). */
@@ -154,6 +156,7 @@ export function cenario(
     chaveLicenca: opcoes.chaveLicenca === null ? undefined : (opcoes.chaveLicenca ?? CHAVE_LICENCA_TESTE),
     corteAvisosDiferenca: opcoes.corteAvisosDiferenca,
     corteColunas: opcoes.corteColunas,
+    corteLeituraPorTick: opcoes.corteLeituraPorTick,
   };
   const automacoes = criarServicoDoApp(depsApp);
   const app = criarApp({ ...depsApp, automacoes });

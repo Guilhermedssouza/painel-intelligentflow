@@ -27,6 +27,8 @@ export interface Config {
   corteAvisosDiferenca: boolean;
   /** CORTE_COLUNAS: monitorarWhatsapp lê só status; configDaAutomacao lê só peak_hours do grupo. Padrão desligado. */
   corteColunas: boolean;
+  /** CORTE_LEITURA_POR_TICK: avaliarAvisosDaConta lê automation_runs, dispatches e automation_groups em lote por conta. */
+  corteLeituraPorTick: boolean;
 }
 
 export const LICENCA_CHAVE_MIN = 32;
@@ -35,6 +37,15 @@ export const LICENCA_CHAVE_MIN = 32;
 function lerHoras(valor: string | undefined, padrao: number): number {
   const n = Number(valor);
   return valor && Number.isFinite(n) && n > 0 ? n : padrao;
+}
+
+/** Flag ligada/desligada para otimizações (padrão DESLIGADO; valor inválido = desligado e avisa no log). */
+export function lerFlagOtimizacao(valor: string | undefined, nome: string): boolean {
+  const v = (valor ?? '').trim().toLowerCase();
+  if (['', '0', 'false', 'nao', 'não', 'off'].includes(v)) return false;
+  if (['1', 'true', 'sim', 'on'].includes(v)) return true;
+  console.warn(`[worker] ${nome} com valor não reconhecido "${valor}": tratado como DESLIGADO. Use 1/true para ligar.`);
+  return false;
 }
 
 /**
@@ -91,5 +102,6 @@ export function lerConfig(env: NodeJS.ProcessEnv = process.env): Config {
     licencaChave,
     corteAvisosDiferenca: lerFlagOtimizacao(env.CORTE_AVISOS_DIFERENCA, 'CORTE_AVISOS_DIFERENCA'),
     corteColunas: lerFlagOtimizacao(env.CORTE_COLUNAS, 'CORTE_COLUNAS'),
+    corteLeituraPorTick: lerFlagOtimizacao(env.CORTE_LEITURA_POR_TICK, 'CORTE_LEITURA_POR_TICK'),
   };
 }
