@@ -210,3 +210,35 @@ describe('M3: try/catch por conta sob A+B (falha numa conta não derruba as outr
   });
 });
 
+
+describe('M1 por VALOR: fallback individual quando o LIMIT 500 do lote trunca (rodada de erro antiga de outra automação)', () => {
+  it('501 rodadas recentes da automação Y empurram a rodada de erro da X para fora do lote: corte B ligado = desligado', async () => {
+    const resultado: Record<string, string[]> = {};
+    for (const corte of [false, true]) {
+      const { banco } = cenario();
+      const X = automacao(uuid('f1', 1), A.conta);
+      const Y = automacao(uuid('f1', 2), A.conta);
+      for (const a of [X, Y]) banco.linhas('automations').push(a as unknown as Record<string, unknown>);
+      // X: uma única rodada, ANTIGA, terminada com erro
+      banco.linhas('automation_runs').push({ id: uuid('f2', 0), account_id: A.conta, automation_id: X.id, status: 'erro', started_at: new Date(T0 - 3_600_000).toISOString() });
+      // Y: 501 rodadas concluídas, todas mais novas que a de X → o lote (order started_at desc, limit 500) só traz Y
+      for (let i = 1; i <= 501; i++) {
+        banco.linhas('automation_runs').push({ id: uuid('f3', i), account_id: A.conta, automation_id: Y.id, status: 'concluida', started_at: new Date(T0 - 60_000 - i * 1000).toISOString() });
+      }
+      banco.consultas.length = 0;
+
+      await avaliarAvisos(banco, [X, Y], T0, false, corte);
+
+      expect(erros, `corte=${corte}: avaliarAvisos engoliu um erro`).toEqual([]);
+      if (corte) {
+        const lote = banco.consultas.filter((q) => q.tabela === 'automation_runs' && q.filtros.some((f) => f.col === 'automation_id' && f.op === 'in'));
+        expect(lote).toHaveLength(1); // o lote truncado foi de fato usado
+        const individual = banco.consultas.filter((q) => q.tabela === 'automation_runs' && q.filtros.some((f) => f.col === 'automation_id' && f.op === 'eq'));
+        expect(individual.length).toBeGreaterThanOrEqual(1); // e o fallback individual achou a X
+      }
+      resultado[String(corte)] = banco.linhas('alerts').filter((a) => a.account_id === A.conta && !a.resolved_at).map((a) => String(a.code)).sort();
+      expect(resultado[String(corte)], `corte=${corte}`).toContain(CODIGOS_AVISO.rodadaComErro);
+    }
+    expect(resultado['true']).toEqual(resultado['false']);
+  });
+});

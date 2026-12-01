@@ -91,38 +91,44 @@ describe('Corte B: CORTE_LEITURA_POR_TICK', () => {
   });
 
   it('automation_groups é lido em lote com ids das ligadas (não automacaoDaConta)', async () => {
-    const t = montarCenario(true);
-    // Automação com grupo ligado (exige automation_groups)
-    const grupo = { id: 'f5000019-0000-4000-a000-000000000019', account_id: A.conta, name: 'Grupo B1', active: true, ml_require_approval: true, require_approval: false, peak_hours: [] };
-    t.banco.linhas('dispatch_groups').push(grupo);
-    t.banco.linhas('automations').push({
-      id: 'f5000015-0000-4000-a000-000000000015', account_id: A.conta, kind: 'mix', group_id: null,
-      dispatch_enabled: true, send_whatsapp: false, interval_min: 60,
-      window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0,
-      gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300,
-      next_cycle_at: null, last_dispatch_at: null, paused_reason: null, paused_at: null, state: null,
-      mix_marketplaces: ['shopee'],
-    });
-    t.banco.linhas('automation_groups').push({ automation_id: 'f5000015-0000-4000-a000-000000000015', group_id: 'f5000019-0000-4000-a000-000000000019' });
+    // Valores ABSOLUTOS por braço, 2º tick, 1 automação ligada com 1 grupo:
+    //   desligado = 3 consultas a `automations` por id (igual à main literal, conferido em worktree da main em 01/12/2026);
+    //   ligado    = 2.
+    // As 2 que sobram com o corte ligado vêm da rodada (rodada.ts:212 e :594, automacaoDaConta); a 1 que sai é a do
+    // avaliarAvisos (idsGruposDaAutomacao → automacaoDaConta), trocada pela leitura em lote de automation_groups.
+    // Antes dos ids UUID o teste esperava 0: só valia porque o agendador abortava (22P02) antes da rodada.
+    const ESPERADO = { false: 3, true: 2 } as const;
+    for (const corte of [false, true]) {
+      const t = montarCenario(corte);
+      // Automação com grupo ligado (exige automation_groups)
+      const grupo = { id: 'f5000019-0000-4000-a000-000000000019', account_id: A.conta, name: 'Grupo B1', active: true, ml_require_approval: true, require_approval: false, peak_hours: [] };
+      t.banco.linhas('dispatch_groups').push(grupo);
+      t.banco.linhas('automations').push({
+        id: 'f5000015-0000-4000-a000-000000000015', account_id: A.conta, kind: 'mix', group_id: null,
+        dispatch_enabled: true, send_whatsapp: false, interval_min: 60,
+        window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0,
+        gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300,
+        next_cycle_at: null, last_dispatch_at: null, paused_reason: null, paused_at: null, state: null,
+        mix_marketplaces: ['shopee'],
+      });
+      t.banco.linhas('automation_groups').push({ automation_id: 'f5000015-0000-4000-a000-000000000015', group_id: 'f5000019-0000-4000-a000-000000000019' });
 
-    await t.automacoes.tick();
-    t.banco.consultas.length = 0;
+      await t.automacoes.tick();
+      t.banco.consultas.length = 0;
 
-    await t.automacoes.tick();
+      await t.automacoes.tick();
 
-    // Com o corte: automation_groups é lido em lote (in('automation_id', [...])) uma vez por conta
-    const agQueries = consultasPor(t.banco, 'automation_groups', 'select');
-    const lotesAg = agQueries.filter((q: any) => q.filtros.some((f: any) => f.col === 'automation_id' && f.op === 'in'));
-    expect(lotesAg.length).toBeGreaterThanOrEqual(1);
+      const agQueries = consultasPor(t.banco, 'automation_groups', 'select');
+      const lotesAg = agQueries.filter((q: any) => q.filtros.some((f: any) => f.col === 'automation_id' && f.op === 'in'));
+      // Com o corte: automation_groups é lido em lote (in('automation_id', [...])) uma vez por conta; sem o corte, nunca
+      if (corte) expect(lotesAg.length).toBeGreaterThanOrEqual(1);
+      else expect(lotesAg).toHaveLength(0);
 
-    // Sem o corte, automacaoDaConta seria chamada (consulta individual à tabela automations por id)
-    // Com o corte, não deve haver consulta individual à automations para verificar se existe
-    const autoQueryIndividuais = consultasPor(t.banco, 'automations', 'select').filter(
-      (q: any) => q.filtros.some((f: any) => f.col === 'id' && f.op === 'eq'),
-    );
-    // A consulta automacoesAtivasDoSistema usa dispatch_enabled, não id; idsGruposDaAutomacao usa id.
-    // Com o corte, idsGruposDaAutomacao não é chamada → nenhuma consulta com .eq('id', ...) na automations
-    expect(autoQueryIndividuais).toHaveLength(0);
+      const autoQueryIndividuais = consultasPor(t.banco, 'automations', 'select').filter(
+        (q: any) => q.filtros.some((f: any) => f.col === 'id' && f.op === 'eq'),
+      );
+      expect(autoQueryIndividuais, `corte=${corte}: automations.select por id no 2º tick`).toHaveLength(ESPERADO[String(corte) as 'false' | 'true']);
+    }
   });
 
   it('grupo de outra conta não entra no lote (filtro em memória contra dispatch_groups)', async () => {
