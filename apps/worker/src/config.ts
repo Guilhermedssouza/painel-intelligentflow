@@ -49,18 +49,6 @@ export function lerFlagOtimizacao(valor: string | undefined, nome: string): bool
 }
 
 /**
- * Flag de otimização: padrão DESLIGADO (valor inválido = desligado + warn).
- * Diferente de `lerFlag` (que trata valor inválido como LIGADO, para segurança).
- */
-export function lerFlagOtimizacao(valor: string | undefined, nome: string): boolean {
-  const v = (valor ?? '').trim().toLowerCase();
-  if (['', '0', 'false', 'nao', 'não', 'off'].includes(v)) return false;
-  if (['1', 'true', 'sim', 'on'].includes(v)) return true;
-  console.warn(`[worker] ${nome} com valor não reconhecido "${valor}": tratado como DESLIGADO. Use 1/true para ligar.`);
-  return false;
-}
-
-/**
  * Flag ligada/desligada. Vazio, 0, false, nao/não/off = desligada (é o rollback). 1, true, sim, on = ligada.
  * Qualquer outro texto = LIGADA (falha para o lado seguro: o /admin fica mais trancado, não mais aberto) e avisa no log.
  */
