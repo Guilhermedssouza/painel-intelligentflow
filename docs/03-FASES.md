@@ -1242,3 +1242,18 @@ Pedido do dono (19/11): o cliente **não pode ter que hospedar a imagem** da Pon
 - [ ] **Pendente (Guilherme):** deploy com a flag desligada → cadastrar o autenticador → testar o `/admin` com o código → ligar a flag e recriar o worker. Rollback: flag vazia + recriar o worker.
 - **Decisão nossa:** valor não reconhecido na flag conta como LIGADO (falha para o lado seguro: só tranca o `/admin`, não derruba o worker).
 
+---
+
+## Otimização do egress PostgREST — Cortes A, B e C (30/11/2026)
+
+Detalhes e números em `docs/EGRESS-2026-11.md` (seções 5, 6 e 7).
+
+### Corte A — CORTE_AVISOS_DIFERENCA (30/11/2026)
+- [x] `alertasAbertos`: leitura única dos alertas abertos por conta, com conjunto fixo dos 7 códigos de `CODIGOS_AVISO`.
+- [x] `aplicarComDiferenca`: só chama `abrirAlerta`/`resolverAlerta` quando há divergência.
+- [x] Env var `CORTE_AVISOS_DIFERENCA` (padrão desligado; valor inválido = desligado + aviso; logado na subida).
+- [x] Testes: 9 novos em `corteA-avisos-diferenca.test.ts` + 4 novos em `config.test.ts` (flag de otimização).
+- [x] Códigos externos (`automacao_pausada:*`, `ml_sessao_expirada`) não são tocados.
+- [x] `wa_desconectado` do monitorarWhatsapp opera independente, testado com o corte ligado.
+- [ ] **Pendente (Guilherme):** deploy com a flag desligada → medir egress 2–3 dias → ligar e medir de novo.
+

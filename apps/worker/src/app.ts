@@ -101,6 +101,8 @@ export interface Deps {
    * (visto em 30/10 com a senha do banco errada) e nenhuma rodada acontecia. Ausente = não informado (testes, só envio manual).
    */
   estadoAgendador?: () => 'iniciando' | 'rodando' | 'falhou';
+  /** CORTE_AVISOS_DIFERENCA: avaliarAvisos lê os alertas abertos uma vez e só age na diferença. */
+  corteAvisosDiferenca?: boolean;
 }
 
 /** Peças do envio compartilhadas pelo "Enviar agora" e pelas rodadas da automação. */
@@ -122,7 +124,7 @@ export function depsDeEnvio(deps: Deps, adaptadores: Adaptadores) {
 
 export function criarServicoDoApp(deps: Deps): ServicoAutomacoes {
   const adaptadores = deps.adaptadores ?? criarAdaptadores();
-  return criarServicoAutomacoes({ ...depsDeEnvio(deps, adaptadores), adaptadores, esperarRodada: deps.esperarRodada, segundoPlano: deps.segundoPlano, timeoutMarketplaceMs: deps.timeoutMarketplaceMs, intervaloColetaMlMs: deps.intervaloColetaMlMs, urlWebhookWa: (deps.urlWebhookWa ?? 'http://if-worker:3000').replace(/\/+$/, '') });
+  return criarServicoAutomacoes({ ...depsDeEnvio(deps, adaptadores), adaptadores, esperarRodada: deps.esperarRodada, segundoPlano: deps.segundoPlano, timeoutMarketplaceMs: deps.timeoutMarketplaceMs, intervaloColetaMlMs: deps.intervaloColetaMlMs, urlWebhookWa: (deps.urlWebhookWa ?? 'http://if-worker:3000').replace(/\/+$/, ''), corteAvisosDiferenca: deps.corteAvisosDiferenca });
 }
 
 const iniciadoEm = Date.now();

@@ -11,6 +11,12 @@ export interface NovoAlerta {
   action_href?: string;
 }
 
+/** Códigos de todos os alertas abertos (resolved_at IS NULL) da conta. */
+export async function alertasAbertos(db: Db, contaId: string): Promise<Set<string>> {
+  const r = checar(await db.from('alerts').select('code').eq('account_id', contaId).is('resolved_at', null).limit(500)) as { code: string }[];
+  return new Set(r.map((a) => a.code));
+}
+
 /** Abre o aviso se não houver um aberto com o mesmo código. Devolve true se criou. */
 export async function abrirAlerta(db: Db, contaId: string, a: NovoAlerta, agoraIso: string): Promise<boolean> {
   const aberto = checar(await db.from('alerts').select('id').eq('account_id', contaId).eq('code', a.code).is('resolved_at', null).limit(1)) as unknown[];
