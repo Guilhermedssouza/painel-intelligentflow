@@ -12,7 +12,7 @@ import { configuracoes, idsGruposDaAutomacao, type LinhaAutomacao } from './db';
 const SEIS_HORAS_MS = 6 * 60 * 60_000;
 
 /** Conjunto fixo dos códigos avaliados por avaliarAvisosDaConta. Outros códigos (automacao_pausada:*, ml_sessao_expirada, etc.) NÃO são tocados. */
-const CODIGOS_AVALIADOS = new Set(Object.values(CODIGOS_AVISO));
+const CODIGOS_AVALIADOS: Set<string> = new Set(Object.values(CODIGOS_AVISO));
 
 async function aplicar(db: Db, contaId: string, code: string, abrir: boolean, aviso: Omit<NovoAlerta, 'code'>, iso: string): Promise<void> {
   if (!abrir) return resolverAlerta(db, contaId, code, iso);
