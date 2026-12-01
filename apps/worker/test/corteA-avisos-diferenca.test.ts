@@ -153,7 +153,7 @@ describe('Corte A: CORTE_AVISOS_DIFERENCA', () => {
     });
     // Adicionar automação com send_whatsapp que ative monitorarWhatsapp
     c.banco.linhas('automations').push({
-      id: 'auto-wa-1', account_id: A.conta, kind: 'grupo', group_id: null,
+      id: 'fa000000-0000-4000-a000-000000000001', account_id: A.conta, kind: 'grupo', group_id: null,
       dispatch_enabled: true, send_whatsapp: true, interval_min: 60,
       window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 5,
       gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300,

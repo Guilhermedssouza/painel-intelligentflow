@@ -23,7 +23,7 @@ describe('Corte B: CORTE_LEITURA_POR_TICK', () => {
     const t = montarCenario(false);
     // Adicionar automação ligada para gerar consultas de automation_runs e dispatches
     t.banco.linhas('automations').push({
-      id: 'auto-b-1', account_id: A.conta, kind: 'grupo', group_id: null,
+      id: 'f5000013-0000-4000-a000-000000000013', account_id: A.conta, kind: 'grupo', group_id: null,
       dispatch_enabled: true, send_whatsapp: false, interval_min: 60,
       window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0,
       gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300,
@@ -49,7 +49,7 @@ describe('Corte B: CORTE_LEITURA_POR_TICK', () => {
     // 2 automações ligadas na conta A
     t.banco.linhas('automations').push(
       {
-        id: 'auto-b-1', account_id: A.conta, kind: 'grupo', group_id: null,
+        id: 'f5000013-0000-4000-a000-000000000013', account_id: A.conta, kind: 'grupo', group_id: null,
         dispatch_enabled: true, send_whatsapp: false, interval_min: 60,
         window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0,
         gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300,
@@ -57,7 +57,7 @@ describe('Corte B: CORTE_LEITURA_POR_TICK', () => {
         mix_marketplaces: [],
       },
       {
-        id: 'auto-b-2', account_id: A.conta, kind: 'grupo', group_id: null,
+        id: 'f5000014-0000-4000-a000-000000000014', account_id: A.conta, kind: 'grupo', group_id: null,
         dispatch_enabled: true, send_whatsapp: false, interval_min: 60,
         window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0,
         gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300,
@@ -93,17 +93,17 @@ describe('Corte B: CORTE_LEITURA_POR_TICK', () => {
   it('automation_groups é lido em lote com ids das ligadas (não automacaoDaConta)', async () => {
     const t = montarCenario(true);
     // Automação com grupo ligado (exige automation_groups)
-    const grupo = { id: 'grp-b-1', account_id: A.conta, name: 'Grupo B1', active: true, ml_require_approval: true, require_approval: false, peak_hours: [] };
+    const grupo = { id: 'f5000019-0000-4000-a000-000000000019', account_id: A.conta, name: 'Grupo B1', active: true, ml_require_approval: true, require_approval: false, peak_hours: [] };
     t.banco.linhas('dispatch_groups').push(grupo);
     t.banco.linhas('automations').push({
-      id: 'auto-b-g', account_id: A.conta, kind: 'mix', group_id: null,
+      id: 'f5000015-0000-4000-a000-000000000015', account_id: A.conta, kind: 'mix', group_id: null,
       dispatch_enabled: true, send_whatsapp: false, interval_min: 60,
       window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0,
       gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300,
       next_cycle_at: null, last_dispatch_at: null, paused_reason: null, paused_at: null, state: null,
       mix_marketplaces: ['shopee'],
     });
-    t.banco.linhas('automation_groups').push({ automation_id: 'auto-b-g', group_id: 'grp-b-1' });
+    t.banco.linhas('automation_groups').push({ automation_id: 'f5000015-0000-4000-a000-000000000015', group_id: 'f5000019-0000-4000-a000-000000000019' });
 
     await t.automacoes.tick();
     t.banco.consultas.length = 0;
@@ -128,14 +128,14 @@ describe('Corte B: CORTE_LEITURA_POR_TICK', () => {
   it('grupo de outra conta não entra no lote (filtro em memória contra dispatch_groups)', async () => {
     const t = montarCenario(true);
     // Grupo pertence à conta A
-    t.banco.linhas('dispatch_groups').push({ id: 'grp-da-a', account_id: A.conta, name: 'Da A', active: true, ml_require_approval: false, require_approval: false, peak_hours: [] });
+    t.banco.linhas('dispatch_groups').push({ id: 'f5000016-0000-4000-a000-000000000016', account_id: A.conta, name: 'Da A', active: true, ml_require_approval: false, require_approval: false, peak_hours: [] });
     // Grupo pertence à conta B — com destino ativo para provar que o filtro em memória realmente importa
-    t.banco.linhas('dispatch_groups').push({ id: 'grp-da-b', account_id: B.conta, name: 'Da B', active: true, ml_require_approval: false, require_approval: false, peak_hours: [] });
-    t.banco.linhas('destinations').push({ id: 'dest-b-tg', account_id: B.conta, channel: 'telegram', active: true, name: 'TG da B', config: {} });
-    t.banco.linhas('dispatch_group_destinations').push({ group_id: 'grp-da-b', destination_id: 'dest-b-tg' });
+    t.banco.linhas('dispatch_groups').push({ id: 'f5000017-0000-4000-a000-000000000017', account_id: B.conta, name: 'Da B', active: true, ml_require_approval: false, require_approval: false, peak_hours: [] });
+    t.banco.linhas('destinations').push({ id: 'f5000009-0000-4000-a000-000000000009', account_id: B.conta, channel: 'telegram', active: true, name: 'TG da B', config: {} });
+    t.banco.linhas('dispatch_group_destinations').push({ group_id: 'f5000017-0000-4000-a000-000000000017', destination_id: 'f5000009-0000-4000-a000-000000000009' });
     // Automação da A ligada a ambos os grupos via automation_groups (simula erro de dados)
     t.banco.linhas('automations').push({
-      id: 'auto-cross', account_id: A.conta, kind: 'mix', group_id: null,
+      id: 'f5000007-0000-4000-a000-000000000007', account_id: A.conta, kind: 'mix', group_id: null,
       dispatch_enabled: true, send_whatsapp: false, interval_min: 60,
       window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0,
       gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300,
@@ -143,8 +143,8 @@ describe('Corte B: CORTE_LEITURA_POR_TICK', () => {
       mix_marketplaces: ['shopee'],
     });
     t.banco.linhas('automation_groups').push(
-      { automation_id: 'auto-cross', group_id: 'grp-da-a' },
-      { automation_id: 'auto-cross', group_id: 'grp-da-b' },
+      { automation_id: 'f5000007-0000-4000-a000-000000000007', group_id: 'f5000016-0000-4000-a000-000000000016' },
+      { automation_id: 'f5000007-0000-4000-a000-000000000007', group_id: 'f5000017-0000-4000-a000-000000000017' },
     );
 
     await t.automacoes.tick();
@@ -162,7 +162,7 @@ describe('Corte B: CORTE_LEITURA_POR_TICK', () => {
     const t = montarCenario(true);
     // Adicionar automação com rodada terminada
     t.banco.linhas('automations').push({
-      id: 'auto-fb-1', account_id: A.conta, kind: 'grupo', group_id: null,
+      id: 'f5000010-0000-4000-a000-000000000010', account_id: A.conta, kind: 'grupo', group_id: null,
       dispatch_enabled: true, send_whatsapp: false, interval_min: 60,
       window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0,
       gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300,
@@ -170,7 +170,7 @@ describe('Corte B: CORTE_LEITURA_POR_TICK', () => {
       mix_marketplaces: [],
     });
     t.banco.linhas('automation_runs').push({
-      id: 'run-fb-1', account_id: A.conta, automation_id: 'auto-fb-1', trigger: 'agenda',
+      id: 'f5000018-0000-4000-a000-000000000018', account_id: A.conta, automation_id: 'f5000010-0000-4000-a000-000000000010', trigger: 'agenda',
       scheduled_for: null, started_at: new Date(T0 - 60_000).toISOString(), finished_at: new Date(T0).toISOString(),
       status: 'erro', reason: 'teste de fallback',
     });
@@ -230,11 +230,11 @@ describe('Corte B: CORTE_LEITURA_POR_TICK', () => {
       const c = cenario({}, { agora: () => relogio, corteLeituraPorTick: corte });
       // 3 grupos + 3 automações com groups e com rodadas (pra fallback não anular a economia)
       for (let i = 1; i <= 3; i++) {
-        c.banco.linhas('dispatch_groups').push({ id: `grp-cnt-${i}`, account_id: A.conta, name: `G${i}`, active: true, ml_require_approval: false, require_approval: false, peak_hours: [] });
-        c.banco.linhas('automations').push({ id: `auto-cnt-${i}`, account_id: A.conta, ...AUTO });
-        c.banco.linhas('automation_groups').push({ automation_id: `auto-cnt-${i}`, group_id: `grp-cnt-${i}` });
-        c.banco.linhas('automation_runs').push({ id: `run-cnt-${i}`, account_id: A.conta, automation_id: `auto-cnt-${i}`, trigger: 'agenda', scheduled_for: null, started_at: iso, finished_at: new Date(T0).toISOString(), status: 'concluida', reason: null });
-        c.banco.linhas('dispatches').push({ id: `dsp-cnt-${i}`, account_id: A.conta, automation_id: `auto-cnt-${i}`, destination_id: 'da000000-0000-4000-a000-000000000001', queue_item_id: null, run_id: `run-cnt-${i}`, group_id: `grp-cnt-${i}`, marketplace: 'shopee', status: 'enviado', created_at: iso });
+        c.banco.linhas('dispatch_groups').push({ id: `f6000000-0000-4000-a000-00000000000${i}`, account_id: A.conta, name: `G${i}`, active: true, ml_require_approval: false, require_approval: false, peak_hours: [] });
+        c.banco.linhas('automations').push({ id: `f7000000-0000-4000-a000-00000000000${i}`, account_id: A.conta, ...AUTO });
+        c.banco.linhas('automation_groups').push({ automation_id: `f7000000-0000-4000-a000-00000000000${i}`, group_id: `f6000000-0000-4000-a000-00000000000${i}` });
+        c.banco.linhas('automation_runs').push({ id: `f8000000-0000-4000-a000-00000000000${i}`, account_id: A.conta, automation_id: `f7000000-0000-4000-a000-00000000000${i}`, trigger: 'agenda', scheduled_for: null, started_at: iso, finished_at: new Date(T0).toISOString(), status: 'concluida', reason: null });
+        c.banco.linhas('dispatches').push({ id: `f9000000-0000-4000-a000-00000000000${i}`, account_id: A.conta, automation_id: `f7000000-0000-4000-a000-00000000000${i}`, destination_id: 'da000000-0000-4000-a000-000000000001', queue_item_id: null, run_id: `f8000000-0000-4000-a000-00000000000${i}`, group_id: `f6000000-0000-4000-a000-00000000000${i}`, marketplace: 'shopee', status: 'enviado', created_at: iso });
       }
       return { ...c, passar: (ms: number) => (relogio += ms) };
     }
@@ -272,11 +272,11 @@ describe('Corte B: CORTE_LEITURA_POR_TICK', () => {
   it('dispatch_groups leitura em lote: active=true aplicado em memória para semGrupoAtivo/exigem; sem active para gruposPorAutoLote (B-2)', async () => {
     const t = montarCenario(true);
     t.banco.linhas('dispatch_groups').push(
-      { id: 'grp-ativo', account_id: A.conta, name: 'Ativo', active: true, ml_require_approval: false, require_approval: false, peak_hours: [] },
-      { id: 'grp-inativo', account_id: A.conta, name: 'Inativo', active: false, ml_require_approval: false, require_approval: false, peak_hours: [] },
+      { id: 'f5000011-0000-4000-a000-000000000011', account_id: A.conta, name: 'Ativo', active: true, ml_require_approval: false, require_approval: false, peak_hours: [] },
+      { id: 'f5000005-0000-4000-a000-000000000005', account_id: A.conta, name: 'Inativo', active: false, ml_require_approval: false, require_approval: false, peak_hours: [] },
     );
     t.banco.linhas('automations').push({
-      id: 'auto-filtro', account_id: A.conta, kind: 'mix', group_id: null,
+      id: 'f5000006-0000-4000-a000-000000000006', account_id: A.conta, kind: 'mix', group_id: null,
       dispatch_enabled: true, send_whatsapp: false, interval_min: 60,
       window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0,
       gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300,
@@ -284,8 +284,8 @@ describe('Corte B: CORTE_LEITURA_POR_TICK', () => {
       mix_marketplaces: ['shopee'],
     });
     t.banco.linhas('automation_groups').push(
-      { automation_id: 'auto-filtro', group_id: 'grp-ativo' },
-      { automation_id: 'auto-filtro', group_id: 'grp-inativo' },
+      { automation_id: 'f5000006-0000-4000-a000-000000000006', group_id: 'f5000011-0000-4000-a000-000000000011' },
+      { automation_id: 'f5000006-0000-4000-a000-000000000006', group_id: 'f5000005-0000-4000-a000-000000000005' },
     );
 
     await t.automacoes.tick();
@@ -306,22 +306,22 @@ describe('Corte B: CORTE_LEITURA_POR_TICK', () => {
     for (const corte of [false, true]) {
       const t = montarCenario(corte);
       t.banco.linhas('dispatch_groups').push(
-        { id: 'grp-off', account_id: A.conta, name: 'Inativo', active: false, ml_require_approval: false, require_approval: false, peak_hours: [] },
+        { id: 'f5000020-0000-4000-a000-000000000020', account_id: A.conta, name: 'Inativo', active: false, ml_require_approval: false, require_approval: false, peak_hours: [] },
       );
-      t.banco.linhas('dispatch_group_destinations').push({ group_id: 'grp-off', destination_id: 'da000000-0000-4000-a000-000000000001' });
+      t.banco.linhas('dispatch_group_destinations').push({ group_id: 'f5000020-0000-4000-a000-000000000020', destination_id: 'da000000-0000-4000-a000-000000000001' });
       t.banco.linhas('automations').push({
-        id: 'auto-inativo', account_id: A.conta, kind: 'mix', group_id: null,
+        id: 'f5000002-0000-4000-a000-000000000002', account_id: A.conta, kind: 'mix', group_id: null,
         dispatch_enabled: true, send_whatsapp: false, interval_min: 60,
         window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0,
         gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300,
         next_cycle_at: null, last_dispatch_at: null, paused_reason: null, paused_at: null, state: null,
         mix_marketplaces: ['shopee'],
       });
-      t.banco.linhas('automation_groups').push({ automation_id: 'auto-inativo', group_id: 'grp-off' });
+      t.banco.linhas('automation_groups').push({ automation_id: 'f5000002-0000-4000-a000-000000000002', group_id: 'f5000020-0000-4000-a000-000000000020' });
 
       await t.automacoes.tick();
 
-      // main: idsGruposDaAutomacao retorna grp-off (sem filtro active) → destino ativo → sem_destino_efetivo NÃO abre
+      // main: idsGruposDaAutomacao retorna f5000020-0000-4000-a000-000000000020 (sem filtro active) → destino ativo → sem_destino_efetivo NÃO abre
       // corte B: gruposPorAutoLote usa gruposTodos (sem active) → mesmo resultado
       const sd = t.banco.linhas('alerts').filter(
         (a) => a.code === CODIGOS_AVISO.semDestinoEfetivo && a.account_id === A.conta && !a.resolved_at,
@@ -333,8 +333,8 @@ describe('Corte B: CORTE_LEITURA_POR_TICK', () => {
   it('B-1: falha no lote de uma conta não impede avisos da outra conta', async () => {
     const t = montarCenario(true);
     t.banco.linhas('automations').push(
-      { id: 'auto-a', account_id: A.conta, kind: 'grupo', group_id: null, dispatch_enabled: true, send_whatsapp: false, interval_min: 60, window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0, gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300, next_cycle_at: null, last_dispatch_at: null, paused_reason: null, paused_at: null, state: null, mix_marketplaces: [] },
-      { id: 'auto-b', account_id: B.conta, kind: 'grupo', group_id: null, dispatch_enabled: true, send_whatsapp: false, interval_min: 60, window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0, gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300, next_cycle_at: null, last_dispatch_at: null, paused_reason: null, paused_at: null, state: null, mix_marketplaces: [] },
+      { id: 'f5000022-0000-4000-a000-000000000022', account_id: A.conta, kind: 'grupo', group_id: null, dispatch_enabled: true, send_whatsapp: false, interval_min: 60, window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0, gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300, next_cycle_at: null, last_dispatch_at: null, paused_reason: null, paused_at: null, state: null, mix_marketplaces: [] },
+      { id: 'f5000023-0000-4000-a000-000000000023', account_id: B.conta, kind: 'grupo', group_id: null, dispatch_enabled: true, send_whatsapp: false, interval_min: 60, window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0, gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300, next_cycle_at: null, last_dispatch_at: null, paused_reason: null, paused_at: null, state: null, mix_marketplaces: [] },
     );
 
     await t.automacoes.tick();
@@ -348,45 +348,45 @@ describe('Corte B: CORTE_LEITURA_POR_TICK', () => {
 
   it('B-d: fallback individual produz o mesmo valor quando automação NÃO aparece no resultado em lote', async () => {
     const t = montarCenario(true);
-    // auto-presente tem uma rodada com erro
+    // f5000001-0000-4000-a000-000000000001 tem uma rodada com erro
     t.banco.linhas('automations').push(
-      { id: 'auto-presente', account_id: A.conta, kind: 'grupo', group_id: null, dispatch_enabled: true, send_whatsapp: false, interval_min: 60, window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0, gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300, next_cycle_at: null, last_dispatch_at: null, paused_reason: null, paused_at: null, state: null, mix_marketplaces: [] },
-      // auto-sem-run não tem nenhuma rodada → ausente do batch → fallback retorna null
-      { id: 'auto-sem-run', account_id: A.conta, kind: 'grupo', group_id: null, dispatch_enabled: true, send_whatsapp: false, interval_min: 60, window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0, gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300, next_cycle_at: null, last_dispatch_at: null, paused_reason: null, paused_at: null, state: null, mix_marketplaces: [] },
+      { id: 'f5000001-0000-4000-a000-000000000001', account_id: A.conta, kind: 'grupo', group_id: null, dispatch_enabled: true, send_whatsapp: false, interval_min: 60, window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0, gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300, next_cycle_at: null, last_dispatch_at: null, paused_reason: null, paused_at: null, state: null, mix_marketplaces: [] },
+      // f5000003-0000-4000-a000-000000000003 não tem nenhuma rodada → ausente do batch → fallback retorna null
+      { id: 'f5000003-0000-4000-a000-000000000003', account_id: A.conta, kind: 'grupo', group_id: null, dispatch_enabled: true, send_whatsapp: false, interval_min: 60, window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0, gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300, next_cycle_at: null, last_dispatch_at: null, paused_reason: null, paused_at: null, state: null, mix_marketplaces: [] },
     );
     t.banco.linhas('automation_runs').push({
-      id: 'run-presente', account_id: A.conta, automation_id: 'auto-presente', trigger: 'agenda',
+      id: 'f5000004-0000-4000-a000-000000000004', account_id: A.conta, automation_id: 'f5000001-0000-4000-a000-000000000001', trigger: 'agenda',
       scheduled_for: null, started_at: new Date(T0 - 60_000).toISOString(), finished_at: new Date(T0).toISOString(),
       status: 'erro', reason: 'teste de fallback',
     });
 
     await t.automacoes.tick();
 
-    // rodada_com_erro abre (auto-presente tem erro; auto-sem-run contribui null, que é ignorado)
+    // rodada_com_erro abre (f5000001-0000-4000-a000-000000000001 tem erro; f5000003-0000-4000-a000-000000000003 contribui null, que é ignorado)
     const alertaErro = t.banco.linhas('alerts').filter(
       (a) => a.code === CODIGOS_AVISO.rodadaComErro && a.account_id === A.conta && !a.resolved_at,
     );
     expect(alertaErro).toHaveLength(1);
 
-    // O lote consultou automation_runs com in() E fez consulta individual de fallback para auto-sem-run
+    // O lote consultou automation_runs com in() E fez consulta individual de fallback para f5000003-0000-4000-a000-000000000003
     t.banco.consultas.length = 0;
     await t.automacoes.tick();
     const runsQueries = consultasPor(t.banco, 'automation_runs', 'select');
     const loteQ = runsQueries.filter((q: any) => q.filtros.some((f: any) => f.col === 'automation_id' && f.op === 'in'));
     const individualQ = runsQueries.filter((q: any) => q.filtros.some((f: any) => f.col === 'automation_id' && f.op === 'eq'));
     expect(loteQ.length).toBeGreaterThanOrEqual(1);
-    // auto-sem-run não está no resultado do lote → fallback individual
+    // f5000003-0000-4000-a000-000000000003 não está no resultado do lote → fallback individual
     expect(individualQ.length).toBeGreaterThanOrEqual(1);
   });
 
   it('B-e: grupo de outra conta excluído pelo filtro em memória contra idsGruposConta', async () => {
     const t = montarCenario(true);
     t.banco.linhas('dispatch_groups').push(
-      { id: 'grp-minha', account_id: A.conta, name: 'Minha', active: true, ml_require_approval: false, require_approval: false, peak_hours: [] },
-      { id: 'grp-alheia', account_id: B.conta, name: 'Alheia', active: true, ml_require_approval: false, require_approval: false, peak_hours: [] },
+      { id: 'f5000012-0000-4000-a000-000000000012', account_id: A.conta, name: 'Minha', active: true, ml_require_approval: false, require_approval: false, peak_hours: [] },
+      { id: 'f5000008-0000-4000-a000-000000000008', account_id: B.conta, name: 'Alheia', active: true, ml_require_approval: false, require_approval: false, peak_hours: [] },
     );
     t.banco.linhas('automations').push({
-      id: 'auto-cross', account_id: A.conta, kind: 'mix', group_id: null,
+      id: 'f5000007-0000-4000-a000-000000000007', account_id: A.conta, kind: 'mix', group_id: null,
       dispatch_enabled: true, send_whatsapp: false, interval_min: 60,
       window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0,
       gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300,
@@ -394,15 +394,15 @@ describe('Corte B: CORTE_LEITURA_POR_TICK', () => {
       mix_marketplaces: ['shopee'],
     });
     t.banco.linhas('automation_groups').push(
-      { automation_id: 'auto-cross', group_id: 'grp-minha' },
-      { automation_id: 'auto-cross', group_id: 'grp-alheia' },
+      { automation_id: 'f5000007-0000-4000-a000-000000000007', group_id: 'f5000012-0000-4000-a000-000000000012' },
+      { automation_id: 'f5000007-0000-4000-a000-000000000007', group_id: 'f5000008-0000-4000-a000-000000000008' },
     );
-    // grp-minha tem destino ativo (tg); grp-alheia (da B) não deve contar na A
-    t.banco.linhas('dispatch_group_destinations').push({ group_id: 'grp-minha', destination_id: 'da000000-0000-4000-a000-000000000001' });
+    // f5000012-0000-4000-a000-000000000012 tem destino ativo (tg); f5000008-0000-4000-a000-000000000008 (da B) não deve contar na A
+    t.banco.linhas('dispatch_group_destinations').push({ group_id: 'f5000012-0000-4000-a000-000000000012', destination_id: 'da000000-0000-4000-a000-000000000001' });
 
     await t.automacoes.tick();
 
-    // sem_destino_efetivo NÃO abre: grp-minha (da A) tem destino; grp-alheia (da B) é filtrada pelo idsGruposConta
+    // sem_destino_efetivo NÃO abre: f5000012-0000-4000-a000-000000000012 (da A) tem destino; f5000008-0000-4000-a000-000000000008 (da B) é filtrada pelo idsGruposConta
     const sd = t.banco.linhas('alerts').filter(
       (a) => a.code === CODIGOS_AVISO.semDestinoEfetivo && a.account_id === A.conta && !a.resolved_at,
     );
@@ -413,7 +413,7 @@ describe('Corte B: CORTE_LEITURA_POR_TICK', () => {
     let relogio = T0;
     const t = cenario({}, { agora: () => relogio, corteAvisosDiferenca: true, corteLeituraPorTick: true });
     t.banco.linhas('automations').push({
-      id: 'auto-ab', account_id: A.conta, kind: 'grupo', group_id: null,
+      id: 'f5000021-0000-4000-a000-000000000021', account_id: A.conta, kind: 'grupo', group_id: null,
       dispatch_enabled: true, send_whatsapp: false, interval_min: 60,
       window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 0,
       gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300,
@@ -422,7 +422,7 @@ describe('Corte B: CORTE_LEITURA_POR_TICK', () => {
     });
     // Alertas de fora (devem sobreviver ao tick)
     t.banco.linhas('alerts').push(
-      { account_id: A.conta, code: 'automacao_pausada:auto-ab', level: 'info', message: 'pausada', resolved_at: null, opened_at: new Date(T0).toISOString() },
+      { account_id: A.conta, code: 'automacao_pausada:f5000021-0000-4000-a000-000000000021', level: 'info', message: 'pausada', resolved_at: null, opened_at: new Date(T0).toISOString() },
       { account_id: A.conta, code: 'ml_sessao_expirada', level: 'critico', message: 'expirou', resolved_at: null, opened_at: new Date(T0).toISOString() },
     );
 
@@ -430,7 +430,7 @@ describe('Corte B: CORTE_LEITURA_POR_TICK', () => {
     relogio += 60_000;
     await t.automacoes.tick();
 
-    const pausada = t.banco.linhas('alerts').filter((a) => a.code === 'automacao_pausada:auto-ab' && !a.resolved_at);
+    const pausada = t.banco.linhas('alerts').filter((a) => a.code === 'automacao_pausada:f5000021-0000-4000-a000-000000000021' && !a.resolved_at);
     const sessao = t.banco.linhas('alerts').filter((a) => a.code === 'ml_sessao_expirada' && !a.resolved_at);
     expect(pausada, 'automacao_pausada não deve ser tocado pelo tick').toHaveLength(1);
     expect(sessao, 'ml_sessao_expirada não deve ser tocado pelo tick').toHaveLength(1);
