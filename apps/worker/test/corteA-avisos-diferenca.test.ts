@@ -5,6 +5,7 @@
 import { CODIGOS_AVISO } from '@intelligentflow/core';
 import { describe, expect, it } from 'vitest';
 import { A, B, cenario } from './cenario';
+import { esperarErros } from './guardaErros';
 
 const T0 = Date.parse('2026-10-07T10:00:00-03:00');
 
@@ -88,6 +89,7 @@ describe('Corte A: CORTE_AVISOS_DIFERENCA', () => {
   });
 
   it('(c) falha da leitura dos abertos pula a conta sem derrubar as outras', async () => {
+    esperarErros(/\[avisos\] conta .*: simulação de falha/); // a falha injetada é o objeto do teste
     const t = montarCenario(true);
     let chamadas = 0;
     // Interceptar: na primeira leitura de alerts com select('code') + is('resolved_at', null), lançar erro para a conta A

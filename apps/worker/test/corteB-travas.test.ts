@@ -11,6 +11,7 @@ import { avaliarAvisos } from '../src/automacoes/avisos';
 import type { LinhaAutomacao } from '../src/automacoes/db';
 import { BancoFalso } from './bancoFalso';
 import { A, B, cenario, DESTINO_A } from './cenario';
+import { esperarErros } from './guardaErros';
 
 const T0 = Date.parse('2026-10-07T10:00:00-03:00');
 const uuid = (prefixo: string, n: number) => `${prefixo}000000-0000-4000-a000-${String(n).padStart(12, '0')}`;
@@ -194,6 +195,7 @@ describe('Contagem de consultas por tick com ids UUID (o teste antigo usava ids 
 
 describe('M3: try/catch por conta sob A+B (falha numa conta não derruba as outras)', () => {
   it('conta com id inválido (22P02) logada e pulada; as contas A e B são avaliadas mesmo assim', async () => {
+    esperarErros(/\[avisos\] conta conta-que-nao-e-uuid: .*uuid/); // o 22P02 da conta ruim é o objeto do teste
     const { banco } = cenario();
     // a conta ruim vem PRIMEIRO no laço de contasDoSistema; sem o try/catch o laço morreria nela
     banco.linhas('accounts').unshift({ id: 'conta-que-nao-e-uuid' });
