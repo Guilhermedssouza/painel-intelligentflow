@@ -22,6 +22,12 @@ export async function grupoDaConta(db: Db, contaId: string, id: string): Promise
   return checar(r) as LinhaGrupo | null;
 }
 
+/** Lê só id e peak_hours do grupo (CORTE_COLUNAS): configDaAutomacao usa apenas peak_hours. */
+export async function peakHoursDoGrupo(db: Db, contaId: string, id: string): Promise<number[] | null> {
+  const r = checar(await db.from('dispatch_groups').select('id, peak_hours').eq('account_id', contaId).eq('id', id).maybeSingle()) as { id: string; peak_hours: number[] } | null;
+  return r?.peak_hours ?? null;
+}
+
 /** Destinos do grupo (ativos e inativos), já filtrados pela conta. */
 export async function destinosDoGrupo(db: Db, contaId: string, groupId: string): Promise<Destino[]> {
   if (!(await grupoDaConta(db, contaId, groupId))) return [];

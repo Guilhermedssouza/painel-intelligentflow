@@ -160,6 +160,12 @@ export async function whatsappPorConta(db: Db, contaId: string): Promise<CanalWh
   return lerCanalWa(checar(await db.from('channel_whatsapp').select(COLUNAS_WA).eq('account_id', contaId).maybeSingle()));
 }
 
+/** Lê só o status do WhatsApp (CORTE_COLUNAS): monitorarWhatsapp precisa apenas disso. */
+export async function statusWhatsappPorConta(db: Db, contaId: string): Promise<string | null> {
+  const r = checar(await db.from('channel_whatsapp').select('status').eq('account_id', contaId).maybeSingle()) as { status: string } | null;
+  return r?.status ?? null;
+}
+
 /**
  * Canal WhatsApp da conta. Se a linha ainda não existe (o cadastro grava o nome só em
  * accounts.whatsapp_instance), cria com esse nome. Conta sem nome de instância → null.

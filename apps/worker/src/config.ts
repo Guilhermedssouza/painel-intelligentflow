@@ -25,6 +25,8 @@ export interface Config {
   licencaChave?: string;
   /** CORTE_AVISOS_DIFERENCA: avaliarAvisos lê os alertas abertos uma vez e só age na diferença. Padrão desligado. */
   corteAvisosDiferenca: boolean;
+  /** CORTE_COLUNAS: monitorarWhatsapp lê só status; configDaAutomacao lê só peak_hours do grupo. Padrão desligado. */
+  corteColunas: boolean;
 }
 
 export const LICENCA_CHAVE_MIN = 32;
@@ -36,6 +38,18 @@ function lerHoras(valor: string | undefined, padrao: number): number {
 }
 
 /**
+ * Flag de otimização: padrão DESLIGADO (valor inválido = desligado + warn).
+ * Diferente de `lerFlag` (que trata valor inválido como LIGADO, para segurança).
+ */
+export function lerFlagOtimizacao(valor: string | undefined, nome: string): boolean {
+  const v = (valor ?? '').trim().toLowerCase();
+  if (['', '0', 'false', 'nao', 'não', 'off'].includes(v)) return false;
+  if (['1', 'true', 'sim', 'on'].includes(v)) return true;
+  console.warn(`[worker] ${nome} com valor não reconhecido "${valor}": tratado como DESLIGADO. Use 1/true para ligar.`);
+  return false;
+}
+
+/**
  * Flag ligada/desligada. Vazio, 0, false, nao/não/off = desligada (é o rollback). 1, true, sim, on = ligada.
  * Qualquer outro texto = LIGADA (falha para o lado seguro: o /admin fica mais trancado, não mais aberto) e avisa no log.
  */
@@ -44,15 +58,6 @@ export function lerFlag(valor: string | undefined, nome: string): boolean {
   if (['', '0', 'false', 'nao', 'não', 'off'].includes(v)) return false;
   if (!['1', 'true', 'sim', 'on'].includes(v)) console.warn(`[worker] ${nome} com valor não reconhecido: tratado como LIGADO. Use 1/true para ligar e vazio para desligar.`);
   return true;
-}
-
-/** Flag ligada/desligada para otimizações (padrão DESLIGADO; valor inválido = desligado e avisa no log). */
-export function lerFlagOtimizacao(valor: string | undefined, nome: string): boolean {
-  const v = (valor ?? '').trim().toLowerCase();
-  if (['', '0', 'false', 'nao', 'não', 'off'].includes(v)) return false;
-  if (['1', 'true', 'sim', 'on'].includes(v)) return true;
-  console.warn(`[worker] ${nome} com valor não reconhecido "${valor}": tratado como DESLIGADO. Use 1/true para ligar.`);
-  return false;
 }
 
 /** Lê e valida o ambiente. Falta algo → erro com a lista do que falta (o container para e mostra no log). */
@@ -85,5 +90,6 @@ export function lerConfig(env: NodeJS.ProcessEnv = process.env): Config {
     adminExigeAal2: lerFlag(env.ADMIN_EXIGE_AAL2, 'ADMIN_EXIGE_AAL2'),
     licencaChave,
     corteAvisosDiferenca: lerFlagOtimizacao(env.CORTE_AVISOS_DIFERENCA, 'CORTE_AVISOS_DIFERENCA'),
+    corteColunas: lerFlagOtimizacao(env.CORTE_COLUNAS, 'CORTE_COLUNAS'),
   };
 }

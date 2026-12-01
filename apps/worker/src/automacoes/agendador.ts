@@ -15,10 +15,10 @@
 import { decidirTick, type ConfigAgenda } from '@intelligentflow/core';
 import { abrirAlerta, resolverAlerta } from '../alertas';
 import { motivoSemDisparo } from '../assinatura';
-import { whatsappPorConta, type Db } from '../db';
+import { statusWhatsappPorConta, whatsappPorConta, type Db } from '../db';
 import { avaliarAvisos } from './avisos';
 import { finalizarItem } from '../dbFila';
-import { grupoDaConta } from '../dbGrupos';
+import { grupoDaConta, peakHoursDoGrupo } from '../dbGrupos';
 import { log } from '../log';
 import {
   automacoesAtivasDoSistema,
@@ -57,14 +57,20 @@ export interface DepsAgendador {
   bonus?: () => Promise<unknown>;
   /** CORTE_AVISOS_DIFERENCA: avaliarAvisos lê os alertas abertos uma vez e só age na diferença. */
   corteAvisosDiferenca?: boolean;
+  /** CORTE_COLUNAS: monitorarWhatsapp lê só status; configDaAutomacao lê só peak_hours. */
+  corteColunas?: boolean;
 }
 
 export const CODIGO_ALERTA_WA = 'wa_desconectado';
 
 /** Agenda da automação: intervalo + janela; na de grupo, os horários do grupo (peak_hours) mandam quando marcados. */
-export async function configDaAutomacao(db: Db, a: LinhaAutomacao): Promise<ConfigAgenda> {
+export async function configDaAutomacao(db: Db, a: LinhaAutomacao, corteColunas = false): Promise<ConfigAgenda> {
   const base: ConfigAgenda = { intervaloMin: a.interval_min, janelaInicio: a.window_start, janelaFim: a.window_end };
-  if (a.kind !== 'grupo' || !a.group_id) return base; // Mix segue o intervalo (os horários de cada grupo não valem no Mix)
+  if (a.kind !== 'grupo' || !a.group_id) return base;
+  if (corteColunas) {
+    const ph = await peakHoursDoGrupo(db, a.account_id, a.group_id);
+    return { ...base, horasGrupo: ph ?? [] };
+  }
   const g = await grupoDaConta(db, a.account_id, a.group_id);
   return { ...base, horasGrupo: g?.peak_hours ?? [] };
 }
@@ -77,7 +83,7 @@ export async function tick(deps: DepsAgendador): Promise<{ enfileiradas: PedidoR
   const ligadas = await automacoesAtivasDoSistema(deps.db);
   for (const a of ligadas) {
     try {
-      const config = await configDaAutomacao(deps.db, a);
+      const config = await configDaAutomacao(deps.db, a, deps.corteColunas);
       const proxima = a.next_cycle_at ? Date.parse(a.next_cycle_at) : null;
       const d = decidirTick(config, proxima, agora);
       if (d.acao === 'esperar') continue;
@@ -106,11 +112,13 @@ export async function tick(deps: DepsAgendador): Promise<{ enfileiradas: PedidoR
 }
 
 /** Aviso crítico quando o WhatsApp de uma conta que manda posts no WhatsApp está fora do ar; resolve quando volta. */
-export async function monitorarWhatsapp(deps: Pick<DepsAgendador, 'db' | 'agora'>): Promise<void> {
+export async function monitorarWhatsapp(deps: Pick<DepsAgendador, 'db' | 'agora' | 'corteColunas'>): Promise<void> {
   const iso = new Date(deps.agora()).toISOString();
   for (const contaId of await contasQueEsperamWhatsapp(deps.db)) {
-    const wa = await whatsappPorConta(deps.db, contaId);
-    if (wa?.status === 'conectado') {
+    const status = deps.corteColunas
+      ? await statusWhatsappPorConta(deps.db, contaId)
+      : (await whatsappPorConta(deps.db, contaId))?.status ?? null;
+    if (status === 'conectado') {
       await resolverAlerta(deps.db, contaId, CODIGO_ALERTA_WA, iso);
       continue;
     }
