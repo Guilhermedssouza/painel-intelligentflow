@@ -8,6 +8,7 @@ import { tick } from '../src/automacoes/agendador';
 import { criarJobBonus, encerrarBonusVencidos } from '../src/bonus/job';
 import { planoDaConta } from '../src/plano';
 import { A, B } from './cenario';
+import { esperarErros } from './guardaErros';
 import { DIA, montar, T0, type Corpo } from './montarLicencas';
 
 const GERAR_BONUS = { plano: 'basico', dias: 90, valida_ate: '2026-12-16', bonus_plano: 'premium', bonus_dias: 30 };
@@ -267,6 +268,7 @@ describe('H8 job de devolução do plano pago', () => {
     expect(log(t)).toHaveLength(6);
   });
   it('no tick: roda uma vez por hora e de novo na hora seguinte; falha do job não derruba o tick', async () => {
+    esperarErros(/\[agendador\] devolução do plano depois do bônus: banco fora/); // a falha injetada é o objeto do teste
     const t = montar();
     comBonusAte(t, '2026-11-15');
     let agora = T0;

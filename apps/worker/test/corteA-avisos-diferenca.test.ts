@@ -5,6 +5,7 @@
 import { CODIGOS_AVISO } from '@intelligentflow/core';
 import { describe, expect, it } from 'vitest';
 import { A, B, cenario } from './cenario';
+import { esperarErros } from './guardaErros';
 
 const T0 = Date.parse('2026-10-07T10:00:00-03:00');
 
@@ -88,6 +89,7 @@ describe('Corte A: CORTE_AVISOS_DIFERENCA', () => {
   });
 
   it('(c) falha da leitura dos abertos pula a conta sem derrubar as outras', async () => {
+    esperarErros(/\[avisos\] conta .*: simulação de falha/); // a falha injetada é o objeto do teste
     const t = montarCenario(true);
     let chamadas = 0;
     // Interceptar: na primeira leitura de alerts com select('code') + is('resolved_at', null), lançar erro para a conta A
@@ -151,7 +153,7 @@ describe('Corte A: CORTE_AVISOS_DIFERENCA', () => {
     });
     // Adicionar automação com send_whatsapp que ative monitorarWhatsapp
     c.banco.linhas('automations').push({
-      id: 'auto-wa-1', account_id: A.conta, kind: 'grupo', group_id: null,
+      id: 'fa000000-0000-4000-a000-000000000001', account_id: A.conta, kind: 'grupo', group_id: null,
       dispatch_enabled: true, send_whatsapp: true, interval_min: 60,
       window_start: '08:00', window_end: '22:00', items_per_round_tg: 5, items_per_round_wa: 5,
       gap_tg_min_s: 60, gap_tg_max_s: 180, gap_wa_min_s: 120, gap_wa_max_s: 300,
