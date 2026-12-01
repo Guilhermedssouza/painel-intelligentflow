@@ -4,8 +4,6 @@
 
 import { CODIGOS_AVISO } from '@intelligentflow/core';
 import { describe, expect, it } from 'vitest';
-import { avaliarAvisos } from '../src/automacoes/avisos';
-import type { LinhaAutomacao } from '../src/automacoes/db';
 import { A, B, cenario } from './cenario';
 
 const T0 = Date.parse('2026-10-07T10:00:00-03:00');
@@ -92,7 +90,6 @@ describe('Corte A: CORTE_AVISOS_DIFERENCA', () => {
   it('(c) falha da leitura dos abertos pula a conta sem derrubar as outras', async () => {
     const t = montarCenario(true);
     let chamadas = 0;
-    const selectOriginal = t.banco.from.bind(t.banco);
     // Interceptar: na primeira leitura de alerts com select('code') + is('resolved_at', null), lançar erro para a conta A
     const bancoOriginal = t.banco.from;
     t.banco.from = ((tabela: string) => {
@@ -108,7 +105,6 @@ describe('Corte A: CORTE_AVISOS_DIFERENCA', () => {
               if (col === 'account_id' && val === A.conta) {
                 chamadas++;
                 if (chamadas <= 1) {
-                  const isOrig = rr.is.bind(rr);
                   rr.is = () => ({ limit: () => Promise.resolve({ data: null, error: { message: 'simulação de falha', code: 'PGRST000' } }) }) as any;
                 }
               }
@@ -149,10 +145,10 @@ describe('Corte A: CORTE_AVISOS_DIFERENCA', () => {
     let relogio = T0;
     const c = cenario({}, { agora: () => relogio, corteAvisosDiferenca: true, gruposWa: true });
     // Conta A com send_whatsapp: a automação envia no WhatsApp
-    const grupo = (await c.pedir(A, 'POST', '/groups', {
+    await c.pedir(A, 'POST', '/groups', {
       name: 'Teste WA', destination_ids: ['da000000-0000-4000-a000-000000000001'], max_offers_day: 50,
       keyword: 'teste', marketplace: 'shopee', active: true,
-    }));
+    });
     // Adicionar automação com send_whatsapp que ative monitorarWhatsapp
     c.banco.linhas('automations').push({
       id: 'auto-wa-1', account_id: A.conta, kind: 'grupo', group_id: null,
