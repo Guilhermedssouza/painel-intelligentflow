@@ -129,8 +129,10 @@ describe('Corte B: CORTE_LEITURA_POR_TICK', () => {
     const t = montarCenario(true);
     // Grupo pertence à conta A
     t.banco.linhas('dispatch_groups').push({ id: 'grp-da-a', account_id: A.conta, name: 'Da A', active: true, ml_require_approval: false, require_approval: false, peak_hours: [] });
-    // Grupo pertence à conta B
+    // Grupo pertence à conta B — com destino ativo para provar que o filtro em memória realmente importa
     t.banco.linhas('dispatch_groups').push({ id: 'grp-da-b', account_id: B.conta, name: 'Da B', active: true, ml_require_approval: false, require_approval: false, peak_hours: [] });
+    t.banco.linhas('destinations').push({ id: 'dest-b-tg', account_id: B.conta, channel: 'telegram', active: true, name: 'TG da B', config: {} });
+    t.banco.linhas('dispatch_group_destinations').push({ group_id: 'grp-da-b', destination_id: 'dest-b-tg' });
     // Automação da A ligada a ambos os grupos via automation_groups (simula erro de dados)
     t.banco.linhas('automations').push({
       id: 'auto-cross', account_id: A.conta, kind: 'mix', group_id: null,
